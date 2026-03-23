@@ -21,12 +21,24 @@
 
 ## Установка
 
-1. Установи Python 3.10+.
-2. Установи FFmpeg и добавь `ffmpeg/bin` в `PATH`.
-3. В корне проекта выполни:
+1. Установи **Python 3.10** (рекомендуется именно 3.10 для этого проекта).
+2. Проверь версию Python в терминале:
 
 ```bash
-pip install -r requirements.txt
+python --version
+```
+
+3. Установи FFmpeg и добавь `ffmpeg/bin` в `PATH`.
+4. В корне проекта установи зависимости:
+
+```bash
+python -m pip install --user -r requirements.txt
+```
+
+> Если используешь виртуальное окружение, можно без `--user`:
+
+```bash
+python -m pip install -r requirements.txt
 ```
 
 ## Запуск
@@ -34,6 +46,8 @@ pip install -r requirements.txt
 ```bash
 python src/app.py
 ```
+
+Если при запуске появляется ошибка `ModuleNotFoundError`, повторно установи зависимости из шага выше для того же интерпретатора Python, которым запускаешь приложение.
 
 ## Рекомендации по настройкам
 
