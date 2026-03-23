@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+from typing import Any
+
+APP_DIR = Path(__file__).resolve().parents[1]
+CONFIG_PATH = APP_DIR / 'config.json'
+DEFAULT_OUTPUT_DIR = APP_DIR / 'output'
+
+
+@dataclass
+class LLMConfig:
+    enabled: bool = False
+    base_url: str = 'https://api.openai.com/v1'
+    api_key: str = ''
+    model: str = 'gpt-4.1-mini'
+    cleanup_prompt: str = (
+        'You receive song lyrics with timestamps. Clean obvious ASR errors, keep the same language, '
+        'do not invent lines, and return strict JSON matching the requested schema.'
+    )
+
+
+@dataclass
+class AppConfig:
+    demucs_model: str = 'htdemucs'
+    whisper_model: str = 'small'
+    language: str = 'ru'
+    output_dir: str = str(DEFAULT_OUTPUT_DIR)
+    device: str = 'auto'
+    compute_type: str = 'float16'
+    ffmpeg_on_path: bool = True
+    llm: LLMConfig = field(default_factory=LLMConfig)
+
+
+def _merge_dict(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    for key, value in incoming.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            base[key] = _merge_dict(base[key], value)
+        else:
+            base[key] = value
+    return base
+
+
+def load_config() -> AppConfig:
+    cfg = AppConfig()
+    if CONFIG_PATH.exists():
+        raw = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
+        merged = _merge_dict(asdict(cfg), raw)
+        return AppConfig(
+            demucs_model=merged['demucs_model'],
+            whisper_model=merged['whisper_model'],
+            language=merged['language'],
+            output_dir=merged['output_dir'],
+            device=merged['device'],
+            compute_type=merged['compute_type'],
+            ffmpeg_on_path=merged['ffmpeg_on_path'],
+            llm=LLMConfig(**merged['llm']),
+        )
+    return cfg
+
+
+def save_config(cfg: AppConfig) -> None:
+    CONFIG_PATH.write_text(
+        json.dumps(asdict(cfg), ensure_ascii=False, indent=2),
+        encoding='utf-8',
+    )

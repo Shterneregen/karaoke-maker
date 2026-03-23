@@ -1,0 +1,16 @@
+{
+  "demucs_model": "htdemucs",
+  "whisper_model": "small",
+  "language": "ru",
+  "output_dir": "output",
+  "device": "auto",
+  "compute_type": "float16",
+  "ffmpeg_on_path": true,
+  "llm": {
+    "enabled": false,
+    "base_url": "https://api.openai.com/v1",
+    "api_key": "",
+    "model": "gpt-4.1-mini",
+    "cleanup_prompt": "You receive song lyrics with timestamps. Clean obvious ASR errors, keep the same language, do not invent lines, and return strict JSON matching the requested schema."
+  }
+}
