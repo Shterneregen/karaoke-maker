@@ -37,7 +37,8 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
         log(line.rstrip())
     code = process.wait()
     if code != 0:
-        raise PipelineError(f'Команда завершилась с кодом {code}: {' '.join(cmd)}')
+        cmd_str = " ".join(cmd)
+        raise PipelineError(f"Команда завершилась с кодом {code}: {cmd_str}")
 
 
 def _detect_device(cfg: AppConfig) -> tuple[str, str]:
