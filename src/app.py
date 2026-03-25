@@ -11,6 +11,7 @@ from config import AppConfig, load_config, save_config
 from helpers import ensure_dir
 from pipeline import PipelineError, generate_karaoke
 from player import KaraokePlayer
+import tkinter.ttk as ttk
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD  # type: ignore
@@ -39,6 +40,18 @@ class App:
         self._poll_log_queue()
         self._refresh_player_view()
 
+        self.model_var = tk.StringVar(value="htdemucs")
+
+        ttk.Label(root, text="Модель Demucs").pack()
+
+        self.model_select = ttk.Combobox(
+            root,
+            textvariable=self.model_var,
+            values=["htdemucs", "mdx_extra"],
+            state="readonly"
+        )
+        self.model_select.pack(pady=5)
+
     def _build_ui(self) -> None:
         style = ttk.Style()
         style.configure('Title.TLabel', font=('Segoe UI', 14, 'bold'))
@@ -62,7 +75,9 @@ class App:
         top = ttk.Frame(frame, padding=12)
         top.pack(fill='x')
         ttk.Label(top, text='Локальный генератор караоке', style='Title.TLabel').pack(anchor='w')
-        ttk.Label(top, text='Перетащи файл сюда или выбери через кнопку. Поддерживаются mp3/wav/flac/m4a/aac/ogg.').pack(anchor='w', pady=(4, 10))
+        ttk.Label(top,
+                  text='Перетащи файл сюда или выбери через кнопку. Поддерживаются mp3/wav/flac/m4a/aac/ogg.').pack(
+            anchor='w', pady=(4, 10))
 
         drop = tk.Label(top, text='Перетащи аудио сюда', relief='groove', bd=2, height=5)
         drop.pack(fill='x', pady=(0, 8))
@@ -105,18 +120,23 @@ class App:
         body = ttk.Frame(frame, padding=12)
         body.pack(fill='both', expand=True)
         ttk.Label(body, text='Текущая строка', style='Title.TLabel').pack(anchor='w')
-        ttk.Label(body, textvariable=self.current_line, font=('Segoe UI', 20, 'bold'), wraplength=1000).pack(anchor='w', pady=(6, 12))
+        ttk.Label(body, textvariable=self.current_line, font=('Segoe UI', 20, 'bold'), wraplength=1000).pack(anchor='w',
+                                                                                                             pady=(6,
+                                                                                                                   12))
         ttk.Label(body, text='Подсветка слов').pack(anchor='w')
-        ttk.Label(body, textvariable=self.current_words, font=('Segoe UI', 16), wraplength=1000).pack(anchor='w', pady=(6, 12))
+        ttk.Label(body, textvariable=self.current_words, font=('Segoe UI', 16), wraplength=1000).pack(anchor='w',
+                                                                                                      pady=(6, 12))
         ttk.Label(body, text='Следующая строка').pack(anchor='w')
-        ttk.Label(body, textvariable=self.next_line, font=('Segoe UI', 14), wraplength=1000).pack(anchor='w', pady=(6, 12))
+        ttk.Label(body, textvariable=self.next_line, font=('Segoe UI', 14), wraplength=1000).pack(anchor='w',
+                                                                                                  pady=(6, 12))
 
     def _build_settings_tab(self) -> None:
         frame = self.tab_settings
         outer = ttk.Frame(frame, padding=12)
         outer.pack(fill='both', expand=True)
 
-        ttk.Label(outer, text='Основные настройки', style='Title.TLabel').grid(row=0, column=0, sticky='w', columnspan=2)
+        ttk.Label(outer, text='Основные настройки', style='Title.TLabel').grid(row=0, column=0, sticky='w',
+                                                                               columnspan=2)
         self.language_var = tk.StringVar(value=self.cfg.language)
         self.whisper_model_var = tk.StringVar(value=self.cfg.whisper_model)
         self.demucs_model_var = tk.StringVar(value=self.cfg.demucs_model)
@@ -137,22 +157,27 @@ class App:
             ttk.Entry(outer, textvariable=var, width=70).grid(row=idx, column=1, sticky='we', pady=4)
 
         ttk.Separator(outer).grid(row=7, column=0, columnspan=2, sticky='we', pady=10)
-        ttk.Label(outer, text='Опциональная LLM-постобработка', style='Title.TLabel').grid(row=8, column=0, sticky='w', columnspan=2)
+        ttk.Label(outer, text='Опциональная LLM-постобработка', style='Title.TLabel').grid(row=8, column=0, sticky='w',
+                                                                                           columnspan=2)
 
         self.llm_enabled_var = tk.BooleanVar(value=self.cfg.llm.enabled)
         self.llm_base_url_var = tk.StringVar(value=self.cfg.llm.base_url)
         self.llm_api_key_var = tk.StringVar(value=self.cfg.llm.api_key)
         self.llm_model_var = tk.StringVar(value=self.cfg.llm.model)
 
-        ttk.Checkbutton(outer, text='Включить LLM cleanup', variable=self.llm_enabled_var).grid(row=9, column=0, sticky='w', columnspan=2, pady=4)
+        ttk.Checkbutton(outer, text='Включить LLM cleanup', variable=self.llm_enabled_var).grid(row=9, column=0,
+                                                                                                sticky='w',
+                                                                                                columnspan=2, pady=4)
         ttk.Label(outer, text='Base URL').grid(row=10, column=0, sticky='w', pady=4)
         ttk.Entry(outer, textvariable=self.llm_base_url_var, width=70).grid(row=10, column=1, sticky='we', pady=4)
         ttk.Label(outer, text='API key').grid(row=11, column=0, sticky='w', pady=4)
-        ttk.Entry(outer, textvariable=self.llm_api_key_var, width=70, show='*').grid(row=11, column=1, sticky='we', pady=4)
+        ttk.Entry(outer, textvariable=self.llm_api_key_var, width=70, show='*').grid(row=11, column=1, sticky='we',
+                                                                                     pady=4)
         ttk.Label(outer, text='Model').grid(row=12, column=0, sticky='w', pady=4)
         ttk.Entry(outer, textvariable=self.llm_model_var, width=70).grid(row=12, column=1, sticky='we', pady=4)
 
-        ttk.Button(outer, text='Сохранить настройки', command=self.save_settings).grid(row=13, column=0, columnspan=2, sticky='w', pady=12)
+        ttk.Button(outer, text='Сохранить настройки', command=self.save_settings).grid(row=13, column=0, columnspan=2,
+                                                                                       sticky='w', pady=12)
         outer.columnconfigure(1, weight=1)
 
     def _bind_dnd(self) -> None:
@@ -160,7 +185,8 @@ class App:
             self.drop_area.drop_target_register(DND_FILES)
             self.drop_area.dnd_bind('<<Drop>>', self._on_drop)
         else:
-            self.drop_area.config(text='Drag & drop доступен после установки tkinterdnd2\nСейчас используй кнопку выбора файла.')
+            self.drop_area.config(
+                text='Drag & drop доступен после установки tkinterdnd2\nСейчас используй кнопку выбора файла.')
 
     def _on_drop(self, event: object) -> None:
         data = getattr(event, 'data', '')
@@ -209,7 +235,8 @@ class App:
 
         def worker() -> None:
             try:
-                project_dir = generate_karaoke(self.selected_audio, self.cfg, self.log_queue.put)
+                model_name = self.model_var.get()
+                project_dir = generate_karaoke(self.selected_audio, self.cfg, self.log_queue.put, model_name=model_name)
                 self.last_project_dir = project_dir
                 self.log_queue.put(f'__DONE__::{project_dir}')
             except Exception as exc:  # noqa: BLE001

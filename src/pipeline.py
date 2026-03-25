@@ -61,7 +61,7 @@ def _find_first(base: Path, name: str) -> Path:
     return matches[0]
 
 
-def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn) -> Path:
+def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name='demucs') -> Path:
     source = Path(audio_path)
     if source.suffix.lower() not in AUDIO_EXTS:
         raise PipelineError(f'Неподдерживаемый формат: {source.suffix}')
@@ -86,7 +86,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn) -> Path
         '-m',
         'demucs',
         '--name',
-        cfg.demucs_model,
+        model_name,
         '--two-stems=vocals',
         '-o',
         str(stems_dir),
