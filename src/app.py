@@ -446,35 +446,34 @@ class App:
 
         self.root.after(60, self._refresh_player_view)
 
-    def _update_karaoke(self) -> None:
+    def _update_karaoke(self):
         try:
             if not self.player.is_playing():
                 return
 
             current, next_words = self.player.get_current_state()
 
-            highlighted_tokens: list[str] = []
-            plain_tokens: list[str] = []
+            highlighted_tokens = []
 
             for word, active in current:
-                token = word.strip()
-                if not token:
+                word = word.strip()
+                if not word:
                     continue
 
-                plain_tokens.append(token)
                 if active:
-                    highlighted_tokens.append(f"[{token}]")
+                    highlighted_tokens.append(f"[{word}]")
                 else:
-                    highlighted_tokens.append(token)
+                    highlighted_tokens.append(word)
 
-            self.current_line.set(" ".join(plain_tokens).strip())
-            self.current_words.set(" ".join(highlighted_tokens).strip())
-            self.next_line.set(" ".join(next_words).strip())
+            # показываем только одну строку (без дубля)
+            self.current_line.set("")
+            self.current_words.set(" ".join(highlighted_tokens))
+            self.next_line.set(" ".join(next_words))
 
             self.root.after(50, self._update_karaoke)
 
         except Exception as exc:
-            self._log(f"Ошибка обновления плеера: {exc}")
+            self._log(f"Ошибка плеера: {exc}")
 
 
 def main() -> None:
