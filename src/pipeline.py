@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import torchaudio
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from config import AppConfig
 from helpers import build_lrc, ensure_dir, sanitize_name, transcript_to_lines, write_json, read_json
 from llm_helper import cleanup_transcript_with_llm
 
+torchaudio.set_audio_backend("soundfile")
 LogFn = Callable[[str], None]
 
 
@@ -23,14 +25,18 @@ AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg'}
 
 def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     log('$ ' + ' '.join(cmd))
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+
     process = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
-        encoding='utf-8',
-        errors='replace',
-        cwd=cwd,
+        encoding="utf-8",
+        errors="ignore",
+        env=env,
     )
     assert process.stdout is not None
     for line in process.stdout:

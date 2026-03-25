@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import tkinter as tk
+import tkinter.ttk as ttk
+from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 from tkinter.scrolledtext import ScrolledText
 
-from config import AppConfig, load_config, save_config
+from config import load_config, save_config
 from helpers import ensure_dir
-from pipeline import PipelineError, generate_karaoke
+from pipeline import generate_karaoke
 from player import KaraokePlayer
-import tkinter.ttk as ttk
+
+sys.stdout.reconfigure(encoding='utf-8')
+sys.stderr.reconfigure(encoding='utf-8')
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD  # type: ignore
@@ -51,6 +56,12 @@ class App:
             state="readonly"
         )
         self.model_select.pack(pady=5)
+
+        log_dir = Path("logs")
+        log_dir.mkdir(exist_ok=True)
+
+        timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        self.log_file_path = log_dir / f"log_{timestamp}.txt"
 
     def _build_ui(self) -> None:
         style = ttk.Style()
@@ -100,6 +111,7 @@ class App:
         self.progress.pack(fill='x', pady=(0, 10))
         self.log_box = ScrolledText(progress_frame, height=28, font=('Consolas', 10))
         self.log_box.pack(fill='both', expand=True)
+        self.log_box.config(state="disabled")
 
     def _build_player_tab(self) -> None:
         frame = self.tab_player
@@ -269,8 +281,16 @@ class App:
         self.root.after(150, self._poll_log_queue)
 
     def _log(self, text: str) -> None:
-        self.log_box.insert(tk.END, text + '\n')
-        self.log_box.see(tk.END)
+        ts = datetime.now().strftime("%H:%M:%S")
+        line = f"[{ts}] {text}"
+
+        self.log_box.config(state="normal")
+        self.log_box.insert("end", line + "\n")
+        self.log_box.see("end")
+        self.log_box.config(state="disabled")
+
+        with open(self.log_file_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
 
     def open_last_project(self) -> None:
         if not self.last_project_dir:
