@@ -23,6 +23,48 @@ class PipelineError(RuntimeError):
 AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg'}
 
 
+def _chunk_segments(segments, max_segments=6):
+    for i in range(0, len(segments), max_segments):
+        yield segments[i:i + max_segments]
+
+
+def _cleanup_large_transcript(cfg: AppConfig, transcript: dict, log: LogFn) -> dict:
+    if not cfg.llm.enabled:
+        return transcript
+
+    segments = transcript.get("segments", [])
+    if not segments:
+        return transcript
+
+    # защита от маленьких входов
+    if len(segments) < 6:
+        log("LLM: маленький transcript, обрабатываем целиком")
+        return cleanup_transcript_with_llm(cfg, transcript)
+
+    chunks = list(_chunk_segments(segments, max_segments=8))
+    log(f"LLM: разбивка на {len(chunks)} чанков")
+
+    cleaned_segments = []
+
+    for i, chunk in enumerate(chunks):
+        log(f"LLM chunk {i + 1}/{len(chunks)}")
+
+        small_transcript = {
+            "segments": chunk,
+            "language": transcript.get("language")
+        }
+
+        try:
+            cleaned = cleanup_transcript_with_llm(cfg, small_transcript)
+            cleaned_segments.extend(cleaned.get("segments", chunk))
+        except Exception as e:
+            log(f"LLM chunk error: {e}")
+            cleaned_segments.extend(chunk)  # fallback
+
+    transcript["segments"] = cleaned_segments
+    return transcript
+
+
 def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     log('$ ' + ' '.join(cmd))
     env = os.environ.copy()
@@ -128,7 +170,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
 
     transcript_json = _find_first(transcript_dir, vocals.stem + '.json')
     transcript = read_json(transcript_json)
-    transcript = cleanup_transcript_with_llm(cfg, transcript)
+    transcript = _cleanup_large_transcript(cfg, transcript, log)
     cleaned_json = transcript_dir / 'karaoke.cleaned.json'
     write_json(cleaned_json, transcript)
 
