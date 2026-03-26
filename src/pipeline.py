@@ -66,38 +66,6 @@ def _align_words_hybrid(cfg, words, lyrics_text, log):
     return aligned
 
 
-def _fix_word_with_llm(cfg, asr_word, target_word):
-    import requests
-
-    prompt = f"""
-You fix ASR errors.
-
-ASR word: {asr_word}
-Correct word: {target_word}
-
-Return ONLY the corrected word.
-"""
-
-    response = requests.post(
-        f"{cfg.llm.base_url}/chat/completions",
-        headers={
-            "Authorization": f"Bearer {cfg.llm.api_key}",
-            "Content-Type": "application/json"
-        },
-        json={
-            "model": cfg.llm.model,
-            "temperature": 0,
-            "messages": [
-                {"role": "system", "content": "Fix ASR word"},
-                {"role": "user", "content": prompt}
-            ]
-        },
-        timeout=10
-    )
-
-    return response.json()["choices"][0]["message"]["content"].strip()
-
-
 def _chunk_segments(segments, max_segments=6):
     for i in range(0, len(segments), max_segments):
         yield segments[i:i + max_segments]
@@ -184,7 +152,7 @@ def _find_first(base: Path, name: str) -> Path:
     return matches[0]
 
 
-def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name='demucs') -> Path:
+def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name='htdemucs') -> Path:
     source = Path(audio_path)
     if source.suffix.lower() not in AUDIO_EXTS:
         raise PipelineError(f'Неподдерживаемый формат: {source.suffix}')
@@ -217,7 +185,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     ]
     _run(demucs_cmd, log)
 
-    separated_root = stems_dir / cfg.demucs_model / copied_audio.stem
+    separated_root = stems_dir / model_name / copied_audio.stem
     vocals = separated_root / 'vocals.wav'
     instrumental = separated_root / 'no_vocals.wav'
     if not vocals.exists() or not instrumental.exists():
