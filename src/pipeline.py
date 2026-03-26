@@ -23,6 +23,82 @@ class PipelineError(RuntimeError):
 AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg'}
 
 
+def _align_words_hybrid(cfg, words, lyrics_text, log):
+    import re
+
+    # нормализация
+    def normalize(w):
+        return re.sub(r"[^\wа-яА-ЯёЁ]", "", w.lower())
+
+    lyrics_words = [normalize(w) for w in lyrics_text.split() if w.strip()]
+    asr_words = [normalize(w["word"]) for w in words]
+
+    aligned = []
+    j = 0
+
+    for i, w in enumerate(words):
+        if j >= len(lyrics_words):
+            aligned.append(w)
+            continue
+
+        asr = asr_words[i]
+        target = lyrics_words[j]
+
+        # совпало
+        if asr == target:
+            aligned.append({**w, "word": lyrics_words[j]})
+            j += 1
+            continue
+
+        # похоже (простая эвристика)
+        if target.startswith(asr[:3]) or asr.startswith(target[:3]):
+            aligned.append({**w, "word": lyrics_words[j]})
+            j += 1
+            continue
+
+        # fallback → LLM
+        try:
+            fixed = _fix_word_with_llm(cfg, asr, target)
+            aligned.append({**w, "word": fixed})
+            j += 1
+        except Exception:
+            aligned.append(w)
+
+    return aligned
+
+
+def _fix_word_with_llm(cfg, asr_word, target_word):
+    import requests
+
+    prompt = f"""
+You fix ASR errors.
+
+ASR word: {asr_word}
+Correct word: {target_word}
+
+Return ONLY the corrected word.
+"""
+
+    response = requests.post(
+        f"{cfg.llm.base_url}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {cfg.llm.api_key}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "model": cfg.llm.model,
+            "temperature": 0,
+            "messages": [
+                {"role": "system", "content": "Fix ASR word"},
+                {"role": "user", "content": prompt}
+            ]
+        },
+        timeout=10
+    )
+
+    return response.json()["choices"][0]["message"]["content"].strip()
+
+
 def _chunk_segments(segments, max_segments=6):
     for i in range(0, len(segments), max_segments):
         yield segments[i:i + max_segments]
@@ -173,6 +249,27 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     transcript = _cleanup_large_transcript(cfg, transcript, log)
     cleaned_json = transcript_dir / 'karaoke.cleaned.json'
     write_json(cleaned_json, transcript)
+
+    lyrics_path = Path(audio_path).with_suffix(".txt")
+
+    if lyrics_path.exists():
+        log("Lyrics найден — применяем выравнивание")
+
+        lyrics_text = lyrics_path.read_text(encoding="utf-8")
+
+        all_words = []
+        for seg in transcript["segments"]:
+            all_words.extend(seg.get("words", []))
+
+        aligned_words = _align_words_hybrid(cfg, all_words, lyrics_text, log)
+
+        # обратно раскладываем по сегментам
+        idx = 0
+        for seg in transcript["segments"]:
+            count = len(seg.get("words", []))
+            seg["words"] = aligned_words[idx:idx + count]
+            seg["text"] = " ".join(w["word"] for w in seg["words"])
+            idx += count
 
     lines = transcript_to_lines(transcript)
     if not lines:
