@@ -58,8 +58,7 @@ def _align_words_hybrid(cfg, words, lyrics_text, log):
 
         # fallback → LLM
         try:
-            fixed = _fix_word_with_llm(cfg, asr, target)
-            aligned.append({**w, "word": fixed})
+            aligned.append({**w, "word": target})
             j += 1
         except Exception:
             aligned.append(w)
@@ -268,7 +267,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
         for seg in transcript["segments"]:
             count = len(seg.get("words", []))
             seg["words"] = aligned_words[idx:idx + count]
-            seg["text"] = " ".join(w["word"] for w in seg["words"])
+            seg["text"] = " ".join([w.get("word", "") for w in seg.get("words", [])])
             idx += count
 
     lines = transcript_to_lines(transcript)
