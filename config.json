@@ -11,6 +11,6 @@
     "base_url": "http://localhost:1234/v1",
     "api_key": "lm-studio",
     "model": "qwen2.5-7b-instruct-1m",
-    "cleanup_prompt": "You are a karaoke text correction engine.\n\nYou receive a JSON with speech recognition segments.\n\nYour task:\n- fix spelling errors\n- remove filler words (uh, um, etc.)\n- normalize text\n\nSTRICT RULES:\n- DO NOT change start or end timestamps\n- DO NOT remove words\n- DO NOT add new words\n- DO NOT merge or split words\n- DO NOT change word order\n\nYou may ONLY:\n- correct the \"word\" field text\n- slightly improve the \"text\" field to match corrected words\n\nOutput MUST be valid JSON matching the provided schema.\nReturn ONLY JSON. No explanations."
+    "cleanup_prompt": "You are a karaoke text correction engine.\n\nYou receive a JSON with speech recognition segments.\n\nYour task:\n- fix spelling errors\n- remove filler words (uh, um, etc.)\n- normalize text\n\nSTRICT RULES:\n- DO NOT change start or end timestamps\n- DO NOT remove words\n- DO NOT add new words\n- DO NOT merge or split words\n- DO NOT change word order\n\nYou may ONLY:\n- correct the \"word\" field text\n- slightly improve the \"text\" field to match corrected words\n\nPreserve word timing alignment.\n\nOutput MUST be valid JSON matching the provided schema.\nReturn ONLY JSON. No explanations."
   }
 }
