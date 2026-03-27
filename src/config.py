@@ -13,12 +13,13 @@ DEFAULT_OUTPUT_DIR = APP_DIR / 'output'
 @dataclass
 class LLMConfig:
     enabled: bool = False
-    base_url: str = 'https://api.openai.com/v1'
-    api_key: str = ''
-    model: str = 'gpt-4.1-mini'
+    base_url: str = 'http://localhost:1234/v1'
+    api_key: str = 'lm-studio'
+    model: str = 'qwen2.5-7b-instruct-1m'
     cleanup_prompt: str = (
-        'You receive song lyrics with timestamps. Clean obvious ASR errors, keep the same language, '
-        'do not invent lines, and return strict JSON matching the requested schema.'
+        'You are a karaoke text correction engine. You receive JSON with speech recognition segments. '
+        'Fix obvious ASR spelling errors, keep the same language, do not add words, do not remove words, '
+        'do not change word order, do not change timestamps. Return JSON only.'
     )
 
 
@@ -62,7 +63,4 @@ def load_config() -> AppConfig:
 
 
 def save_config(cfg: AppConfig) -> None:
-    CONFIG_PATH.write_text(
-        json.dumps(asdict(cfg), ensure_ascii=False, indent=2),
-        encoding='utf-8',
-    )
+    CONFIG_PATH.write_text(json.dumps(asdict(cfg), ensure_ascii=False, indent=2), encoding='utf-8')
