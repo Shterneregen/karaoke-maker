@@ -101,12 +101,66 @@ def _timing_pairs_from_segments(segments: list[dict[str, Any]]) -> list[tuple[fl
     return pairs
 
 
+def _flatten_whisper_words(segments: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    words: list[tuple[float, float]] = []
+    for seg in segments:
+        seg_start = float(seg.get("start", 0.0))
+        seg_end = float(seg.get("end", seg_start))
+        if seg_end < seg_start:
+            seg_end = seg_start
+        for w in seg.get("words", []):
+            start = float(w.get("start", seg_start))
+            end = float(w.get("end", start))
+            if end < start:
+                end = start
+            words.append((start, end))
+    return words
+
+
 def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_text: str, log: LogFn) -> list[dict[str, Any]]:
     raw_lines = [line.rstrip("\r") for line in lyrics_text.split("\n")]
     lyric_lines = [line for line in raw_lines if line.strip()]
     if not lyric_lines:
         log("Lyrics файл пустой — используем Whisper сегменты как fallback по таймингам")
         return whisper_segments
+
+    line_word_tokens: list[list[str]] = [[w for w in line.split() if w] for line in lyric_lines]
+    total_lyrics_words = sum(len(tokens) for tokens in line_word_tokens)
+
+    whisper_words = _flatten_whisper_words(whisper_segments)
+    if whisper_words and total_lyrics_words > 0:
+        mapped_word_times: list[tuple[float, float]] = []
+        ww_count = len(whisper_words)
+        for lyric_word_index in range(total_lyrics_words):
+            src_idx = min(ww_count - 1, int(lyric_word_index * ww_count / total_lyrics_words))
+            mapped_word_times.append(whisper_words[src_idx])
+
+        strict_segments: list[dict[str, Any]] = []
+        cursor = 0
+        for line, tokens in zip(lyric_lines, line_word_tokens):
+            if not tokens:
+                start = mapped_word_times[cursor - 1][1] if cursor > 0 else whisper_words[0][0]
+                end = start
+                strict_segments.append({"start": start, "end": end, "text": line, "words": []})
+                continue
+
+            slice_times = mapped_word_times[cursor:cursor + len(tokens)]
+            cursor += len(tokens)
+            words_payload: list[dict[str, Any]] = []
+            for token, (w_start, w_end) in zip(tokens, slice_times):
+                words_payload.append({"word": token, "start": w_start, "end": w_end})
+            strict_segments.append({
+                "start": words_payload[0]["start"],
+                "end": words_payload[-1]["end"],
+                "text": line,
+                "words": words_payload,
+            })
+
+        log(
+            f"Strict lyrics alignment: {len(strict_segments)} lines, "
+            f"{total_lyrics_words} lyrics words mapped to {len(whisper_words)} whisper words"
+        )
+        return strict_segments
 
     pairs = _timing_pairs_from_segments(whisper_segments)
     if not pairs:
@@ -167,7 +221,7 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
                 })
                 line_cursor += 1
 
-    log(f"Strict lyrics alignment: {len(strict_segments)} lines, {seg_count} whisper segments")
+    log(f"Strict lyrics alignment (segment fallback): {len(strict_segments)} lines, {seg_count} whisper segments")
     return strict_segments
 
 
