@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import sys
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable, Any
 
@@ -24,10 +22,6 @@ class PipelineError(RuntimeError):
 
 
 AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg'}
-
-
-def _normalize_word(word: str) -> str:
-    return re.sub(r"[^\wа-яА-ЯёЁ-]", "", (word or "").lower()).strip()
 
 
 def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
@@ -82,39 +76,99 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
     return {"segments": cleaned_segments, "language": transcript.get("language", cfg.language)}
 
 
-def _align_words_with_lyrics(words: list[dict[str, Any]], lyrics_text: str, log: LogFn) -> list[dict[str, Any]]:
-    lyrics_original_words = [w for w in lyrics_text.split() if w.strip()]
-    lyrics_norm_words = [_normalize_word(w) for w in lyrics_original_words if _normalize_word(w)]
-    if not lyrics_norm_words:
-        log("Lyrics пустой после нормализации — выравнивание пропущено");
-        return words
-    result: list[dict[str, Any]] = [];
-    lyric_idx = 0;
-    replaced = 0
-    for item in words:
-        original_word = str(item.get("word", "")).strip();
-        asr_norm = _normalize_word(original_word)
-        if lyric_idx >= len(lyrics_norm_words):
-            result.append(item);
-            continue
-        candidates = lyrics_norm_words[lyric_idx:min(lyric_idx + 4, len(lyrics_norm_words))]
-        candidate_originals = lyrics_original_words[lyric_idx:min(lyric_idx + 4, len(lyrics_original_words))]
-        best_pos = 0;
-        best_score = -1.0
-        for pos, candidate in enumerate(candidates):
-            score = SequenceMatcher(None, asr_norm, candidate).ratio()
-            if asr_norm and candidate and (
-                    candidate.startswith(asr_norm[:2]) or asr_norm.startswith(candidate[:2])): score += 0.15
-            if score > best_score: best_score = score; best_pos = pos
-        chosen_original = candidate_originals[best_pos]
-        if best_score >= 0.55 or not asr_norm:
-            if chosen_original != original_word: replaced += 1
-            result.append({**item, "word": chosen_original});
-            lyric_idx += best_pos + 1
-        else:
-            result.append(item)
-    log(f"Lyrics alignment: заменено слов {replaced} из {len(words)}")
-    return result
+def _line_words_with_even_timing(line_text: str, start: float, end: float) -> list[dict[str, Any]]:
+    words = [w for w in line_text.split() if w]
+    if not words:
+        return []
+    duration = max(0.0, float(end) - float(start))
+    step = duration / len(words) if words else 0.0
+    timed: list[dict[str, Any]] = []
+    for i, token in enumerate(words):
+        w_start = float(start) + step * i
+        w_end = float(start) + step * (i + 1)
+        timed.append({"word": token, "start": w_start, "end": w_end})
+    return timed
+
+
+def _timing_pairs_from_segments(segments: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    pairs: list[tuple[float, float]] = []
+    for seg in segments:
+        start = float(seg.get("start", 0.0))
+        end = float(seg.get("end", start))
+        if end < start:
+            end = start
+        pairs.append((start, end))
+    return pairs
+
+
+def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_text: str, log: LogFn) -> list[dict[str, Any]]:
+    raw_lines = [line.rstrip("\r") for line in lyrics_text.split("\n")]
+    lyric_lines = [line for line in raw_lines if line.strip()]
+    if not lyric_lines:
+        log("Lyrics файл пустой — используем Whisper сегменты как fallback по таймингам")
+        return whisper_segments
+
+    pairs = _timing_pairs_from_segments(whisper_segments)
+    if not pairs:
+        generated: list[dict[str, Any]] = []
+        for i, line in enumerate(lyric_lines):
+            start = float(i)
+            end = float(i + 1)
+            generated.append({
+                "start": start,
+                "end": end,
+                "text": line,
+                "words": _line_words_with_even_timing(line, start, end),
+            })
+        log(f"Strict lyrics alignment: создано {len(generated)} сегментов без Whisper таймингов")
+        return generated
+
+    line_count = len(lyric_lines)
+    seg_count = len(pairs)
+    strict_segments: list[dict[str, Any]] = []
+
+    if line_count <= seg_count:
+        base = seg_count // line_count
+        rem = seg_count % line_count
+        seg_cursor = 0
+        for i, line in enumerate(lyric_lines):
+            take = base + (1 if i < rem else 0)
+            take = max(1, take)
+            chunk = pairs[seg_cursor:seg_cursor + take]
+            seg_cursor += take
+            start = chunk[0][0]
+            end = chunk[-1][1]
+            strict_segments.append({
+                "start": start,
+                "end": end,
+                "text": line,
+                "words": _line_words_with_even_timing(line, start, end),
+            })
+    else:
+        base = line_count // seg_count
+        rem = line_count % seg_count
+        line_cursor = 0
+        for seg_idx, (seg_start, seg_end) in enumerate(pairs):
+            take = base + (1 if seg_idx < rem else 0)
+            take = max(1, take)
+            duration = max(0.0, seg_end - seg_start)
+            slot = duration / take if take else 0.0
+            for local_i in range(take):
+                if line_cursor >= line_count:
+                    break
+                start = seg_start + slot * local_i
+                end = seg_start + slot * (local_i + 1)
+                line = lyric_lines[line_cursor]
+                strict_segments.append({
+                    "start": start,
+                    "end": end,
+                    "text": line,
+                    "words": _line_words_with_even_timing(line, start, end),
+                })
+                line_cursor += 1
+
+    log(f"Strict lyrics alignment: {len(strict_segments)} lines, {seg_count} whisper segments")
+    return strict_segments
 
 
 def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name: str = 'htdemucs') -> Path:
@@ -150,22 +204,13 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     # else:
     #     transcript = _cleanup_large_transcript(cfg, transcript, log)
     if lyrics_path.exists():
-        log("Lyrics найден — полностью игнорируем Whisper текст")
+        lyrics_text = lyrics_path.read_text(encoding="utf-8")
+        log("Lyrics найден — strict alignment: текст только из lyrics, Whisper только для таймингов")
+        transcript["segments"] = _strict_segments_from_lyrics(transcript.get("segments", []), lyrics_text, log)
     else:
         transcript = _cleanup_large_transcript(cfg, transcript, log)
     cleaned_json = transcript_dir / 'karaoke.cleaned.json';
     write_json(cleaned_json, transcript)
-    if lyrics_path.exists():
-        lyrics_text = lyrics_path.read_text(encoding="utf-8")
-        all_words: list[dict[str, Any]] = []
-        for seg in transcript.get("segments", []): all_words.extend(seg.get("words", []))
-        aligned_words = _align_words_with_lyrics(all_words, lyrics_text, log)
-        idx = 0
-        for seg in transcript.get("segments", []):
-            count = len(seg.get("words", []));
-            seg["words"] = aligned_words[idx:idx + count]
-            seg["text"] = " ".join([w.get("word", "").strip() for w in seg["words"] if w.get("word", "").strip()]);
-            idx += count
     aligned_json = transcript_dir / 'karaoke.aligned.json';
     write_json(aligned_json, transcript)
     lines = transcript_to_lines(transcript)
