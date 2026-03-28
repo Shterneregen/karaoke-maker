@@ -23,7 +23,7 @@ def build_player_tab(app: object) -> None:
     app.player_status = tk.StringVar(value="Проект не загружен")
     ttk.Label(bar, textvariable=app.player_status).pack(side="left", padx=12)
 
-    # Состояние экрана караоке обновляется из app_handlers.update_karaoke().
+    # Состояние экрана караоке обновляется методом app._update_karaoke().
     app.current_line = tk.StringVar(value="")
     app.current_words = tk.StringVar(value="")
     app.next_line = tk.StringVar(value="")

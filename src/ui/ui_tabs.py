@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from .ui_tabs_generate import build_generate_tab
-from .ui_tabs_player import build_player_tab
-from .ui_tabs_settings import build_settings_tab
+from .ui_tabs_generate import build_generate_tab as build_generate_tab
+from .ui_tabs_player import build_player_tab as build_player_tab
+from .ui_tabs_settings import build_settings_tab as build_settings_tab
 
 __all__ = ["build_generate_tab", "build_player_tab", "build_settings_tab"]

@@ -4,6 +4,8 @@ import tkinter as tk
 import tkinter.ttk as ttk
 from tkinter.scrolledtext import ScrolledText
 
+SUPPORTED_AUDIO_TEXT = "Перетащи файл сюда или выбери через кнопку. Поддерживаются mp3/wav/flac/m4a/aac/ogg."
+
 
 def build_generate_tab(app: object) -> None:
     """Собирает вкладку генерации караоке.
@@ -19,10 +21,7 @@ def build_generate_tab(app: object) -> None:
     top.pack(fill="x")
 
     ttk.Label(top, text="Локальный генератор караоке", style="Title.TLabel").pack(anchor="w")
-    ttk.Label(
-        top,
-        text="Перетащи файл сюда или выбери через кнопку. Поддерживаются mp3/wav/flac/m4a/aac/ogg.",
-    ).pack(anchor="w", pady=(4, 10))
+    ttk.Label(top, text=SUPPORTED_AUDIO_TEXT).pack(anchor="w", pady=(4, 10))
 
     # В эту область пользователь может перетащить файл, если установлен tkinterdnd2.
     app.drop_area = tk.Label(top, text="Перетащи аудио сюда", relief="groove", bd=2, height=5)

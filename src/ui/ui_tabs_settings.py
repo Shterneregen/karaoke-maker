@@ -3,6 +3,8 @@ from __future__ import annotations
 import tkinter as tk
 import tkinter.ttk as ttk
 
+LLM_FALLBACK_NOTE = "Включить LLM cleanup (используется только если рядом нет lyrics.txt)"
+
 
 def _add_labeled_entry(parent: ttk.Frame, row: int, label: str, var: tk.Variable, *, show: str | None = None) -> None:
     """Добавляет пару: текстовая метка + поле ввода в указанную строку grid."""
@@ -59,7 +61,7 @@ def build_settings_tab(app: object) -> None:
     # LLM доступен только как fallback, когда нет lyrics.txt, согласно правилам проекта.
     ttk.Checkbutton(
         outer,
-        text="Включить LLM cleanup (используется только если рядом нет lyrics.txt)",
+        text=LLM_FALLBACK_NOTE,
         variable=app.llm_enabled_var,
     ).grid(row=9, column=0, sticky="w", columnspan=2, pady=4)
 
