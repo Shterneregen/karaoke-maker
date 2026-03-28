@@ -1,0 +1,13 @@
+"""Фасад для сборки вкладок UI.
+
+Файл оставлен как единая точка импорта для `app.py`,
+а конкретная реализация вкладок вынесена в отдельные модули.
+"""
+
+from __future__ import annotations
+
+from .ui_tabs_generate import build_generate_tab
+from .ui_tabs_player import build_player_tab
+from .ui_tabs_settings import build_settings_tab
+
+__all__ = ["build_generate_tab", "build_player_tab", "build_settings_tab"]

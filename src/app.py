@@ -12,7 +12,7 @@ from config import load_config
 from helpers import ensure_dir
 import app_handlers
 from player import KaraokePlayer
-from ui_tabs import build_generate_tab, build_player_tab, build_settings_tab
+from ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab
 
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
