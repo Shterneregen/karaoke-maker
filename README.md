@@ -1,71 +1,111 @@
 # Karaoke Clone Local for Windows 11
 
-Локальный инструмент для создания караоке-проектов:
+Локальный инструмент для генерации караоке-проектов на Windows 11.
+
+## Возможности
+
 - drag & drop аудио
-- разделение вокала и инструментала через Demucs
-- тайминги и word-level JSON через WhisperX
-- встроенный плеер с подсветкой слов
-- опциональная LLM-постобработка через OpenAI-compatible API
-- упаковка в `.exe` через PyInstaller
+- разделение на стемы через Demucs (`vocals.wav` / `no_vocals.wav`)
+- получение таймингов через WhisperX
+- экспорт word-level данных для подсветки слов
+- встроенный плеер караоке
+- опциональная LLM-постобработка (OpenAI-compatible API)
+- сборка в `.exe` через PyInstaller
 
-## Что делает программа
+## Пайплайн
 
-На входе: `mp3 / wav / flac / m4a / aac / ogg`
+`audio → Demucs → WhisperX → alignment → karaoke player`
 
-На выходе:
-- `vocals.wav`
-- `no_vocals.wav`
-- `karaoke.lrc`
-- `karaoke.cleaned.json`
-- `karaoke.words.json`
+### Ключевой принцип качества
 
-## Установка
+Если рядом с аудио существует файл текста (`song.mp3` + `song.txt`), то:
 
-1. Установи **Python 3.10** (рекомендуется именно 3.10 для этого проекта).
-2. Проверь версию Python в терминале:
+- текст берётся **строго из `.txt`**
+- распознанный Whisper-текст не используется как источник слов
+- тайминги берутся из WhisperX
+- финальный результат должен содержать чистый текст из lyrics и корректные тайминги
+
+## Вход и выход
+
+Поддерживаемый вход: `mp3 / wav / flac / m4a / aac / ogg`
+
+Основные выходные файлы:
+
+- `output/<song_name>/vocals.wav`
+- `output/<song_name>/no_vocals.wav`
+- `output/<song_name>/karaoke.lrc`
+- `output/<song_name>/karaoke.cleaned.json`
+- `output/<song_name>/karaoke.words.json` (основной файл для плеера)
+
+## Требования
+
+- Windows 11
+- **Python 3.10 (только 3.10 для этого проекта)**
+- FFmpeg в `PATH`
+
+Проверка:
 
 ```bash
 python --version
+ffmpeg -version
 ```
 
-3. Установи FFmpeg и добавь `ffmpeg/bin` в `PATH`.
-4. В корне проекта установи зависимости:
+## Установка (рекомендуемый способ)
 
 ```bash
-python -m pip install --user -r requirements.txt
-```
-
-> Если используешь виртуальное окружение, можно без `--user`:
-
-```bash
+cd /d F:\Karaoke\karaoke_clone
+py -3.10 -m venv venv
+venv\Scripts\activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
 ## Запуск
 
 ```bash
-python src/app.py
+python src\app.py
 ```
 
-Если при запуске появляется ошибка `ModuleNotFoundError`, повторно установи зависимости из шага выше для того же интерпретатора Python, которым запускаешь приложение.
+Если появляется `ModuleNotFoundError`, установи зависимости заново в том же интерпретаторе, которым запускаешь приложение.
 
-## Рекомендации по настройкам
+## Настройки по умолчанию (из `config.json`)
 
-- `language=ru` для русского
-- `whisper_model=small` для скорости
-- `whisper_model=medium` для лучшего качества
-- `demucs_model=htdemucs` как основной вариант
-- `device=auto` оставь по умолчанию
+- `language: ru`
+- `whisper_model: small`
+- `demucs_model: htdemucs`
+- `device: auto`
+- `compute_type: float16`
 
-## Как подключить LLM
+Практика:
 
-LLM здесь не обязателен: ядро караоке уже работает без него.
-Он нужен только для постобработки текста:
-- исправление грубых ASR-ошибок
-- аккуратная очистка текста
-- нормализация строк
+- `whisper_model=small` — быстрее
+- `whisper_model=medium` — обычно точнее
 
-В `config.json` включи:
+## Важный файл весов Demucs
+
+При проблемах с авто-скачиванием модели Demucs можно скачать файл весов вручную:
+
+`955717e8-8726e21a.th`
+
+Где скачать:
+
+- официальный URL Demucs: `https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th`
+
+Куда положить в Windows:
+
+`%USERPROFILE%\.cache\torch\hub\checkpoints\955717e8-8726e21a.th`
+
+Пример для пользователя `admin`:
+
+`C:\Users\admin\.cache\torch\hub\checkpoints\955717e8-8726e21a.th`
+
+После этого Demucs использует локальный checkpoint без повторной загрузки.
+
+## LLM (опционально)
+
+LLM не обязателен: базовый пайплайн работает без него.
+
+Пример блока в `config.json`:
 
 ```json
 "llm": {
@@ -76,19 +116,24 @@ LLM здесь не обязателен: ядро караоке уже раб�
 }
 ```
 
-Подойдут и локальные OpenAI-compatible серверы, например LiteLLM / LocalAI / vLLM proxy, если они поддерживают `/chat/completions`.
+Поддерживаются и локальные OpenAI-compatible серверы (`/chat/completions`).
 
-## Сборка в exe
+## Сборка EXE
 
 ```bat
 build_exe.bat
 ```
 
-Если нужен не `onefile`, можно заменить в `build_exe.bat` `--onefile` на `--onedir`.
+Альтернатива вручную:
 
-## Важные замечания
+```bash
+pyinstaller --onefile src\app.py
+```
 
-- WhisperX и Demucs тяжёлые: на CPU всё будет заметно медленнее.
-- Если у тебя NVIDIA GPU, WhisperX обычно работает быстрее с CUDA.
-- LLM не делает разделение аудио и не строит тайминги: эти две задачи решают Demucs и WhisperX.
-- LLM полезен как необязательный слой качества поверх базового пайплайна.
+Если нужен режим папки, замени `--onefile` на `--onedir`.
+
+## Производительность и замечания
+
+- WhisperX и Demucs тяжёлые, на CPU обработка значительно медленнее
+- при наличии NVIDIA обычно лучше использовать CUDA
+- LLM не заменяет Demucs и WhisperX: разделение и тайминги делают именно они
