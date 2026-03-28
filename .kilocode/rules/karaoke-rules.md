@@ -1,202 +1,175 @@
-# karaoke-rules.md
+# Karaoke Rules (LLM-Optimized)
 
-## Project Goal
+## 0) Mission
 
-This project is a **local karaoke generator for Windows 11**.
+Build a **local Windows 11 karaoke generator** that outputs:
+
+- clean lyrics
+- accurate timing
+- zero ASR garbage in final lyrics
 
 Pipeline:
-audio → Demucs → WhisperX → (lyrics alignment) → karaoke player
 
-Main requirement:
-
-* output must be **clean lyrics synced with timing**
-* no ASR garbage in final result
+`audio -> Demucs -> WhisperX (timing only) -> strict lyrics alignment -> karaoke player`
 
 ---
 
-## Core Principles
+## 1) Hard Priority: Lyrics File Overrides Everything
 
-### 1. Lyrics are the source of truth
+If a matching `.txt` lyrics file exists, it is the **single source of truth** for text.
 
-If `.txt` lyrics file exists:
+Required behavior:
 
-* ALWAYS use lyrics text
-* NEVER trust Whisper text
-* NEVER mix Whisper + lyrics
-* NEVER use fuzzy matching or partial replacement
+- Use lyrics text for 100% of final words.
+- Ignore Whisper/ASR text content.
+- Preserve lyrics order exactly.
+- Preserve lyrics lines exactly.
 
-Correct:
+Forbidden behavior:
 
-* lyrics define 100% of words
+- Mixing Whisper words with lyrics words.
+- Fuzzy matching, similarity replacement, partial replacement.
+- Keeping any ASR-only words in final output.
 
-Forbidden:
-
-* keeping Whisper words
-* hybrid alignment
-* similarity-based replacement
+**Golden rule:** If lyrics exist, they override everything.
 
 ---
 
-### 2. Strict alignment only
+## 2) Strict Alignment Contract
 
-Alignment must work like:
+WhisperX provides timing; lyrics provide text.
 
-* Whisper → provides timing
-* Lyrics → provides text
+Algorithm contract (lyrics mode):
 
-Implementation rules:
+1. Split lyrics by newline (`\n`) into ordered lines.
+2. Map each timing segment to exactly one lyrics line (same order).
+3. Set `segments[i].text` to the exact mapped lyrics line.
+4. Build `segments[i].words` from that same line only.
+5. Distribute word timestamps evenly within segment time bounds.
 
-* split lyrics by lines (`\n`)
-* map each segment → one lyrics line
-* distribute words evenly across segment duration
+Constraints:
 
-Forbidden:
-
-* regex word splitting like `\w+`
-* merging words into one stream
-* reordering words
-* modifying lyrics text
-
----
-
-### 3. No LLM in lyrics mode
-
-If lyrics file exists:
-
-* DO NOT call LLM
-* DO NOT cleanup text
-* DO NOT reformat lyrics
-
-LLM is allowed ONLY when:
-
-* no lyrics file exists
+- Do not reorder lines.
+- Do not reorder words.
+- Do not merge all lyrics into one global word stream.
+- Do not modify characters/case/punctuation of lyrics text.
 
 ---
 
-### 4. Preserve structure
+## 3) LLM Usage Policy
 
-Final output must follow:
+### Lyrics mode (`song.txt` exists)
 
-* `segments[i].text` = EXACT line from lyrics
-* `segments[i].words` = words from that line
-* order must match original lyrics
+Strictly prohibited:
 
----
+- No LLM calls.
+- No cleanup/rewrite/reformat of lyrics.
+- No AI correction of lines.
 
-### 5. Never degrade output
+### No-lyrics mode (`song.txt` missing)
 
-If something fails:
+Allowed:
 
-* fallback to lyrics
-* NOT to Whisper
-
----
-
-## Python & Environment
-
-* Python version: **3.10 ONLY**
-* Must use venv:
-  `venv\Scripts\activate`
+- LLM and ASR post-processing can be used.
 
 ---
 
-## Audio pipeline rules
+## 4) Output Data Invariants
+
+For final karaoke JSON:
+
+- `segments[i].text` == exact corresponding line from lyrics file.
+- `segments[i].words` contains only words from that same line.
+- Segment and line order must be identical to lyrics file order.
+- No duplicated phrases.
+- No merged unrelated phrases.
+
+If any alignment step fails in lyrics mode:
+
+- fallback to lyrics-preserving behavior
+- never fallback to Whisper text content
+
+---
+
+## 5) Environment and Runtime
+
+- Python version: **3.10 only**
+- Use virtual env: `venv\Scripts\activate`
+- Target platform: Windows 11
+
+---
+
+## 6) Audio Pipeline Rules
 
 ### Demucs
 
-* must output:
+Must produce stems:
 
-  * vocals.wav
-  * no_vocals.wav
+- `vocals.wav`
+- `no_vocals.wav`
 
 ### WhisperX
 
-* used ONLY for timing
-* text output is NOT trusted
+- Used for timing only.
+- Text output is never authoritative when lyrics file exists.
 
 ---
 
-## File expectations
+## 7) I/O Expectations
 
-### Input:
+Input:
 
-* audio file (mp3/wav/etc)
-* optional lyrics file with SAME NAME:
-  `song.mp3` + `song.txt`
+- audio file (`.mp3`, `.wav`, etc.)
+- optional lyrics file with same basename (`song.mp3` + `song.txt`)
 
-### Output:
+Output:
 
-* karaoke.words.json (main file)
-* karaoke.lrc
-* stems/
-
----
-
-## Forbidden changes
-
-Kilo Code MUST NOT:
-
-* reintroduce `_align_words_hybrid`
-* reintroduce fuzzy matching
-* modify lyrics text
-* mix Whisper words into final output
-* change alignment logic without explicit instruction
+- `karaoke.words.json` (primary player input)
+- `karaoke.lrc`
+- `stems/`
 
 ---
 
-## Expected result
+## 8) Explicitly Forbidden Code/Logic Changes
 
-Final karaoke:
+Do not:
 
-* clean lyrics (100% from txt)
-* correct timing (from Whisper)
-* no corrupted words
-* no duplicated or merged phrases
-
----
-
-## Debug rules
-
-If output looks wrong:
-
-1. Check lyrics file is loaded
-2. Check strict alignment is used
-3. Ensure no hybrid logic is present
+- reintroduce `_align_words_hybrid`
+- reintroduce fuzzy matching
+- mix Whisper words into final lyrics output
+- modify provided lyrics text
+- change strict alignment semantics without explicit instruction
 
 ---
 
-## Player rules
+## 9) Debug Checklist (When Output Looks Wrong)
 
-* player uses `karaoke.words.json`
-
-* must display:
-
-  * current line
-  * word highlighting
-  * next line
-
-* text must match lyrics EXACTLY
+1. Confirm lyrics file is discovered and loaded.
+2. Confirm strict alignment path is selected (not hybrid).
+3. Confirm no LLM call in lyrics mode.
+4. Confirm `segments[i].text` equals lyrics lines exactly.
+5. Confirm no Whisper words leaked into final output.
 
 ---
 
-## Mental model
+## 10) Player Contract
 
-Think of system as:
+Player reads `karaoke.words.json` and must display:
 
-```
-timing engine (Whisper)
-    +
-text source (lyrics.txt)
-```
+- current line
+- per-word highlighting
+- next line preview
 
-NOT:
-
-```
-AI-generated lyrics fixer
-```
+Displayed text must exactly match lyrics source text.
 
 ---
 
-## Golden rule
+## 11) Mental Model
 
-> If lyrics exist — they override EVERYTHING
+Use this model:
+
+`timing engine (WhisperX) + text source (lyrics.txt)`
+
+Never this model:
+
+`AI lyrics fixer`
