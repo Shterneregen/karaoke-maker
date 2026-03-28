@@ -69,6 +69,87 @@ def _detect_device(cfg: AppConfig) -> tuple[str, str]:
     return 'cpu', 'int8'
 
 
+def _find_python310_interpreter() -> str | None:
+    """Пытается найти интерпретатор Python 3.10 для внешних heavy-tools (Demucs/WhisperX)."""
+
+    launcher = shutil.which('py')
+    if not launcher:
+        return None
+
+    try:
+        probe = subprocess.run(
+            [launcher, '-3.10', '-c', 'import sys; print(sys.executable)'],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='ignore',
+            check=True,
+        )
+    except Exception:
+        return None
+
+    candidate = probe.stdout.strip()
+    return candidate if candidate else None
+
+
+def _has_required_tool_modules(python_exe: str) -> bool:
+    """Проверяет, что в интерпретаторе доступны demucs и whisperx."""
+
+    probe_code = (
+        'import importlib.util, sys; '
+        'ok = importlib.util.find_spec("demucs") is not None and '
+        'importlib.util.find_spec("whisperx") is not None; '
+        'sys.exit(0 if ok else 1)'
+    )
+    try:
+        subprocess.run(
+            [python_exe, '-c', probe_code],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _resolve_tools_python(log: LogFn) -> str:
+    """Возвращает интерпретатор для запуска Demucs/WhisperX.
+
+    Правило проекта: использовать Python 3.10. Если текущее приложение запущено
+    не из 3.10, пытаемся автоматически найти `py -3.10`.
+    """
+
+    current = sys.executable
+    candidates: list[tuple[str, str]] = []
+
+    local_venv = Path('venv') / 'Scripts' / 'python.exe'
+    if local_venv.exists():
+        candidates.append((str(local_venv), 'локальный venv'))
+
+    candidates.append((current, f'текущий Python {sys.version.split()[0]}'))
+
+    py310 = _find_python310_interpreter()
+    if py310 and py310 != current:
+        candidates.append((py310, 'Python 3.10 через py-launcher'))
+
+    for exe, label in candidates:
+        if _has_required_tool_modules(exe):
+            if exe != current:
+                log(
+                    f'Текущий Python {sys.version.split()[0]} ({current}); '
+                    f'для Demucs/WhisperX используется {label}: {exe}'
+                )
+            return exe
+
+    log(
+        'ВНИМАНИЕ: не найден интерпретатор с установленными одновременно demucs и whisperx. '
+        f'Пробую текущий интерпретатор: {current}. '
+        'Установите зависимости в одном окружении: `python -m pip install -r requirements.txt`.'
+    )
+    return current
+
+
 def _find_first(base: Path, name: str) -> Path:
     """Ищет первый файл по имени внутри директории рекурсивно."""
 
@@ -386,10 +467,11 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
 
     device, compute_type = _detect_device(cfg)
     log(f'Устройство: {device}, compute_type: {compute_type}')
+    tools_python = _resolve_tools_python(log)
 
     _run(
         [
-            sys.executable,
+            tools_python,
             '-m',
             'demucs',
             '--name',
@@ -410,6 +492,8 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
 
     _run(
         [
+            tools_python,
+            '-m',
             'whisperx',
             str(vocals),
             '--model',
