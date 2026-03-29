@@ -38,11 +38,12 @@ class GenerationService:
             return GenerationStartResult(False, "Генерация уже выполняется.")
 
         model = model_name.strip() or "htdemucs"
+        audio_path = self.selected_audio
 
         def worker() -> None:
             try:
                 project_dir = generate_karaoke(
-                    self.selected_audio,
+                    audio_path,
                     self.cfg,
                     self.log_queue.put,
                     model_name=model,
@@ -52,7 +53,7 @@ class GenerationService:
             except Exception as exc:
                 self.log_queue.put(f"__ERROR__::{exc}")
 
-        self.job_thread = threading.Thread(target=worker, daemon=True)
+        self.job_thread = threading.Thread(target=worker, daemon=True, name="karaoke-generation")
         self.job_thread.start()
         return GenerationStartResult(True, "Идёт генерация...")
 

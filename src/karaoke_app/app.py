@@ -19,8 +19,13 @@ from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import ensure_dir
 from karaoke_app.presentation.ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab
 
-sys.stdout.reconfigure(encoding="utf-8")
-sys.stderr.reconfigure(encoding="utf-8")
+for stream in (sys.stdout, sys.stderr):
+    # В некоторых окружениях (IDE/redirect) у потока нет `reconfigure`.
+    # В этом случае просто пропускаем настройку, не ломая запуск UI.
+    try:
+        stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD  # type: ignore

@@ -44,22 +44,46 @@ def _merge_dict(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any
     return base
 
 
+def _load_raw_config() -> dict[str, Any]:
+    """Безопасно загружает `config.json`.
+
+    Возвращает пустой словарь при любых ошибках формата, чтобы приложение
+    продолжало работать на дефолтах вместо падения в рантайме.
+    """
+
+    if not CONFIG_PATH.exists():
+        return {}
+
+    try:
+        raw = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+    return raw if isinstance(raw, dict) else {}
+
+
 def load_config() -> AppConfig:
     cfg = AppConfig()
-    if CONFIG_PATH.exists():
-        raw = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
-        merged = _merge_dict(asdict(cfg), raw)
-        return AppConfig(
-            demucs_model=merged['demucs_model'],
-            whisper_model=merged['whisper_model'],
-            language=merged['language'],
-            output_dir=merged['output_dir'],
-            device=merged['device'],
-            compute_type=merged['compute_type'],
-            ffmpeg_on_path=merged['ffmpeg_on_path'],
-            llm=LLMConfig(**merged['llm']),
-        )
-    return cfg
+
+    raw = _load_raw_config()
+    if not raw:
+        return cfg
+
+    merged = _merge_dict(asdict(cfg), raw)
+    llm_payload = merged.get('llm')
+    if not isinstance(llm_payload, dict):
+        llm_payload = asdict(LLMConfig())
+
+    return AppConfig(
+        demucs_model=merged['demucs_model'],
+        whisper_model=merged['whisper_model'],
+        language=merged['language'],
+        output_dir=merged['output_dir'],
+        device=merged['device'],
+        compute_type=merged['compute_type'],
+        ffmpeg_on_path=merged['ffmpeg_on_path'],
+        llm=LLMConfig(**llm_payload),
+    )
 
 
 def save_config(cfg: AppConfig) -> None:

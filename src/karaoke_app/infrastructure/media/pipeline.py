@@ -231,6 +231,35 @@ def _timing_pairs_from_segments(segments: list[dict[str, Any]]) -> list[tuple[fl
     return pairs
 
 
+def _segment_for_line_index(
+    line_index: int,
+    total_lines: int,
+    whisper_segments: list[dict[str, Any]],
+) -> tuple[float, float]:
+    """Возвращает интервал сегмента, ближайшего к индексу строки lyrics.
+
+    Нужен для строк без слов (например, только пунктуация), чтобы сохранить
+    исходный текст строки и при этом не потерять тайминги сегмента.
+    """
+
+    if not whisper_segments:
+        start = float(line_index)
+        return start, start + 1.0
+
+    if total_lines <= 1:
+        seg_idx = 0
+    else:
+        # Пропорционально проецируем индекс строки на индекс сегмента.
+        seg_idx = int(line_index * (len(whisper_segments) - 1) / (total_lines - 1))
+
+    seg = whisper_segments[min(max(seg_idx, 0), len(whisper_segments) - 1)]
+    start = float(seg.get("start", 0.0))
+    end = float(seg.get("end", start))
+    if end < start:
+        end = start
+    return start, end
+
+
 def _flatten_whisper_words(segments: list[dict[str, Any]]) -> list[tuple[float, float]]:
     """Разворачивает все слова Whisper-сегментов в единый таймлайн слов."""
 
@@ -259,9 +288,14 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
     Whisper используется только как источник таймингов.
     """
 
-    # Сохраняем оригинальный порядок строк и отбрасываем только пустые строки.
+    # Важно: сохраняем строки lyrics в исходном порядке и без изменений текста.
+    # Не применяем никакие преобразования регистра/пунктуации/символов.
     raw_lines = [line.rstrip("\r") for line in lyrics_text.split("\n")]
-    lyric_lines = [line for line in raw_lines if line.strip()]
+    # Удаляем только служебную финальную пустую строку от trailing newline.
+    # Остальные строки (включая визуальные разделители) сохраняем как есть.
+    if raw_lines and raw_lines[-1] == "":
+        raw_lines.pop()
+    lyric_lines = raw_lines
     if not lyric_lines:
         log("Lyrics файл пустой — используем Whisper сегменты как fallback по таймингам")
         return whisper_segments
@@ -281,7 +315,19 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
 
         strict_segments: list[dict[str, Any]] = []
         cursor = 0
-        for line, tokens in zip(lyric_lines, line_word_tokens):
+        for line_index, (line, tokens) in enumerate(zip(lyric_lines, line_word_tokens)):
+            # Для строк без слов сохраняем пустой `words`, но оставляем текст строки
+            # в точности как в lyrics и назначаем ближайший сегментный интервал.
+            if not tokens:
+                seg_start, seg_end = _segment_for_line_index(line_index, len(lyric_lines), whisper_segments)
+                strict_segments.append({
+                    "start": seg_start,
+                    "end": seg_end,
+                    "text": line,
+                    "words": [],
+                })
+                continue
+
             slice_times = mapped_word_times[cursor:cursor + len(tokens)]
             cursor += len(tokens)
             words_payload: list[dict[str, Any]] = []
@@ -392,7 +438,7 @@ def _build_words_payload(
     vocals: Path,
     instrumental: Path,
 ) -> dict[str, Any]:
-    """Формирует итоговую структуру [`karaoke.words.json`](src/pipeline.py)."""
+    """Формирует итоговую структуру `karaoke.words.json`."""
 
     return {
         'language': transcript.get('language', cfg.language),
