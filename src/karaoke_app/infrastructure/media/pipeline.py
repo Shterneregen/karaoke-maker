@@ -295,7 +295,9 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
     # Остальные строки (включая визуальные разделители) сохраняем как есть.
     if raw_lines and raw_lines[-1] == "":
         raw_lines.pop()
-    lyric_lines = raw_lines
+    # Пустые/пробельные строки не участвуют в тайминговом маппинге,
+    # иначе могут «съедать» интервалы и создавать длинные визуальные провалы.
+    lyric_lines = [line for line in raw_lines if line.strip()]
     if not lyric_lines:
         log("Lyrics файл пустой — используем Whisper сегменты как fallback по таймингам")
         return whisper_segments
