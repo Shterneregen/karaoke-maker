@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import tkinter as tk
 import tkinter.ttk as ttk
+from tkinter import messagebox
+
+from config import save_config
+from helpers import ensure_dir
 
 LLM_FALLBACK_NOTE = "Включить LLM cleanup (используется только если рядом нет lyrics.txt)"
 
@@ -16,7 +20,28 @@ def _add_labeled_entry(parent: ttk.Frame, row: int, label: str, var: tk.Variable
     ttk.Entry(parent, **entry_kwargs).grid(row=row, column=1, sticky="we", pady=4)
 
 
-def build_settings_tab(app: object) -> None:
+class SettingsTabController:
+    def __init__(self, app: object) -> None:
+        self.app = app
+
+    def save_settings(self) -> None:
+        self.app.cfg.language = self.app.language_var.get().strip() or "ru"
+        self.app.cfg.whisper_model = self.app.whisper_model_var.get().strip() or "small"
+        self.app.cfg.demucs_model = self.app.demucs_model_var.get().strip() or "htdemucs"
+        self.app.cfg.device = self.app.device_var.get().strip() or "auto"
+        self.app.cfg.compute_type = self.app.compute_var.get().strip() or "float16"
+        self.app.cfg.output_dir = self.app.output_var.get().strip() or self.app.cfg.output_dir
+        self.app.cfg.llm.enabled = bool(self.app.llm_enabled_var.get())
+        self.app.cfg.llm.base_url = self.app.llm_base_url_var.get().strip()
+        self.app.cfg.llm.api_key = self.app.llm_api_key_var.get().strip()
+        self.app.cfg.llm.model = self.app.llm_model_var.get().strip()
+
+        ensure_dir(self.app.cfg.output_dir)
+        save_config(self.app.cfg)
+        messagebox.showinfo(self.app.app_title, "Настройки сохранены.")
+
+
+def build_settings_tab(app: object) -> SettingsTabController:
     """Собирает вкладку настроек приложения.
 
     Здесь редактируются параметры пайплайна (WhisperX/Demucs/device/output)
@@ -69,8 +94,12 @@ def build_settings_tab(app: object) -> None:
     _add_labeled_entry(outer, 11, "API key", app.llm_api_key_var, show="*")
     _add_labeled_entry(outer, 12, "Model", app.llm_model_var)
 
-    ttk.Button(outer, text="Сохранить настройки", command=app.save_settings).grid(
+    controller = SettingsTabController(app)
+
+    ttk.Button(outer, text="Сохранить настройки", command=controller.save_settings).grid(
         row=13, column=0, columnspan=2, sticky="w", pady=12
     )
     outer.columnconfigure(1, weight=1)
+
+    return controller
 

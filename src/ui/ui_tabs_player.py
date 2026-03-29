@@ -2,9 +2,66 @@ from __future__ import annotations
 
 import tkinter as tk
 import tkinter.ttk as ttk
+from tkinter import filedialog, messagebox
 
 
-def build_player_tab(app: object) -> None:
+class PlayerTabController:
+    def __init__(self, app: object) -> None:
+        self.app = app
+
+    def open_project_json(self) -> None:
+        path = filedialog.askopenfilename(
+            filetypes=[("Karaoke words JSON", "karaoke.words.json"), ("JSON", "*.json")],
+            initialdir=self.app.cfg.output_dir,
+        )
+        if path:
+            self.load_project(path)
+
+    def load_project(self, word_json_path: str) -> None:
+        self.app.player.load_project(word_json_path, prefer_instrumental=True)
+        self.app.player_status.set(f"Загружен проект: {word_json_path}")
+        self.app.current_line.set("Нажми Play")
+        self.app.current_words.set("")
+        self.app.next_line.set("")
+
+    def play(self) -> None:
+        try:
+            self.app.player.play()
+            self.app.player_status.set("Воспроизведение")
+            self.update_karaoke()
+        except Exception as exc:
+            messagebox.showerror(self.app.app_title, str(exc))
+
+    def pause(self) -> None:
+        try:
+            self.app.player.pause()
+            self.app.player_status.set("Пауза")
+        except Exception as exc:
+            messagebox.showerror(self.app.app_title, str(exc))
+
+    def stop(self) -> None:
+        try:
+            self.app.player.stop()
+        finally:
+            self.app.player_status.set("Стоп")
+            self.app.current_line.set("")
+            self.app.current_words.set("")
+            self.app.next_line.set("")
+
+    def update_karaoke(self) -> None:
+        try:
+            if not self.app.player.is_playing():
+                return
+            line_text, highlighted_text, next_line = self.app.player.get_current_state()
+            self.app.current_line.set(line_text)
+            self.app.current_words.set(highlighted_text)
+            self.app.next_line.set(next_line)
+            self.app.root.after(50, self.update_karaoke)
+        except Exception as exc:
+            self.app._log(f"Ошибка плеера: {exc}")
+
+
+def build_player_tab(app: object) -> PlayerTabController:
     """Собирает вкладку плеера караоке.
 
     Вкладка показывает текущую строку, подсветку слов и следующую строку,
@@ -15,10 +72,12 @@ def build_player_tab(app: object) -> None:
     bar = ttk.Frame(frame, padding=12)
     bar.pack(fill="x")
 
-    ttk.Button(bar, text="Открыть проект", command=app.open_project_json).pack(side="left")
-    ttk.Button(bar, text="Play", command=app.player_play).pack(side="left", padx=(8, 4))
-    ttk.Button(bar, text="Pause", command=app.player_pause).pack(side="left", padx=4)
-    ttk.Button(bar, text="Stop", command=app.player_stop).pack(side="left", padx=4)
+    controller = PlayerTabController(app)
+
+    ttk.Button(bar, text="Открыть проект", command=controller.open_project_json).pack(side="left")
+    ttk.Button(bar, text="Play", command=controller.play).pack(side="left", padx=(8, 4))
+    ttk.Button(bar, text="Pause", command=controller.pause).pack(side="left", padx=4)
+    ttk.Button(bar, text="Stop", command=controller.stop).pack(side="left", padx=4)
 
     app.player_status = tk.StringVar(value="Проект не загружен")
     ttk.Label(bar, textvariable=app.player_status).pack(side="left", padx=12)
@@ -57,4 +116,6 @@ def build_player_tab(app: object) -> None:
         wraplength=1000,
         justify="left",
     ).pack(anchor="w", pady=(6, 12))
+
+    return controller
 
