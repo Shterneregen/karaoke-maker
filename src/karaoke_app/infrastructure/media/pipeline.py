@@ -52,19 +52,52 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
         raise PipelineError(f"Команда завершилась с кодом {code}: {' '.join(cmd)}")
 
 
-def _detect_device(cfg: AppConfig) -> tuple[str, str]:
-    """Определяет устройство для WhisperX и тип вычислений."""
+def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, str]:
+    """Определяет устройство для WhisperX и тип вычислений.
+
+    Важно: детекция выполняется в том же интерпретаторе, который используется
+    для запуска Demucs/WhisperX, чтобы избежать рассинхрона окружений.
+    """
 
     if cfg.device != 'auto':
         return cfg.device, cfg.compute_type
 
+    probe_code = """
+    import sys
+
+    result = "cpu"
+    compute = "int8"
+
     try:
         import torch
-
         if torch.cuda.is_available():
-            return 'cuda', cfg.compute_type
+            result = "cuda"
+            compute = "float16"
     except Exception:
         pass
+
+    print(result + "," + compute)
+    """
+
+    try:
+        probe = subprocess.run(
+            [python_exe, '-c', probe_code],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='ignore',
+        )
+        if probe.returncode != 0:
+            log(f"CUDA probe stderr: {probe.stderr}")
+
+        payload = probe.stdout.strip().split(',')
+        if len(payload) == 2:
+            detected_device, suggested_compute = payload
+            if detected_device == 'cuda':
+                return 'cuda', cfg.compute_type
+            return 'cpu', suggested_compute
+    except Exception as e:
+        log(f'Не удалось определить CUDA через {python_exe}: {e}')
 
     return 'cpu', 'int8'
 
@@ -232,9 +265,9 @@ def _timing_pairs_from_segments(segments: list[dict[str, Any]]) -> list[tuple[fl
 
 
 def _segment_for_line_index(
-    line_index: int,
-    total_lines: int,
-    whisper_segments: list[dict[str, Any]],
+        line_index: int,
+        total_lines: int,
+        whisper_segments: list[dict[str, Any]],
 ) -> tuple[float, float]:
     """Возвращает интервал сегмента, ближайшего к индексу строки lyrics.
 
@@ -433,12 +466,12 @@ def _write_transcript_variants(transcript_dir: Path, transcript: dict[str, Any])
 
 
 def _build_words_payload(
-    transcript: dict[str, Any],
-    lines: list[Any],
-    cfg: AppConfig,
-    copied_audio: Path,
-    vocals: Path,
-    instrumental: Path,
+        transcript: dict[str, Any],
+        lines: list[Any],
+        cfg: AppConfig,
+        copied_audio: Path,
+        vocals: Path,
+        instrumental: Path,
 ) -> dict[str, Any]:
     """Формирует итоговую структуру `karaoke.words.json`."""
 
@@ -462,15 +495,15 @@ def _build_words_payload(
 
 
 def _write_summary(
-    summary_path: Path,
-    copied_audio: Path,
-    instrumental: Path,
-    vocals: Path,
-    raw_json: Path,
-    cleaned_json: Path,
-    aligned_json: Path,
-    lrc_path: Path,
-    word_json: Path,
+        summary_path: Path,
+        copied_audio: Path,
+        instrumental: Path,
+        vocals: Path,
+        raw_json: Path,
+        cleaned_json: Path,
+        aligned_json: Path,
+        lrc_path: Path,
+        word_json: Path,
 ) -> None:
     """Пишет короткий README с путями до всех артефактов пайплайна."""
 
@@ -513,9 +546,9 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     if copied_audio.resolve() != source.resolve():
         shutil.copy2(source, copied_audio)
 
-    device, compute_type = _detect_device(cfg)
-    log(f'Устройство: {device}, compute_type: {compute_type}')
     tools_python = _resolve_tools_python(log)
+    device, compute_type = _detect_device(cfg, tools_python, log)
+    log(f'Устройство: {device}, compute_type: {compute_type}')
 
     _run(
         [
