@@ -8,6 +8,12 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
 
+if __package__ in (None, ""):
+    src_root = Path(__file__).resolve().parents[1]
+    src_root_str = str(src_root)
+    if src_root_str not in sys.path:
+        sys.path.insert(0, src_root_str)
+
 from karaoke_app.application.services import GenerationService, KaraokePlayerService, SettingsService
 from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import ensure_dir

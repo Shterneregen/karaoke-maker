@@ -62,11 +62,19 @@ python -m pip install -r requirements.txt
 
 ## Запуск
 
+Основной запуск из файла в `src/karaoke_app`:
+
 ```bash
-python src\app.py
+python src\karaoke_app\__main__.py
 ```
 
-Альтернативно как пакет:
+Альтернативно можно запускать так:
+
+```bash
+python src\karaoke_app\app.py
+```
+
+Или как пакет:
 
 ```bash
 set PYTHONPATH=src
@@ -81,9 +89,8 @@ python -m karaoke_app
 
 ```text
 src/
-  app.py                        # совместимый entrypoint
   karaoke_app/
-    __main__.py                 # запуск python -m karaoke_app
+    __main__.py                 # основной запуск: python src\karaoke_app\__main__.py
     app.py                      # composition root
     core/                       # config + framework-agnostic helpers
     application/services/       # use-cases
@@ -174,7 +181,7 @@ build_exe.bat
 Альтернатива вручную:
 
 ```bash
-pyinstaller --onefile src\app.py
+pyinstaller --onefile src\karaoke_app\__main__.py
 ```
 
 Если нужен режим папки, замени `--onefile` на `--onedir`.

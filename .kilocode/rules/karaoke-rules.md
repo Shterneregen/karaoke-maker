@@ -173,3 +173,25 @@ Use this model:
 Never this model:
 
 `AI lyrics fixer`
+
+---
+
+## 12) Runtime Entry Point
+
+Canonical run file is:
+
+- `src/karaoke_app/__main__.py`
+
+Allowed local launch commands:
+
+- `python src\karaoke_app\__main__.py`
+- `python src\karaoke_app\app.py`
+
+Do not restore legacy root entry files in `src/`:
+
+- `src/app.py`
+- `src/config.py`
+- `src/helpers.py`
+- `src/llm_helper.py`
+- `src/pipeline.py`
+- `src/player.py`
