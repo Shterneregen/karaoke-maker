@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from queue import Queue
 
-from config import AppConfig
-from pipeline import generate_karaoke
+from karaoke_app.core.config import AppConfig
+from karaoke_app.infrastructure.media.pipeline import generate_karaoke
 
 
 @dataclass

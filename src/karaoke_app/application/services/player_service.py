@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from player import KaraokePlayer
+from karaoke_app.infrastructure.media.player import KaraokePlayer
 
 
 @dataclass

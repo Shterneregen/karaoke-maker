@@ -66,29 +66,53 @@ python -m pip install -r requirements.txt
 python src\app.py
 ```
 
+Альтернативно как пакет:
+
+```bash
+set PYTHONPATH=src
+python -m karaoke_app
+```
+
 Если появляется `ModuleNotFoundError`, установи зависимости заново в том же интерпретаторе, которым запускаешь приложение.
 
-## Архитектура UI и логики
+## Архитектура (senior-style package layout)
 
-Чтобы UI можно было менять независимо, проект разделён на 2 слоя:
+Проект приведён к пакетной структуре `src/karaoke_app` с разделением по слоям:
 
-- **UI-слой**: `src/ui/*.py` — только виджеты, `StringVar`, обработка `messagebox/filedialog`.
-- **Сервисный слой**: `src/services/*.py` — бизнес-логика без `tkinter`.
+```text
+src/
+  app.py                        # совместимый entrypoint
+  karaoke_app/
+    __main__.py                 # запуск python -m karaoke_app
+    app.py                      # composition root
+    core/                       # config + framework-agnostic helpers
+    application/services/       # use-cases
+    infrastructure/media/       # Demucs/WhisperX pipeline + player engine
+    infrastructure/llm/         # LLM adapter
+    presentation/ui/            # Tkinter tabs/controllers
+```
 
-Точка связывания — `src/app.py`, где создаются сервисы и передаются в UI-контроллеры.
+### Разделение ответственности
 
-### Сервисы
+- **Presentation**: `src/karaoke_app/presentation/ui/*.py` — только UI/биндинги и взаимодействие с пользователем.
+- **Application**: `src/karaoke_app/application/services/*.py` — сценарии приложения без привязки к виджетам.
+- **Infrastructure**: `src/karaoke_app/infrastructure/*` — интеграции с Demucs/WhisperX/pygame/LLM.
+- **Core**: `src/karaoke_app/core/*` — конфигурация и утилиты домена.
 
-- `src/services/generation_service.py` — запуск генерации и фонового worker-потока.
-- `src/services/player_service.py` — управление плеером и снапшот состояния строки/слов.
-- `src/services/settings_service.py` — применение и сохранение конфигурации.
+Точка связывания — `src/karaoke_app/app.py` (composition root).
+
+### Сервисы (Application Layer)
+
+- `src/karaoke_app/application/services/generation_service.py` — запуск генерации и фонового worker-потока.
+- `src/karaoke_app/application/services/player_service.py` — управление плеером и снапшот состояния строки/слов.
+- `src/karaoke_app/application/services/settings_service.py` — применение и сохранение конфигурации.
 
 ### Правило дальнейшей разработки
 
 При добавлении нового UI/редизайна:
 
-1. не переносить вычисления и I/O-логику в `src/ui/*`;
-2. добавлять use-case в `src/services/*`;
+1. не переносить вычисления и I/O-логику в `src/karaoke_app/presentation/ui/*`;
+2. добавлять use-case в `src/karaoke_app/application/services/*`;
 3. в UI оставлять только биндинг кнопок и отображение состояния.
 
 ## Настройки по умолчанию (из `config.json`)

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from config import AppConfig, save_config
-from helpers import ensure_dir
+from karaoke_app.core.config import AppConfig, save_config
+from karaoke_app.core.helpers import ensure_dir
 
 
 @dataclass
