@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import queue
 import sys
-import threading
 import tkinter as tk
 import tkinter.ttk as ttk
 from datetime import datetime
@@ -11,7 +10,7 @@ from tkinter import messagebox
 
 from config import load_config
 from helpers import ensure_dir
-from player import KaraokePlayer
+from services import GenerationService, KaraokePlayerService, SettingsService
 from ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -34,10 +33,6 @@ class App:
         self.cfg = load_config()
         ensure_dir(self.cfg.output_dir)
         self.log_queue: queue.Queue[str] = queue.Queue()
-        self.job_thread: threading.Thread | None = None
-        self.selected_audio: str | None = None
-        self.last_project_dir: Path | None = None
-        self.player = KaraokePlayer()
         log_dir = Path("logs")
         log_dir.mkdir(exist_ok=True)
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -49,6 +44,12 @@ class App:
         self.generate_tab_controller = None
         self.player_tab_controller = None
         self.settings_tab_controller = None
+
+        # Слой бизнес-логики, не зависящий от tkinter-виджетов.
+        self.generation_service = GenerationService(self.cfg, self.log_queue)
+        self.player_service = KaraokePlayerService()
+        self.settings_service = SettingsService(self.cfg)
+
         self._build_ui()
         self.generate_tab_controller.bind_dnd()
         self._poll_log_queue()

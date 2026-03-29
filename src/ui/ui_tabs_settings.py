@@ -4,8 +4,7 @@ import tkinter as tk
 import tkinter.ttk as ttk
 from tkinter import messagebox
 
-from config import save_config
-from helpers import ensure_dir
+from services import SettingsInput
 
 LLM_FALLBACK_NOTE = "Включить LLM cleanup (используется только если рядом нет lyrics.txt)"
 
@@ -25,19 +24,19 @@ class SettingsTabController:
         self.app = app
 
     def save_settings(self) -> None:
-        self.app.cfg.language = self.app.language_var.get().strip() or "ru"
-        self.app.cfg.whisper_model = self.app.whisper_model_var.get().strip() or "small"
-        self.app.cfg.demucs_model = self.app.demucs_model_var.get().strip() or "htdemucs"
-        self.app.cfg.device = self.app.device_var.get().strip() or "auto"
-        self.app.cfg.compute_type = self.app.compute_var.get().strip() or "float16"
-        self.app.cfg.output_dir = self.app.output_var.get().strip() or self.app.cfg.output_dir
-        self.app.cfg.llm.enabled = bool(self.app.llm_enabled_var.get())
-        self.app.cfg.llm.base_url = self.app.llm_base_url_var.get().strip()
-        self.app.cfg.llm.api_key = self.app.llm_api_key_var.get().strip()
-        self.app.cfg.llm.model = self.app.llm_model_var.get().strip()
-
-        ensure_dir(self.app.cfg.output_dir)
-        save_config(self.app.cfg)
+        data = SettingsInput(
+            language=self.app.language_var.get(),
+            whisper_model=self.app.whisper_model_var.get(),
+            demucs_model=self.app.demucs_model_var.get(),
+            device=self.app.device_var.get(),
+            compute_type=self.app.compute_var.get(),
+            output_dir=self.app.output_var.get(),
+            llm_enabled=bool(self.app.llm_enabled_var.get()),
+            llm_base_url=self.app.llm_base_url_var.get(),
+            llm_api_key=self.app.llm_api_key_var.get(),
+            llm_model=self.app.llm_model_var.get(),
+        )
+        self.app.cfg = self.app.settings_service.apply(data)
         messagebox.showinfo(self.app.app_title, "Настройки сохранены.")
 
 

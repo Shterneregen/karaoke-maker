@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from queue import Queue
+
+from config import AppConfig
+from pipeline import generate_karaoke
+
+
+@dataclass
+class GenerationStartResult:
+    started: bool
+    message: str
+
+
+class GenerationService:
+    """Бизнес-логика генерации караоке без привязки к tkinter."""
+
+    def __init__(self, cfg: AppConfig, log_queue: Queue[str]) -> None:
+        self.cfg = cfg
+        self.log_queue = log_queue
+        self.selected_audio: str | None = None
+        self.last_project_dir: Path | None = None
+        self.job_thread: threading.Thread | None = None
+
+    def set_audio(self, path: str) -> None:
+        self.selected_audio = path
+
+    def is_running(self) -> bool:
+        return bool(self.job_thread and self.job_thread.is_alive())
+
+    def start_generation(self, model_name: str) -> GenerationStartResult:
+        if not self.selected_audio:
+            return GenerationStartResult(False, "Сначала выбери аудиофайл.")
+        if self.is_running():
+            return GenerationStartResult(False, "Генерация уже выполняется.")
+
+        model = model_name.strip() or "htdemucs"
+
+        def worker() -> None:
+            try:
+                project_dir = generate_karaoke(
+                    self.selected_audio,
+                    self.cfg,
+                    self.log_queue.put,
+                    model_name=model,
+                )
+                self.last_project_dir = project_dir
+                self.log_queue.put(f"__DONE__::{project_dir}")
+            except Exception as exc:
+                self.log_queue.put(f"__ERROR__::{exc}")
+
+        self.job_thread = threading.Thread(target=worker, daemon=True)
+        self.job_thread.start()
+        return GenerationStartResult(True, "Идёт генерация...")
+

@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import os
-import threading
 import tkinter as tk
 import tkinter.ttk as ttk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from tkinter.scrolledtext import ScrolledText
-
-from pipeline import generate_karaoke
 
 SUPPORTED_AUDIO_TEXT = "Перетащи файл сюда или выбери через кнопку. Поддерживаются mp3/wav/flac/m4a/aac/ogg."
 
@@ -38,48 +35,30 @@ class GenerateTabController:
             self.set_audio(path)
 
     def set_audio(self, path: str) -> None:
-        self.app.selected_audio = path
+        self.app.generation_service.set_audio(path)
         self.app.audio_var.set(path)
         self.app.status_var.set("Файл выбран")
         self.app._log(f"Выбран файл: {path}")
 
     def start_generation(self) -> None:
-        if not self.app.selected_audio:
-            messagebox.showwarning(self.app.app_title, "Сначала выбери аудиофайл.")
-            return
-        if self.app.job_thread and self.app.job_thread.is_alive():
-            messagebox.showinfo(self.app.app_title, "Генерация уже выполняется.")
+        result = self.app.generation_service.start_generation(self.app.model_var.get())
+        if not result.started:
+            messagebox.showwarning(self.app.app_title, result.message)
             return
 
         self.app.progress.start(10)
-        self.app.status_var.set("Идёт генерация...")
+        self.app.status_var.set(result.message)
         self.app.log_box.config(state="normal")
         self.app.log_box.delete("1.0", "end")
         self.app.log_box.config(state="disabled")
 
-        def worker() -> None:
-            try:
-                model_name = self.app.model_var.get().strip() or "htdemucs"
-                project_dir = generate_karaoke(
-                    self.app.selected_audio,
-                    self.app.cfg,
-                    self.app.log_queue.put,
-                    model_name=model_name,
-                )
-                self.app.last_project_dir = project_dir
-                self.app.log_queue.put(f"__DONE__::{project_dir}")
-            except Exception as exc:
-                self.app.log_queue.put(f"__ERROR__::{exc}")
-
-        self.app.job_thread = threading.Thread(target=worker, daemon=True)
-        self.app.job_thread.start()
-
     def open_last_project(self) -> None:
-        if not self.app.last_project_dir:
+        last_project_dir = self.app.generation_service.last_project_dir
+        if not last_project_dir:
             messagebox.showinfo(self.app.app_title, "Пока нет готового проекта.")
             return
         try:
-            os.startfile(str(self.app.last_project_dir))  # type: ignore[attr-defined]
+            os.startfile(str(last_project_dir))  # type: ignore[attr-defined]
         except Exception as exc:
             messagebox.showerror(self.app.app_title, f"Не удалось открыть папку: {exc}")
 

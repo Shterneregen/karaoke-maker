@@ -18,7 +18,7 @@ class PlayerTabController:
             self.load_project(path)
 
     def load_project(self, word_json_path: str) -> None:
-        self.app.player.load_project(word_json_path, prefer_instrumental=True)
+        self.app.player_service.load_project(word_json_path, prefer_instrumental=True)
         self.app.player_status.set(f"Загружен проект: {word_json_path}")
         self.app.current_line.set("Нажми Play")
         self.app.current_words.set("")
@@ -26,7 +26,7 @@ class PlayerTabController:
 
     def play(self) -> None:
         try:
-            self.app.player.play()
+            self.app.player_service.play()
             self.app.player_status.set("Воспроизведение")
             self.update_karaoke()
         except Exception as exc:
@@ -34,14 +34,14 @@ class PlayerTabController:
 
     def pause(self) -> None:
         try:
-            self.app.player.pause()
+            self.app.player_service.pause()
             self.app.player_status.set("Пауза")
         except Exception as exc:
             messagebox.showerror(self.app.app_title, str(exc))
 
     def stop(self) -> None:
         try:
-            self.app.player.stop()
+            self.app.player_service.stop()
         finally:
             self.app.player_status.set("Стоп")
             self.app.current_line.set("")
@@ -50,12 +50,12 @@ class PlayerTabController:
 
     def update_karaoke(self) -> None:
         try:
-            if not self.app.player.is_playing():
+            if not self.app.player_service.is_playing():
                 return
-            line_text, highlighted_text, next_line = self.app.player.get_current_state()
-            self.app.current_line.set(line_text)
-            self.app.current_words.set(highlighted_text)
-            self.app.next_line.set(next_line)
+            snapshot = self.app.player_service.get_snapshot()
+            self.app.current_line.set(snapshot.current_line)
+            self.app.current_words.set(snapshot.current_words)
+            self.app.next_line.set(snapshot.next_line)
             self.app.root.after(50, self.update_karaoke)
         except Exception as exc:
             self.app._log(f"Ошибка плеера: {exc}")
