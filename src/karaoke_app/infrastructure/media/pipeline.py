@@ -7,13 +7,10 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-import torchaudio
-
 from karaoke_app.core.config import AppConfig
 from karaoke_app.core.helpers import build_lrc, ensure_dir, sanitize_name, transcript_to_lines, write_json, read_json
 from karaoke_app.infrastructure.llm.llm_helper import cleanup_transcript_with_llm
 
-torchaudio.set_audio_backend("soundfile")
 LogFn = Callable[[str], None]
 
 
@@ -29,6 +26,7 @@ AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg'}
 def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     """Запускает внешнюю команду и стримит её stdout/stderr в лог."""
 
+    cmd = [str(x) for x in cmd]
     log('$ ' + ' '.join(cmd))
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
@@ -62,22 +60,18 @@ def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, st
     if cfg.device != 'auto':
         return cfg.device, cfg.compute_type
 
-    probe_code = """
-    import sys
-
-    result = "cpu"
-    compute = "int8"
-
-    try:
-        import torch
-        if torch.cuda.is_available():
-            result = "cuda"
-            compute = "float16"
-    except Exception:
-        pass
-
-    print(result + "," + compute)
-    """
+    probe_code = (
+        "import torch\n"
+        "result='cpu'\n"
+        "compute='int8'\n"
+        "try:\n"
+        "    if torch.cuda.is_available():\n"
+        "        result='cuda'\n"
+        "        compute='float16'\n"
+        "except Exception:\n"
+        "    pass\n"
+        "print(result+','+compute)\n"
+    )
 
     try:
         probe = subprocess.run(
@@ -125,62 +119,25 @@ def _find_python310_interpreter() -> str | None:
     return candidate if candidate else None
 
 
-def _has_required_tool_modules(python_exe: str) -> bool:
-    """Проверяет, что в интерпретаторе доступны demucs и whisperx."""
+def detect_best_runtime(base_dir: Path) -> Path:
+    cuda_python = base_dir / "runtimes" / "cuda" / "Scripts" / "python.exe"
+    cpu_python = base_dir / "runtimes" / "cpu" / "Scripts" / "python.exe"
 
-    probe_code = (
-        'import importlib.util, sys; '
-        'ok = importlib.util.find_spec("demucs") is not None and '
-        'importlib.util.find_spec("whisperx") is not None; '
-        'sys.exit(0 if ok else 1)'
-    )
-    try:
-        subprocess.run(
-            [python_exe, '-c', probe_code],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=True,
-        )
-        return True
-    except Exception:
-        return False
+    def has_cuda(python_exe):
+        try:
+            r = subprocess.run(
+                [str(python_exe), "-c", "import torch; print(torch.cuda.is_available())"],
+                capture_output=True,
+                text=True
+            )
+            return "True" in r.stdout
+        except Exception:
+            return False
 
+    if cuda_python.exists() and has_cuda(cuda_python):
+        return cuda_python
 
-def _resolve_tools_python(log: LogFn) -> str:
-    """Возвращает интерпретатор для запуска Demucs/WhisperX.
-
-    Правило проекта: использовать Python 3.10. Если текущее приложение запущено
-    не из 3.10, пытаемся автоматически найти `py -3.10`.
-    """
-
-    current = sys.executable
-    candidates: list[tuple[str, str]] = []
-
-    local_venv = Path('venv') / 'Scripts' / 'python.exe'
-    if local_venv.exists():
-        candidates.append((str(local_venv), 'локальный venv'))
-
-    candidates.append((current, f'текущий Python {sys.version.split()[0]}'))
-
-    py310 = _find_python310_interpreter()
-    if py310 and py310 != current:
-        candidates.append((py310, 'Python 3.10 через py-launcher'))
-
-    for exe, label in candidates:
-        if _has_required_tool_modules(exe):
-            if exe != current:
-                log(
-                    f'Текущий Python {sys.version.split()[0]} ({current}); '
-                    f'для Demucs/WhisperX используется {label}: {exe}'
-                )
-            return exe
-
-    log(
-        'ВНИМАНИЕ: не найден интерпретатор с установленными одновременно demucs и whisperx. '
-        f'Пробую текущий интерпретатор: {current}. '
-        'Установите зависимости в одном окружении: `python -m pip install -r requirements.txt`.'
-    )
-    return current
+    return cpu_python
 
 
 def _find_first(base: Path, name: str) -> Path:
@@ -524,6 +481,12 @@ def _write_summary(
     )
 
 
+def get_app_dir() -> Path:
+    if getattr(sys, 'frozen', False):
+        return Path(sys.executable).parent  # для .exe
+    return Path(__file__).resolve().parents[4]
+
+
 def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name: str = 'htdemucs') -> Path:
     """
     Полный пайплайн генерации караоке:
@@ -546,7 +509,9 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     if copied_audio.resolve() != source.resolve():
         shutil.copy2(source, copied_audio)
 
-    tools_python = _resolve_tools_python(log)
+    tools_python = detect_best_runtime(get_app_dir())
+    log(f"Используем runtime: {tools_python}")
+
     device, compute_type = _detect_device(cfg, tools_python, log)
     log(f'Устройство: {device}, compute_type: {compute_type}')
 
@@ -571,31 +536,42 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     if not vocals.exists() or not instrumental.exists():
         raise PipelineError('Demucs не создал vocals.wav и/или no_vocals.wav.')
 
+    log("Запуск faster-whisper...")
+
+    runner_script = (Path(__file__).parent / "fw_runner.py").resolve()
+
+    if not runner_script.exists():
+        raise PipelineError(f"Не найден fw_runner.py: {runner_script}")
+
+    if device == "cpu" and compute_type == "float16":
+        compute_type = "int8"
+
+    transcript_json = transcript_dir / (vocals.stem + ".json")
+
+    log(f"FW runner: {runner_script}")
+
     _run(
         [
             tools_python,
-            '-m',
-            'whisperx',
+            str(runner_script),
             str(vocals),
-            '--model',
+            "--output",
+            str(transcript_json),
+            "--model",
             cfg.whisper_model,
-            '--output_dir',
-            str(transcript_dir),
-            '--output_format',
-            'json',
-            '--language',
+            "--language",
             cfg.language,
-            '--highlight_words',
-            'True',
-            '--device',
+            "--device",
             device,
-            '--compute_type',
+            "--compute_type",
             compute_type,
         ],
         log,
     )
 
-    transcript_json = _find_first(transcript_dir, vocals.stem + '.json')
+    if not transcript_json.exists():
+        raise PipelineError("faster-whisper не создал JSON файл")
+
     transcript = read_json(transcript_json)
 
     lyrics_path = source.with_suffix(".txt")

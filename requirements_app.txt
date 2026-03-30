@@ -1,0 +1,6 @@
+pygame
+requests
+pydantic
+python-dotenv
+tkinterdnd2
+pyinstaller
