@@ -1,4 +1,4 @@
-# Karaoke Clone Local for Windows 11
+# Offline Karaoke Maker for Windows
 
 Локальный инструмент для генерации караоке-проектов на Windows 11.
 
@@ -6,7 +6,7 @@
 
 - drag & drop аудио
 - разделение на стемы через Demucs (`vocals.wav` / `no_vocals.wav`)
-- получение таймингов через WhisperX
+- получение таймингов через faster-whisper (word timestamps)
 - экспорт word-level данных для подсветки слов
 - встроенный плеер караоке
 - опциональная LLM-постобработка (OpenAI-compatible API)
@@ -14,7 +14,7 @@
 
 ## Пайплайн
 
-`audio → Demucs → WhisperX → alignment → karaoke player`
+`audio → Demucs → faster-whisper → strict lyrics alignment → karaoke player`
 
 ### Ключевой принцип качества
 
@@ -22,7 +22,7 @@
 
 - текст берётся **строго из `.txt`**
 - распознанный Whisper-текст не используется как источник слов
-- тайминги берутся из WhisperX
+- тайминги берутся из faster-whisper
 - финальный результат должен содержать чистый текст из lyrics и корректные тайминги
 
 ## Вход и выход
@@ -94,7 +94,7 @@ src/
     app.py                      # composition root
     core/                       # config + framework-agnostic helpers
     application/services/       # use-cases
-    infrastructure/media/       # Demucs/WhisperX pipeline + player engine
+    infrastructure/media/       # Demucs/faster-whisper pipeline + player engine
     infrastructure/llm/         # LLM adapter
     presentation/ui/            # Tkinter tabs/controllers
 ```
@@ -103,7 +103,7 @@ src/
 
 - **Presentation**: `src/karaoke_app/presentation/ui/*.py` — только UI/биндинги и взаимодействие с пользователем.
 - **Application**: `src/karaoke_app/application/services/*.py` — сценарии приложения без привязки к виджетам.
-- **Infrastructure**: `src/karaoke_app/infrastructure/*` — интеграции с Demucs/WhisperX/pygame/LLM.
+- **Infrastructure**: `src/karaoke_app/infrastructure/*` — интеграции с Demucs/faster-whisper/pygame/LLM.
 - **Core**: `src/karaoke_app/core/*` — конфигурация и утилиты домена.
 
 Точка связывания — `src/karaoke_app/app.py` (composition root).
@@ -188,6 +188,6 @@ pyinstaller --onefile src\karaoke_app\__main__.py
 
 ## Производительность и замечания
 
-- WhisperX и Demucs тяжёлые, на CPU обработка значительно медленнее
+- faster-whisper и Demucs тяжёлые, на CPU обработка значительно медленнее
 - при наличии NVIDIA обычно лучше использовать CUDA
-- LLM не заменяет Demucs и WhisperX: разделение и тайминги делают именно они
+- LLM не заменяет Demucs и faster-whisper: разделение и тайминги делают именно они
