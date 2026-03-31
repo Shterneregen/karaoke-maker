@@ -137,7 +137,13 @@ def detect_best_runtime(base_dir: Path) -> Path:
     if cuda_python.exists() and has_cuda(cuda_python):
         return cuda_python
 
-    return cpu_python
+    if cpu_python.exists():
+        return cpu_python
+
+    raise PipelineError(
+        "Не найден python.exe runtime. Ожидаются runtimes/cuda/Scripts/python.exe "
+        "или runtimes/cpu/Scripts/python.exe"
+    )
 
 
 def _find_first(base: Path, name: str) -> Path:
