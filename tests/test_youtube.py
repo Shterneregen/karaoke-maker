@@ -8,10 +8,24 @@ from unittest.mock import patch
 
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.media import instrumental as media
-from karaoke_app.presentation.ui.ui_tabs_youtube import RecordingEntry
+from karaoke_app.presentation.ui.ui_tabs_youtube import RecordingEntry, YouTubeTab
 
 
 class RecordingEntryTests(unittest.TestCase):
+    def test_backing_controls_follow_source(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(str(exc))
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        tab = YouTubeTab(root, None)
+        for external in (False, True, False):
+            tab.external.set(external)
+            tab.update_source()
+            for widget in [*tab.backing_widgets, tab.sync_box]:
+                self.assertEqual(bool(widget.grid_info()), external)
+
     def test_paste_shortcuts_and_context_menu(self):
         try:
             root = tk.Tk()
@@ -75,8 +89,8 @@ class YouTubeKaraokeTests(unittest.TestCase):
         (folder / "transcript/karaoke.words.json").write_text(json.dumps(data))
         return folder
 
-    def generate(self, sync):
-        pair = media.SongPair("https://youtu.be/abcdefghijk", "https://youtu.be/YXiaFBt_pXs",
+    def generate(self, sync, instrumental="https://youtu.be/YXiaFBt_pXs"):
+        pair = media.SongPair("https://youtu.be/abcdefghijk", instrumental,
                               self.lyrics, "en", sync)
         with (
             patch.object(media, "get_app_dir", return_value=self.root),
@@ -85,6 +99,18 @@ class YouTubeKaraokeTests(unittest.TestCase):
             patch.object(media, "generate_karaoke", side_effect=self.reference),
         ):
             return media.generate_pair(pair, self.cfg, lambda _: None, lambda n, _: self.stages.append(n))
+
+    def test_automatic_backing_keeps_original_project_and_video(self):
+        folder = self.generate(True, instrumental=None)
+        self.assertEqual(len(self.downloads), 1)
+        self.assertEqual(self.stages, [5, 35, 60, 95])
+        self.assertEqual(folder.name, "Song")
+        data = json.loads((folder / "transcript/karaoke.words.json").read_text())
+        self.assertTrue((folder / data["audio"]["instrumental"]).is_file())
+        self.assertEqual(data["reference_id"], "abcdefghijk")
+        self.assertNotIn("instrumental_id", data)
+        self.assertEqual(data["lines"][0]["start"], 2)
+        self.assertFalse((folder / "alignment").exists())
 
     def test_two_urls_are_isolated_and_aligned(self):
         folder = self.generate(True)

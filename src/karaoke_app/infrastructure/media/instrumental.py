@@ -1,4 +1,4 @@
-"""Create a separate karaoke project using an alternative backing track."""
+"""Create karaoke from a recording with an optional external backing track."""
 from bisect import bisect_right
 from dataclasses import dataclass, replace
 import hashlib
@@ -169,7 +169,7 @@ def remap(lines: list[dict], points: list[list[float]], duration: float) -> None
 @dataclass(frozen=True)
 class SongPair:
     original: str
-    instrumental: str
+    instrumental: str | None  # None selects Demucs. An empty external source is invalid.
     lyrics: Path
     language: str = "auto"
     synchronize: bool = True
@@ -177,6 +177,8 @@ class SongPair:
 
 def generate_pair(pair: SongPair, cfg: AppConfig, log: LogFn, progress: Callable[[int, str], None]) -> Path:
     for label, value in (("Original song", pair.original), ("Instrumental", pair.instrumental)):
+        if value is None:
+            continue
         if "://" in value:
             youtube_url(value)
         elif not Path(value).is_file():
@@ -196,7 +198,7 @@ def generate_pair(pair: SongPair, cfg: AppConfig, log: LogFn, progress: Callable
                                 synchronize=pair.synchronize, progress=progress)
 
 
-def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log: LogFn, model: str,
+def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfig, log: LogFn, model: str,
                          *, lyrics: str | None = None, title: str = "", synchronize: bool = True,
                          progress: Callable[[int, str], None] | None = None) -> Path:
     def stage(percent: int, message: str) -> None:
@@ -213,8 +215,6 @@ def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log:
     with TemporaryDirectory(dir=root, prefix=".alternative-") as work:
         temp = Path(work)
         project = temp / "project"
-        audio = ensure_dir(project / "stems") / "instrumental.wav"
-        transcript = ensure_dir(project / "transcript")
         if ref is None:
             stage(5, "Preparing original song")
             source_dir = ensure_dir(temp / "original")
@@ -222,8 +222,12 @@ def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log:
             ref = source_dir / (name + ".wav")
             prepare_audio(reference, python, ref, log)
             ref.with_suffix(".txt").write_text(lyrics, encoding="utf-8")
-        stage(20, "Preparing instrumental")
-        prepare_audio(instrumental, python, audio, log)
+        if instrumental is not None:
+            stage(20, "Preparing instrumental")
+            audio = ensure_dir(project / "stems") / "instrumental.wav"
+            prepare_audio(instrumental, python, audio, log)
+        elif ref.suffix.lower() == ".json":
+            raise PipelineError("Select an original recording to remove vocals.")
         if ref.suffix.lower() != ".json":
             stage(35, "Separating vocals and finding word timings")
             log("Generating reference timings from the original song...")
@@ -235,6 +239,16 @@ def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log:
         if not data.get("lines"):
             raise PipelineError("Select a karaoke.words.json file containing timed lyrics.")
         original = ref.parent.parent
+        if "://" in reference:
+            data["reference_id"] = parse_qs(urlsplit(youtube_url(reference)).query)["v"][0]
+        if instrumental is None:
+            # Keep both Demucs stems and the original timings. No second performance to align.
+            stage(95, "Saving lyrics and separated audio")
+            write_json(ref, data)
+            result = publish_project(original, root, original.name)
+            log(f"Ready: {result}")
+            return result
+        transcript = ensure_dir(project / "transcript")
         if synchronize:
             stage(75, "Synchronizing instrumental tracks")
             alignment = ensure_dir(project / "alignment")
@@ -251,8 +265,6 @@ def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log:
         if vocals:
             shutil.copyfile(vocals, project / "stems/vocals.wav")
             data["audio"]["vocals"] = "stems/vocals.wav"
-        if "://" in reference:
-            data["reference_id"] = parse_qs(urlsplit(youtube_url(reference)).query)["v"][0]
         data.pop("instrumental_id", None)
         if "://" in instrumental:
             data["instrumental_id"] = parse_qs(urlsplit(youtube_url(instrumental)).query)["v"][0]

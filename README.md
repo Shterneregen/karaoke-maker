@@ -32,7 +32,7 @@ Open a card from the configured output folder or select **Open project** to brow
 Select a line or word, then drag a block edge or edit the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink. **Space** toggles playback, **Ctrl+Z** undoes an applied edit and **Ctrl+S** saves a separate edited project.
 
 - **Generate** accepts a local song. Enable **Use an external instrumental** to pair it with a file or YouTube link. Selecting an existing `karaoke.words.json` enables that mode automatically.
-- **YouTube** accepts two recordings and a UTF-8 lyrics file. Paste links or browse for local files. The library refreshes after generation. If you stay on the page, **Open in editor when ready** opens the finished project.
+- **YouTube** accepts an original song and a UTF-8 lyrics file. Keep automatic vocal removal or choose a separate instrumental. The library refreshes after generation. If you stay on the page, **Open in editor when ready** opens the finished project.
 - **Settings** saves the processing models, language, device, alignment, output folder and optional LLM settings. Running jobs keep their original settings.
 - **Export MP4** in the editor saves applied changes to a copy and opens **Export** with that project selected. Choose the background, audio, lyrics style and encoding. Use **Preview 12 s** to check the render before exporting ASS or MP4. **Cancel** requests cancellation of a video render.
 
@@ -91,16 +91,18 @@ Video export requires FFmpeg with libass, libx264 and AAC, plus FFprobe on PATH.
 
 ## YouTube Karaoke
 
-Use **YouTube Karaoke** to combine two recordings with a separate lyrics file. Either recording can be a local file or a single YouTube video. Use recordings you have permission to download and use.
+Use **YouTube** (**YouTube Karaoke** in the classic app) with local files or YouTube links. Use recordings you have permission to download and use.
 
 1. In **Original song with vocals**, paste the original video URL or click **Browse** to choose a song. The vocals provide the word timings.
-2. In **Instrumental version**, paste a second URL or choose a backing track. This is the audio the player will use.
+2. Choose a backing track source.
+   - **Remove vocals automatically** (default) uses Demucs to isolate the instrumental from the original recording. The vocals and instrumental share the original timeline.
+   - **Use external instrumental** reveals the **Instrumental** field. Paste a second URL or choose a local backing track. This recording supplies the audio for playback and export.
 3. Choose a UTF-8 `.txt` file with one lyric line per row. When you browse for a local song, the app suggests a matching text file if available. Check the selection before starting.
 4. Leave **Song language** on **Auto detect** or choose a language code. This selection applies only to this job.
-5. Keep **Automatic synchronization** enabled to match the two performances. Disable it only when the backing track already shares the original timeline. In that case the app keeps the original word timestamps.
-6. Click **Create karaoke**. The percentage shows processing stages. **Open player after generation** loads the new project and switches to **Player** without starting playback. When disabled, click **Open in player** later.
+5. For an external instrumental, keep **Automatic synchronization** enabled to match the two performances. Disable it only when the backing track already shares the original timeline.
+6. Click **Create karaoke**. The percentage shows processing stages. Choose **Open in editor when ready** in Qt or **Open player after generation** in the classic app.
 
-The app uses the lyrics filename to name the output folder, for example `Song - Instrumental`. Temporary reference files are removed after the job. See the installation instructions below for CPU dependencies, FFmpeg and YouTube support.
+For `Song.txt`, automatic removal creates a `Song` project and an external track creates `Song - Instrumental`. Both modes retain the original YouTube video ID for export when a link is used.
 
 ### YouTube audio cache
 

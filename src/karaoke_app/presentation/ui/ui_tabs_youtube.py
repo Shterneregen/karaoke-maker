@@ -54,6 +54,7 @@ class YouTubeTab(ttk.Frame):
         super().__init__(notebook, padding=20)
         self.app = app
         self.original = tk.StringVar()
+        self.external = tk.BooleanVar(value=False)
         self.instrumental = tk.StringVar()
         self.lyrics = tk.StringVar()
         self.language = tk.StringVar(value="Auto detect")
@@ -65,16 +66,21 @@ class YouTubeTab(ttk.Frame):
         self.auto_open = False
 
         ttk.Label(self, text="YouTube Karaoke", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self, text="Paste a YouTube video URL or choose a local file for each recording.").pack(
+        ttk.Label(self, text="Start with a YouTube link or local recording and a UTF-8 lyrics file.").pack(
             anchor="w", pady=(4, 14))
         sources = ttk.LabelFrame(self, text="Recordings and lyrics", padding=14)
         sources.pack(fill="x")
         sources.columnconfigure(1, weight=1)
-        for row, (label, var) in enumerate((
-            ("Original song with vocals", self.original),
-            ("Instrumental version", self.instrumental),
-            ("Lyrics (.txt, UTF-8)", self.lyrics),
-        )):
+        modes = ttk.Frame(sources)
+        modes.grid(row=1, column=0, columnspan=4, sticky="w", pady=6)
+        for text, value in (("Remove vocals automatically", False), ("Use external instrumental", True)):
+            ttk.Radiobutton(modes, text=text, variable=self.external, value=value,
+                            command=self.update_source).pack(side="left", padx=(0, 20))
+        for row, label, var in (
+            (0, "Original song with vocals", self.original),
+            (2, "Instrumental version", self.instrumental),
+            (3, "Lyrics (.txt, UTF-8)", self.lyrics),
+        ):
             ttk.Label(sources, text=label).grid(row=row, column=0, sticky="w", pady=6)
             if var is self.lyrics:
                 entry = ttk.Entry(sources, textvariable=var)
@@ -84,16 +90,19 @@ class YouTubeTab(ttk.Frame):
                     row=row, column=2, padx=(0, 6))
             entry.grid(row=row, column=1, sticky="ew", padx=12)
             ttk.Button(sources, text="Browse...", command=lambda v=var: self.browse(v)).grid(row=row, column=3)
-        ttk.Label(sources, text="Song language").grid(row=3, column=0, sticky="w", pady=6)
+        self.backing_widgets = sources.grid_slaves(row=2)
+        ttk.Label(sources, text="Song language").grid(row=4, column=0, sticky="w", pady=6)
         ttk.Combobox(sources, textvariable=self.language, width=18,
                      values=("Auto detect", "en", "ru", "uk", "de", "fr", "es", "it", "pt", "ja", "ko", "zh")
-                     ).grid(row=3, column=1, sticky="w", padx=12)
+                     ).grid(row=4, column=1, sticky="w", padx=12)
 
         options = ttk.Frame(self)
         options.pack(fill="x", pady=14)
-        ttk.Checkbutton(options, text="Automatic synchronization", variable=self.sync).pack(side="left")
-        ttk.Checkbutton(options, text="Open player after generation", variable=self.open_player).pack(
-            side="left", padx=20)
+        self.sync_box = ttk.Checkbutton(options, text="Automatic synchronization", variable=self.sync)
+        self.sync_box.grid(row=0, column=0)
+        ttk.Checkbutton(options, text="Open player after generation", variable=self.open_player).grid(
+            row=0, column=1, padx=20)
+        self.update_source()
         actions = ttk.Frame(self)
         actions.pack(fill="x")
         self.create = ttk.Button(actions, text="Create karaoke", command=self.start)
@@ -106,6 +115,13 @@ class YouTubeTab(ttk.Frame):
         self.bar = ttk.Progressbar(progress, maximum=100, mode="determinate")
         self.bar.pack(side="left", fill="x", expand=True)
         ttk.Label(self, textvariable=self.status, wraplength=800).pack(anchor="w")
+
+    def update_source(self):
+        for widget in [*self.backing_widgets, self.sync_box]:
+            if self.external.get():
+                widget.grid()
+            else:
+                widget.grid_remove()
 
     def browse(self, variable):
         filters = [("Lyrics", "*.txt")] if variable is self.lyrics else [
@@ -120,9 +136,10 @@ class YouTubeTab(ttk.Frame):
 
     def start(self):
         language = self.language.get().strip().lower()
-        pair = SongPair(self.original.get().strip(), self.instrumental.get().strip(),
+        external = self.external.get()
+        pair = SongPair(self.original.get().strip(), self.instrumental.get().strip() if external else None,
                         Path(self.lyrics.get().strip()), "auto" if language == "auto detect" else language,
-                        self.sync.get())
+                        external and self.sync.get())
         result = self.app.generation_service.start_pair(pair)
         if not result.started:
             messagebox.showwarning(self.app.app_title, result.message)

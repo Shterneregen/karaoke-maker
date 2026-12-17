@@ -2,7 +2,7 @@ from pathlib import Path
 from queue import Empty, Queue
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QPlainTextEdit, QProgressBar
+from PySide6.QtWidgets import QPlainTextEdit, QProgressBar, QRadioButton
 
 from karaoke_app.application.services.generation_service import GenerationService, PairUpdate, RetimingResult
 from karaoke_app.infrastructure.media.instrumental import SongPair
@@ -157,21 +157,31 @@ class GeneratePage(GenerationPage):
 
 class YouTubePage(GenerationPage):
     def __init__(self, jobs, open_project):
-        super().__init__("YouTube", "Align vocals to a separate backing track. Use YouTube links, "
-                         "local recordings or a combination of both.", jobs, open_project)
+        super().__init__("YouTube", "Start with a YouTube link or local recording and a UTF-8 lyrics file.",
+                         jobs, open_project)
         self.original = FileField("Original song with vocals or YouTube URL", paste=True)
+        self.remove_vocals = QRadioButton("Remove vocals automatically")
+        self.external = QRadioButton("Use external instrumental")
+        self.remove_vocals.setChecked(True)
         self.instrumental = FileField("Instrumental recording or YouTube URL", paste=True)
         self.lyrics = FileField("UTF-8 text file", "Lyrics (*.txt)")
         self.language = combo("Auto en ru uk de fr es it pt ja ko zh".split(), editable=True)
         self.sync = check("Automatic synchronization")
         self.form.addRow("Original song", self.original)
+        self.form.addRow("Backing track", row(self.remove_vocals, self.external))
         self.form.addRow("Instrumental", self.instrumental)
         self.form.addRow("Lyrics", self.lyrics)
         self.form.addRow("Song language", self.language)
         self.form.addRow(self.sync)
         self.form.addRow(self.auto)
+        self.external.toggled.connect(self.update_source)
+        self.update_source(False)
         self.original.edit.textChanged.connect(self.match_lyrics)
         self.matched = ""
+
+    def update_source(self, external):
+        self.form.setRowVisible(self.instrumental, external)
+        self.form.setRowVisible(self.sync, external)
 
     def match_lyrics(self):
         if self.lyrics.value() and self.lyrics.value() != self.matched:
@@ -185,6 +195,8 @@ class YouTubePage(GenerationPage):
         self.lyrics.edit.setText(self.matched)
 
     def submit(self, service):
-        pair = SongPair(self.original.value(), self.instrumental.value(), Path(self.lyrics.value()),
-                        self.language.currentText().strip().lower() or "auto", self.sync.isChecked())
+        external = self.external.isChecked()
+        pair = SongPair(self.original.value(), self.instrumental.value() if external else None,
+                        Path(self.lyrics.value()), self.language.currentText().strip().lower() or "auto",
+                        external and self.sync.isChecked())
         return service.start_pair(pair)

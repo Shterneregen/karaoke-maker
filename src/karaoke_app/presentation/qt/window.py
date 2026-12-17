@@ -46,6 +46,10 @@ QWidget#workflow QPushButton, QWidget#workflow QLineEdit, QWidget#workflow QComb
 QWidget#workflow QSpinBox {padding:5px 8px}
 QWidget#workflow QComboBox QLineEdit {padding:0}
 QCheckBox {spacing:8px}
+QRadioButton {spacing:8px;padding:4px 0}
+QRadioButton::indicator {width:16px;height:16px;border:1px solid #878aa5;border-radius:9px}
+QRadioButton::indicator:checked {border-color:#b798fb;
+ background:qradialgradient(cx:0.5,cy:0.5,radius:0.5,fx:0.5,fy:0.5,stop:0.6 #ac7cff,stop:0.7 #191c28)}
 QCheckBox::indicator {width:17px;height:17px}
 QCheckBox::indicator:unchecked {background:#191c28;border:1px solid #6c708c;border-radius:4px}
 QCheckBox::indicator:checked {background:#8349ed;border:1px solid #b798fb;border-radius:4px}

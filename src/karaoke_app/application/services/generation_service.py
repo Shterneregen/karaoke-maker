@@ -72,8 +72,10 @@ class GenerationService:
     def start_pair(self, pair: SongPair) -> GenerationStartResult:
         if self.is_running():
             return GenerationStartResult(False, "Generation is already in progress.")
-        if not pair.original or not pair.instrumental or not pair.lyrics.is_file():
-            return GenerationStartResult(False, "Provide both recordings and choose a lyrics file.")
+        if not pair.original.strip() or not pair.lyrics.is_file():
+            return GenerationStartResult(False, "Provide the original song and choose a lyrics file.")
+        if pair.instrumental is not None and not pair.instrumental.strip():
+            return GenerationStartResult(False, "Paste a YouTube URL or choose an instrumental file.")
         cfg = deepcopy(self.cfg)
 
         def progress(percent: int, message: str) -> None:

@@ -134,6 +134,12 @@ class WorkflowTests(unittest.TestCase):
         source.with_suffix(".txt").write_text("lyrics", encoding="utf-8")
         page.original.edit.setText(str(source))
         self.assertEqual(page.lyrics.value(), str(source.with_suffix(".txt")))
+        page.external.click()
+        self.assertTrue(page.instrumental.isVisible())
+        self.assertTrue(page.sync.isVisible())
+        page.create.click()
+        self.assertIn("instrumental", page.status.text())
+        self.assertIsNone(self.lib.jobs.active)
         page.instrumental.edit.setText("https://youtu.be/abcdefghijk")
         page.auto.setChecked(False)
 
@@ -151,6 +157,30 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(self.path, self.lib.paths)
         self.assertTrue(page.open.isEnabled())
         self.assertIn("Preparing tracks", page.log.toPlainText())
+
+    def test_single_recording_ignores_hidden_instrumental(self):
+        page = self.lib.youtube
+        self.lib.navigate(page)
+        self.assertTrue(page.remove_vocals.isChecked())
+        self.assertFalse(page.instrumental.isVisible())
+        page.external.click()
+        page.instrumental.edit.setText("old.wav")
+        page.remove_vocals.click()
+        self.assertFalse(page.sync.isVisible())
+        lyrics = self.root / "song.txt"
+        lyrics.write_text("Test")
+        page.original.edit.setText("https://youtu.be/abcdefghijk")
+        page.lyrics.edit.setText(str(lyrics))
+        page.auto.setChecked(False)
+        with patch("karaoke_app.application.services.generation_service.generate_pair",
+                   return_value=self.project) as worker:
+            page.create.click()
+            self.wait(lambda: self.lib.jobs.active)
+        pair = worker.call_args.args[0]
+        self.assertIsNone(pair.instrumental)
+        self.assertFalse(pair.synchronize)
+        page.external.click()
+        self.assertEqual(page.instrumental.value(), "old.wav")
 
     def test_export_mapping_preset_and_cancel(self):
         page = self.lib.export
