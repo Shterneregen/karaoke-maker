@@ -25,13 +25,13 @@ You can also run the package with the same interpreter after setting `$env:PYTHO
 
 ## Create and play a project
 
-1. In **Settings**, set **Transcription language** to the language of the song. English (`en`) is the default. For Russian songs, enter `ru`. Click **Save settings**.
+1. In **Settings**, set **Transcription language** to the language of the song. English (`en`) is the default. For Russian songs, enter `ru`, or use `auto` for language detection. With the English default, predominantly Cyrillic lyrics automatically enable detection. Click **Save settings**.
 2. If you have the lyrics, save them as a UTF-8 text file beside the audio with the same base name, such as `song.mp3` and `song.txt`. Put each line on a separate line.
 3. In **Generate**, drop the audio file onto the window or click **Choose file**. Supported formats include MP3, WAV, FLAC, M4A, AAC and OGG.
 4. Choose a Demucs model and click **Create karaoke**. The first run may download model weights.
 5. In **Player**, click **Play** to follow the highlighted words and preview the next line. To reopen a project, click **Open project** and select `karaoke.words.json`.
 
-When a matching lyrics file contains text, the app uses those words in their original order and takes timing information from Whisper. Blank lines are skipped. Without a lyrics file, the app uses the transcript and can optionally send it to an LLM for cleanup.
+When a matching lyrics file contains text, the app uses those words in their original order and takes timing information from Whisper. Blank lines are skipped. Exact character matches with the transcript guide word timing. The app estimates timing between matches and checks the vocal track for silence after long breaks. Reopen the newly generated project to use updated timings. Without a lyrics file, the app uses the transcript and can optionally send it to an LLM for cleanup.
 
 ## Output files
 

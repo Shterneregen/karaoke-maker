@@ -59,6 +59,23 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(snapshot, {p: p.read_bytes() for p in first.rglob("*") if p.is_file()})
         self.assertNotIn(".karaoke-", (second / "README.txt").read_text(encoding="utf-8"))
 
+    def test_cyrillic_lyrics_enable_detection_without_changing_config(self):
+        source = self.root / "track"
+        source.mkdir()
+        lyrics = "\u041f\u0440\u0438\u0432\u0435\u0442"
+        (source / "song.txt").write_text(lyrics, encoding="utf-8-sig")
+        languages = []
+
+        def capture(cmd, log):
+            if "--language" in cmd:
+                languages.append(cmd[cmd.index("--language") + 1])
+            fake_run(cmd, log)
+
+        project = self.generate("track", capture)
+        self.assertEqual(languages, ["auto"])
+        self.assertEqual(self.cfg.language, "en")
+        self.assertIn(lyrics, (project / "transcript/karaoke.lrc").read_text(encoding="utf-8"))
+
     @patch.object(player.pygame, "mixer")
     def test_moved_project_and_legacy_paths(self, mixer):
         first = self.generate("first")
@@ -82,6 +99,24 @@ class ProjectTests(unittest.TestCase):
 
 
 class ReviewTests(unittest.TestCase):
+    def test_alignment_preserves_later_words_after_missing_and_joined_tokens(self):
+        segments = [segment(1, "First"), segment(2, "sunrise"), segment(20, "chorus")]
+        lines = pipeline._strict_segments_from_lyrics(
+            segments, "First sun rise!\nChorus", lambda _: None
+        )
+        self.assertEqual(lines[0]["text"], "First sun rise!")
+        self.assertEqual(lines[1]["start"], 20)
+        self.assertEqual(lines[0]["end"], 3)
+        words = lines[0]["words"]
+        self.assertEqual(words[1]["end"], words[2]["start"])
+        self.assertLess(words[1]["start"], words[2]["start"])
+
+    def test_alignment_skips_extra_transcribed_words(self):
+        segments = [segment(1, "intro"), segment(2, "noise"), segment(8, "chorus")]
+        lines = pipeline._strict_segments_from_lyrics(segments, "Intro\nChorus", lambda _: None)
+        self.assertEqual(lines[1]["start"], 8)
+        self.assertEqual(lines[0]["end"], 2)
+
     @patch.object(generation_service, "generate_karaoke", return_value=Path("result"))
     def test_settings_snapshot(self, generate):
         cfg = config.AppConfig(language="en")

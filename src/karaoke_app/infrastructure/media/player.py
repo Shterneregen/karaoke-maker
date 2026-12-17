@@ -131,7 +131,7 @@ class KaraokePlayer:
 
     def _find_current_line_index(self, t: float) -> int:
         for i, line in enumerate(self.lines):
-            if line["start"] <= t <= line["end"]:
+            if line["start"] <= t < line["end"]:
                 return i
         for i, line in enumerate(self.lines):
             if line["start"] > t:
@@ -148,9 +148,9 @@ class KaraokePlayer:
             token = word["word"].strip()
             start = float(word["start"])
             end = float(word["end"])
-            if start <= t <= end:
+            if start <= t < end:
                 highlighted_tokens.append(f"[{token}]")
-            elif t > end:
+            elif t >= end:
                 highlighted_tokens.append(token.upper())
             else:
                 highlighted_tokens.append(token)

@@ -1,13 +1,13 @@
 {
   "demucs_model": "htdemucs",
   "whisper_model": "small",
-  "language": "en",
+  "language": "auto",
   "output_dir": "output",
   "device": "auto",
   "compute_type": "float16",
   "ffmpeg_on_path": true,
   "llm": {
-    "enabled": true,
+    "enabled": false,
     "base_url": "http://localhost:1234/v1",
     "api_key": "lm-studio",
     "model": "qwen2.5-7b-instruct-1m",

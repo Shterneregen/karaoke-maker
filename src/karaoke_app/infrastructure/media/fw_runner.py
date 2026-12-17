@@ -24,7 +24,7 @@ def main():
 
     segments_iter, info = model.transcribe(
         args.input,
-        language=args.language,
+        language=None if args.language == "auto" else args.language,
         word_timestamps=True,
     )
 

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import os
+from difflib import SequenceMatcher
+from bisect import bisect_right
+from itertools import accumulate
 import shutil
+import wave
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -308,6 +312,101 @@ def _flatten_whisper_words(segments: list[dict[str, Any]]) -> list[tuple[float, 
     return words
 
 
+def _trim_silent_starts(lines: list[dict], vocals: Path) -> None:
+    """Skip leading silence included in Whisper timestamps after long breaks."""
+    try:
+        with wave.open(str(vocals), "rb") as audio:
+            if audio.getsampwidth() != 2:
+                return
+            step = max(1, audio.getframerate() // 50)
+            previous = -10.0
+            for line in lines:
+                words = line["words"]
+                if words and line["start"] - previous > 1:
+                    first = words[0]
+                    audio.setpos(int(first["start"] * audio.getframerate()))
+                    while audio.tell() / audio.getframerate() < first["end"] - 0.06:
+                        onset = audio.tell() / audio.getframerate()
+                        samples = memoryview(audio.readframes(step)).cast("h")
+                        if not samples:
+                            break
+                        # Ignore low-level bleed in the isolated 16-bit vocal track.
+                        if sum(abs(v) for v in samples) / len(samples) > 400:
+                            first["start"] = line["start"] = max(first["start"], onset)
+                            break
+                previous = line["end"]
+    except (wave.Error, EOFError):
+        # Non-PCM audio still has the original model timings.
+        return
+
+
+def _map_word_times(
+    tokens: list[str], segments: list[dict], times: list[tuple[float, float]], log: LogFn
+) -> list[tuple[float, float]]:
+    """Align exact character runs for timing only, including split and joined words."""
+    def normalize(word: str) -> str:
+        return "".join(c for c in word.casefold() if c.isalnum()).replace("\u0451", "\u0435")
+
+    source = [normalize(w.get("word", "")) for seg in segments for w in seg.get("words", [])]
+    target = [normalize(token) for token in tokens]
+    # Give punctuation-only tokens a place without matching unrelated punctuation.
+    target = [t or "!" for t in target]
+    source = [s or "?" for s in source]
+    src = list(accumulate(map(len, source), initial=0))
+    dst = list(accumulate(map(len, target), initial=0))
+    matcher = SequenceMatcher(None, "".join(target), "".join(source), autojunk=False)
+    anchors = {0: 0, dst[-1]: src[-1]}
+    ends = {}
+    for a, b, size in matcher.get_matching_blocks():
+        if size < 4:
+            continue
+        for offset in range(size + 1):
+            ends.setdefault(a + offset, b + offset)
+            anchors[a + offset] = b + offset
+    log(f"Timing alignment: {len(anchors) - 2} internal character anchors")
+    positions = sorted(anchors)
+
+    def project(pos: int) -> float:
+        if pos in anchors:
+            return anchors[pos]
+        i = bisect_right(positions, pos)
+        left, right = positions[i - 1], positions[i]
+        return anchors[left] + (pos - left) * (anchors[right] - anchors[left]) / (right - left)
+
+    def timestamp(pos: float, end: bool) -> float:
+        i = min(len(times) - 1, bisect_right(src, pos) - 1)
+        if end and i and pos == src[i]:
+            return times[i - 1][1]
+        start, stop = times[i]
+        return start + (stop - start) * (pos - src[i]) / (src[i + 1] - src[i])
+
+    boundaries = [project(x) for x in dst]
+    # If ASR omitted a word, share the neighboring interval instead of
+    # assigning identical timestamps to consecutive words.
+    i = 1
+    while i < len(boundaries):
+        if boundaries[i] <= boundaries[i - 1]:
+            left = max(0, i - 2)
+            right = i
+            while right < len(tokens) and boundaries[right] <= boundaries[i - 1]:
+                right += 1
+            for j in range(left + 1, right):
+                ratio = (dst[j] - dst[left]) / (dst[right] - dst[left])
+                boundaries[j] = boundaries[left] + ratio * (boundaries[right] - boundaries[left])
+            i = right
+        i += 1
+    result = []
+    for a, b, edge in zip(boundaries, boundaries[1:], dst[1:]):
+        # A transcription-only insertion separates the end of one word
+        # from the start of the next, even at a shared lyric boundary.
+        stop = ends.get(edge, b)
+        start, end = timestamp(a, False), timestamp(stop if a < stop <= b else b, True)
+        if result:
+            start = max(start, result[-1][1])
+        result.append((start, max(start + 0.06, end)))
+    return result
+
+
 def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_text: str, log: LogFn) -> list[
     dict[str, Any]]:
     """
@@ -336,13 +435,9 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
 
     whisper_words = _flatten_whisper_words(whisper_segments)
     if whisper_words and total_lyrics_words > 0:
-        # Map Whisper word timestamps to lyric words
-        # in proportion to their positions.
-        mapped_word_times: list[tuple[float, float]] = []
-        ww_count = len(whisper_words)
-        for lyric_word_index in range(total_lyrics_words):
-            src_idx = min(ww_count - 1, int(lyric_word_index * ww_count / total_lyrics_words))
-            mapped_word_times.append(whisper_words[src_idx])
+        mapped_word_times = _map_word_times(
+            [token for line in line_word_tokens for token in line], whisper_segments, whisper_words, log
+        )
 
         strict_segments: list[dict[str, Any]] = []
         cursor = 0
@@ -607,6 +702,15 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
 
     transcript_json = transcript_dir / (vocals.stem + ".json")
 
+    lyrics_path = source.with_suffix(".txt")
+    lyrics_text = lyrics_path.read_text(encoding="utf-8-sig") if lyrics_path.exists() else None
+    language = cfg.language
+    if lyrics_text and language == "en":
+        letters = [c for c in lyrics_text if c.isalpha()]
+        if sum("\u0400" <= c <= "\u04ff" for c in letters) > len(letters) / 2:
+            log("Predominantly Cyrillic lyrics detected. Using automatic language detection.")
+            language = "auto"
+
     log(f"FW runner: {runner_script}")
 
     _run(
@@ -619,7 +723,7 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
             "--model",
             cfg.whisper_model,
             "--language",
-            cfg.language,
+            language,
             "--device",
             device,
             "--compute_type",
@@ -633,13 +737,11 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
 
     transcript = read_json(transcript_json)
 
-    lyrics_path = source.with_suffix(".txt")
-
     # Use the supplied lyrics without LLM edits or recognized text.
-    if lyrics_path.exists():
-        lyrics_text = lyrics_path.read_text(encoding="utf-8")
+    if lyrics_text is not None:
         log("Lyrics file found. Using the supplied text and Whisper timestamps.")
         transcript["segments"] = _strict_segments_from_lyrics(transcript.get("segments", []), lyrics_text, log)
+        _trim_silent_starts(transcript["segments"], vocals)
     else:
         # Only use the LLM when the lyrics file is missing.
         transcript = _cleanup_large_transcript(cfg, transcript, log)
