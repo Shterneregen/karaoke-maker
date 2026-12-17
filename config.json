@@ -2,6 +2,7 @@
   "demucs_model": "htdemucs",
   "whisper_model": "small",
   "language": "auto",
+  "alignment": "Automatic",
   "output_dir": "output",
   "device": "auto",
   "compute_type": "float16",

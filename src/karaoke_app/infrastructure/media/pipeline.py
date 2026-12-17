@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import json
+import math
 from difflib import SequenceMatcher
 from bisect import bisect_right
 from itertools import accumulate
@@ -568,6 +570,7 @@ def _build_words_payload(
 
     return {
         'language': transcript.get('language', cfg.language),
+        'alignment_method': transcript.get('alignment_method', 'Whisper'),
         'lines': [
             {
                 'start': line.start,
@@ -621,7 +624,8 @@ def get_app_dir() -> Path:
     return Path(__file__).resolve().parents[4]
 
 
-def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name: str = 'htdemucs') -> Path:
+def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name: str = 'htdemucs',
+                     *, explicit_language: bool = False, on_transcribe: Callable[[], None] | None = None) -> Path:
     """
     Generate a karaoke project from an audio file.
     Separate stems, transcribe vocals, align lyrics and export the results.
@@ -638,7 +642,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     # Stage on the destination volume so publication is a single rename.
     with TemporaryDirectory(dir=output_root, prefix=".karaoke-") as temp:
         job_dir = ensure_dir(Path(temp) / "project")
-        _generate_project(source, cfg, log, model_name, job_dir)
+        _generate_project(source, cfg, log, model_name, job_dir, explicit_language, on_transcribe)
         destination = publish_project(job_dir, output_root, name)
 
     log(f"Ready: {destination}")
@@ -659,7 +663,8 @@ def publish_project(job_dir: Path, output_root: Path, name: str) -> Path:
         destination = output_root / f"{name} ({number})"
 
 
-def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str, job_dir: Path) -> None:
+def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str, job_dir: Path,
+                      explicit_language: bool, on_transcribe: Callable[[], None] | None) -> None:
     stems_dir = ensure_dir(job_dir / 'stems')
     transcript_dir = ensure_dir(job_dir / 'transcript')
 
@@ -672,83 +677,21 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
     device, compute_type = _detect_device(cfg, tools_python, log)
     log(f'Device: {device}, compute type: {compute_type}')
 
-    _run(
-        [
-            tools_python,
-            '-m',
-            'demucs',
-            '--name',
-            model_name,
-            '--two-stems=vocals',
-            '-o',
-            str(stems_dir),
-            str(copied_audio),
-        ],
-        log,
-    )
-
-    separated_root = stems_dir / model_name / copied_audio.stem
-    vocals = separated_root / 'vocals.wav'
-    instrumental = separated_root / 'no_vocals.wav'
-    if not vocals.exists() or not instrumental.exists():
-        raise PipelineError('Demucs failed to produce both required files (vocals.wav and no_vocals.wav).')
-
-    log("Starting faster-whisper...")
-
-    runner_script = (Path(__file__).parent / "fw_runner.py").resolve()
-
-    if not runner_script.exists():
-        raise PipelineError(f"Cannot find fw_runner.py at {runner_script}")
-
-    if device == "cpu" and compute_type == "float16":
-        compute_type = "int8"
-
-    transcript_json = transcript_dir / (vocals.stem + ".json")
-
+    vocals, instrumental = separate_stems(copied_audio, stems_dir, tools_python, model_name, log)
+    if on_transcribe:
+        on_transcribe()
     lyrics_path = source.with_suffix(".txt")
     lyrics_text = lyrics_path.read_text(encoding="utf-8-sig") if lyrics_path.exists() else None
     language = cfg.language
-    if lyrics_text and language == "en":
+    if lyrics_text and language == "en" and not explicit_language:
         letters = [c for c in lyrics_text if c.isalpha()]
         if sum("\u0400" <= c <= "\u04ff" for c in letters) > len(letters) / 2:
             log("Predominantly Cyrillic lyrics detected. Using automatic language detection.")
             language = "auto"
 
-    log(f"FW runner: {runner_script}")
-
-    _run(
-        [
-            tools_python,
-            str(runner_script),
-            str(vocals),
-            "--output",
-            str(transcript_json),
-            "--model",
-            cfg.whisper_model,
-            "--language",
-            language,
-            "--device",
-            device,
-            "--compute_type",
-            compute_type,
-        ],
-        log,
-    )
-
-    if not transcript_json.exists():
-        raise PipelineError("faster-whisper did not produce a JSON file.")
-
-    transcript = read_json(transcript_json)
-
-    # Use the supplied lyrics without LLM edits or recognized text.
-    if lyrics_text is not None:
-        log("Lyrics file found. Using the supplied text and Whisper timestamps.")
-        transcript["segments"] = _strict_segments_from_lyrics(transcript.get("segments", []), lyrics_text, log)
-        _trim_silent_starts(transcript["segments"], vocals)
-    else:
-        # Only use the LLM when the lyrics file is missing.
-        transcript = _cleanup_large_transcript(cfg, transcript, log)
-
+    transcript_json = transcript_dir / "vocals.json"
+    transcript = time_lyrics(vocals, lyrics_text, language, transcript_json, cfg, tools_python,
+                             device, compute_type, log)
     raw_json, cleaned_json, aligned_json = _write_transcript_variants(transcript_dir, transcript)
 
     lines = transcript_to_lines(transcript)
@@ -788,3 +731,142 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
                      aligned_json, lrc_path, word_json, summary):
         if not artifact.is_file() or not artifact.stat().st_size:
             raise PipelineError(f"Missing or empty output: {artifact.name}")
+
+
+def separate_stems(copied_audio: Path, stems_dir: Path, tools_python: Path, model_name: str,
+                   log: LogFn) -> tuple[Path, Path]:
+    _run(
+        [
+            tools_python,
+            '-m',
+            'demucs',
+            '--name',
+            model_name,
+            '--two-stems=vocals',
+            '-o',
+            str(stems_dir),
+            str(copied_audio),
+        ],
+        log,
+    )
+
+    separated_root = stems_dir / model_name / copied_audio.stem
+    vocals = separated_root / 'vocals.wav'
+    instrumental = separated_root / 'no_vocals.wav'
+    if not vocals.exists() or not instrumental.exists():
+        raise PipelineError('Demucs failed to produce both required files (vocals.wav and no_vocals.wav).')
+
+    return vocals, instrumental
+
+
+def _whisper(vocals, language, transcript_json, cfg, tools_python, device, compute_type, log):
+    log("Starting faster-whisper...")
+
+    runner_script = (Path(__file__).parent / "fw_runner.py").resolve()
+
+    if not runner_script.exists():
+        raise PipelineError(f"Cannot find fw_runner.py at {runner_script}")
+
+    if device == "cpu" and compute_type == "float16":
+        compute_type = "int8"
+
+    log(f"FW runner: {runner_script}")
+
+    _run(
+        [
+            tools_python,
+            str(runner_script),
+            str(vocals),
+            "--output",
+            str(transcript_json),
+            "--model",
+            cfg.whisper_model,
+            "--language",
+            language,
+            "--device",
+            device,
+            "--compute_type",
+            compute_type,
+        ],
+        log,
+    )
+
+    if not transcript_json.exists():
+        raise PipelineError("faster-whisper did not produce a JSON file.")
+
+    return read_json(transcript_json)
+
+
+def _forced_segments(text: str, language: str, vocals: Path, python: Path, device: str, log: LogFn) -> list:
+    lines = [line for line in text.splitlines() if line.strip()]
+    words = [word for line in lines for word in line.split()]
+    if not words:
+        raise PipelineError("No lyrics to align.")
+    with TemporaryDirectory() as work:
+        request, output = Path(work) / "words.json", Path(work) / "times.json"
+        request.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+        _run([python, Path(__file__).with_name("ctc_runner.py"), vocals, request, output, language, device], log)
+        times = json.loads(output.read_bytes())
+    if not isinstance(times, list) or len(times) != len(words):
+        raise PipelineError("Incomplete word timings.")
+    previous = 0.
+    segments = []
+    cursor = 0
+    for line in lines:
+        timed = []
+        for word in line.split():
+            start, end = times[cursor]
+            if not (previous <= start < end and math.isfinite(end)):
+                raise PipelineError("Invalid CTC word timing.")
+            timed.append({"word": word, "start": start, "end": end})
+            previous = end
+            cursor += 1
+        segments.append({"text": line, "start": timed[0]["start"], "end": previous, "words": timed})
+    return segments
+
+
+def time_lyrics(vocals: Path, text: str | None, language: str, output: Path, cfg: AppConfig,
+                python: Path, device: str, compute_type: str, log: LogFn) -> dict:
+    """Align supplied lyrics directly, or refine the cleaned Whisper transcript."""
+    supplied = bool(text and text.strip())
+    transcript = None
+    if not supplied:
+        transcript = _whisper(vocals, language, output, cfg, python, device, compute_type, log)
+        if text is None:
+            transcript = _cleanup_large_transcript(cfg, transcript, log)
+        language = transcript.get("language") or language
+        text = "\n".join(s["text"].strip() for s in transcript["segments"])
+
+    model_language = language
+    if language == "auto":
+        letters = [c for c in text.lower() if c.isalpha()]
+        if sum("\u0430" <= c <= "\u044f" or c == "\u0451" for c in letters) > len(letters) * .8:
+            model_language = "ru"
+        elif cfg.alignment == "Forced Alignment" and letters and all(c.isascii() for c in letters):
+            model_language = "en"
+        elif supplied and cfg.alignment != "Whisper":
+            # Latin script alone cannot distinguish English from other languages.
+            transcript = _whisper(vocals, language, output, cfg, python, device, compute_type, log)
+            model_language = transcript.get("language") or language
+
+    if cfg.alignment != "Whisper" and model_language in ("ru", "en"):
+        log(f"Forced Alignment: Wav2Vec2 ({model_language}, {device})")
+        try:
+            segments = _forced_segments(text, model_language, vocals, python, device, log)
+        except (PipelineError, OSError, ValueError, TypeError) as exc:
+            log(f"Forced Alignment failed. Falling back to Whisper: {exc}")
+        else:
+            result = {"language": model_language, "segments": segments, "alignment_method": "Forced Alignment"}
+            if supplied:
+                write_json(output, result)
+            return result
+    elif cfg.alignment != "Whisper":
+        log(f"No matching CTC model for {language}. Using Whisper.")
+
+    if transcript is None:
+        transcript = _whisper(vocals, language, output, cfg, python, device, compute_type, log)
+    if supplied:
+        transcript["segments"] = _strict_segments_from_lyrics(transcript["segments"], text, log)
+        _trim_silent_starts(transcript["segments"], vocals)
+    transcript["alignment_method"] = "Whisper"
+    return transcript

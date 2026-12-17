@@ -17,6 +17,7 @@ if not exist "%APP_PYTHON%" (
     --paths "%CD%\src" --collect-all tkinterdnd2 ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\fw_runner.py;karaoke_app/infrastructure/media" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\align_runner.py;karaoke_app/infrastructure/media" ^
+    --add-data "%CD%\src\karaoke_app\infrastructure\media\ctc_runner.py;karaoke_app/infrastructure/media" ^
     "src\karaoke_app\__main__.py"
 if errorlevel 1 goto failed
 echo Built "%CD%\KaraokeMaker.exe"

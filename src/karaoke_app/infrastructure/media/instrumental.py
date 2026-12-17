@@ -1,15 +1,17 @@
 """Create a separate karaoke project using an alternative backing track."""
 from bisect import bisect_right
-from dataclasses import replace
+from dataclasses import dataclass, replace
+import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
+from typing import Callable
 
 from karaoke_app.core.config import AppConfig
-from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
+from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
 from .pipeline import LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
 
 
@@ -28,26 +30,95 @@ def youtube_url(value: str) -> str:
     return "https://www.youtube.com/watch?v=" + video
 
 
-def prepare_audio(value: str, python: Path, dest: Path, temp: Path, log: LogFn) -> None:
-    if "://" in value:
-        url = youtube_url(value)
-        log("Downloading the instrumental from YouTube...")
-        cmd = [python, "-m", "yt_dlp", "--ignore-config", "--no-playlist", "--no-progress",
-               "--socket-timeout", "20", "--retries", "2", "--match-filter", "!is_live & duration <= 600",
-               "-f", "bestaudio/best", "-o", "download.%(ext)s"]
-        if shutil.which("node"):
-            cmd.extend(["--js-runtimes", "node"])
+def _download(url: str, python: Path, temp: Path, log: LogFn) -> Path:
+    log("Downloading audio from YouTube...")
+    cmd = [python, "-m", "yt_dlp", "--ignore-config", "--no-playlist", "--no-progress",
+           "--socket-timeout", "20", "--retries", "2", "--match-filter", "!is_live & duration <= 600",
+           "-f", "bestaudio/best", "-o", "download.%(ext)s"]
+    if shutil.which("node"):
+        cmd.extend(["--js-runtimes", "node"])
+    try:
         _run([*cmd, "--", url], log, cwd=str(temp))
-        files = list(temp.glob("download.*"))
-        if len(files) != 1:
-            raise PipelineError("No audio downloaded. Choose a single video up to 10 minutes long.")
-        source = files[0]
+    except PipelineError as exc:
+        raise PipelineError(f"YouTube download failed for {url}. Check the link or choose a local file.") from exc
+    files = list(temp.glob("download.*"))
+    if len(files) != 1:
+        raise PipelineError("No audio downloaded. Choose a single video up to 10 minutes long.")
+    source = files[0]
+    if source.suffix in {".part", ".ytdl", ".tmp"} or not source.stat().st_size:
+        raise PipelineError("Incomplete YouTube audio download.")
+    return source
+
+
+def _convert(source: Path, dest: Path, log: LogFn) -> None:
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-i", source, "-vn", "-ac", "2",
+          "-ar", "44100", "-c:a", "pcm_s16le", dest], log)
+
+
+def _checksum(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _valid(path: Path, expected: str | None) -> bool:
+    return bool(expected and path.is_file() and path.stat().st_size and _checksum(path) == expected)
+
+
+def _cached_audio(url: str, python: Path, log: LogFn) -> Path:
+    video_id = parse_qs(urlsplit(url).query)["v"][0]
+    folder = ensure_dir(get_app_dir() / "downloads" / "youtube" / video_id)
+    manifest = folder / "metadata.json"
+    wav = folder / "audio.wav"
+    try:
+        meta = read_json(manifest)
+    except (OSError, ValueError):
+        meta = {}
+    if not isinstance(meta, dict) or meta.get("video_id") != video_id:
+        meta = {}
+    if _valid(wav, meta.get("wav_sha256")):
+        log(f"YouTube cache hit: {video_id}")
+        return wav
+
+    # Stage on the cache volume. Publish the checksums last, after conversion succeeds.
+    with TemporaryDirectory(dir=folder, prefix=".pending-") as work:
+        staging = Path(work)
+        ext = meta.get("source_ext")
+        source = None
+        if isinstance(ext, str) and re.fullmatch(r"[a-zA-Z0-9]+", ext):
+            candidate = folder / f"audio.{ext}"
+            if _valid(candidate, meta.get("source_sha256")):
+                log(f"Rebuilding WAV from cached audio: {video_id}")
+                source = candidate
+        if source is None:
+            source = _download(url, python, staging, log)
+        converted = staging / "audio.wav"
+        _convert(source, converted, log)
+        if not converted.is_file() or not converted.stat().st_size:
+            raise PipelineError("Audio conversion returned an empty file.")
+        ext = source.suffix[1:]
+        meta = {"video_id": video_id, "url": url, "source_ext": ext,
+                "source_sha256": _checksum(source), "wav_sha256": _checksum(converted)}
+        write_json(staging / "metadata.json", meta)
+        if source.parent == staging and ext.lower() != "wav":
+            source.replace(folder / f"audio.{ext}")
+        converted.replace(wav)
+        (staging / "metadata.json").replace(manifest)
+    log(f"Cached YouTube audio: {folder}")
+    return wav
+
+
+def prepare_audio(value: str, python: Path, dest: Path, log: LogFn) -> None:
+    if "://" in value:
+        cached = _cached_audio(youtube_url(value), python, log)
+        shutil.copyfile(cached, dest)
     else:
         source = Path(value).resolve()
         if not source.is_file():
-            raise PipelineError("Instrumental file not found.")
-    _run(["ffmpeg", "-nostdin", "-v", "error", "-i", source, "-vn", "-ac", "2",
-          "-ar", "44100", "-c:a", "pcm_s16le", dest], log)
+            raise PipelineError("Audio file not found.")
+        _convert(source, dest, log)
 
 
 def reference_audio(project: Path, data: dict) -> Path:
@@ -61,6 +132,16 @@ def reference_audio(project: Path, data: dict) -> Path:
     if stored.is_absolute() and stored.is_file():
         return stored
     raise PipelineError("The reference project has no instrumental track.")
+
+
+def copy_maps(source: Path, target: Path) -> None:
+    """Keep earlier mappings when an alternative is itself used as a reference."""
+    while (source / "time_mapping.json").is_file():
+        ensure_dir(target)
+        for name in ("time_mapping.json", "alignment_report.json"):
+            shutil.copyfile(source / name, target / name)
+        source = source / "previous"
+        target = target / "previous"
 
 
 def remap(lines: list[dict], points: list[list[float]], duration: float) -> None:
@@ -83,12 +164,48 @@ def remap(lines: list[dict], points: list[list[float]], duration: float) -> None
                 raise PipelineError("A lyric falls outside the new recording. Check both versions.")
 
 
-def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log: LogFn, model: str) -> Path:
+@dataclass(frozen=True)
+class SongPair:
+    original: str
+    instrumental: str
+    lyrics: Path
+    language: str = "auto"
+    synchronize: bool = True
+
+
+def generate_pair(pair: SongPair, cfg: AppConfig, log: LogFn, progress: Callable[[int, str], None]) -> Path:
+    for label, value in (("Original song", pair.original), ("Instrumental", pair.instrumental)):
+        if "://" in value:
+            youtube_url(value)
+        elif not Path(value).is_file():
+            raise PipelineError(f"{label}: choose a file or paste a YouTube video URL.")
+    if not pair.lyrics.is_file() or pair.lyrics.suffix.lower() != ".txt":
+        raise PipelineError("Choose a UTF-8 lyrics file (.txt).")
+    try:
+        lyrics = pair.lyrics.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise PipelineError("Save the lyrics file as UTF-8 and try again.") from exc
+    if not lyrics.strip():
+        raise PipelineError("The lyrics file is empty.")
+    if not re.fullmatch(r"auto|[a-z]{2,3}", pair.language):
+        raise PipelineError("Choose Auto detect or enter a language code such as en or ru.")
+    return generate_alternative(pair.original, pair.instrumental, replace(cfg, language=pair.language),
+                                log, cfg.demucs_model, lyrics=lyrics, title=pair.lyrics.stem,
+                                synchronize=pair.synchronize, progress=progress)
+
+
+def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log: LogFn, model: str,
+                         *, lyrics: str | None = None, title: str = "", synchronize: bool = True,
+                         progress: Callable[[int, str], None] | None = None) -> Path:
+    def stage(percent: int, message: str) -> None:
+        if progress:
+            progress(percent, message)
+
     python = get_app_dir() / "runtimes/cpu/Scripts/python.exe"
     if not python.is_file() or not shutil.which("ffmpeg"):
         raise PipelineError("Install the CPU runtime and add FFmpeg to PATH.")
-    ref = Path(reference).resolve()
-    if not ref.is_file():
+    ref = Path(reference).resolve() if lyrics is None else None
+    if ref is not None and not ref.is_file():
         raise PipelineError("Select the original song or karaoke.words.json.")
     root = ensure_dir(cfg.output_dir).resolve()
     with TemporaryDirectory(dir=root, prefix=".alternative-") as work:
@@ -96,22 +213,44 @@ def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log:
         project = temp / "project"
         audio = ensure_dir(project / "stems") / "instrumental.wav"
         transcript = ensure_dir(project / "transcript")
-        alignment = ensure_dir(project / "alignment")
-        prepare_audio(instrumental, python, audio, temp, log)
+        if ref is None:
+            stage(5, "Preparing original song")
+            source_dir = ensure_dir(temp / "original")
+            name = sanitize_name(title).strip(". ") or "Song"
+            ref = source_dir / (name + ".wav")
+            prepare_audio(reference, python, ref, log)
+            ref.with_suffix(".txt").write_text(lyrics, encoding="utf-8")
+        stage(20, "Preparing instrumental")
+        prepare_audio(instrumental, python, audio, log)
         if ref.suffix.lower() != ".json":
+            stage(35, "Separating vocals and finding word timings")
             log("Generating reference timings from the original song...")
-            original = generate_karaoke(ref, replace(cfg, output_dir=str(temp / "reference")), log, model)
+            original = generate_karaoke(ref, replace(cfg, output_dir=str(temp / "reference")), log, model,
+                                        explicit_language=lyrics is not None,
+                                        on_transcribe=lambda: stage(60, "Matching lyrics to the vocals"))
             ref = original / "transcript/karaoke.words.json"
         data = read_json(ref)
         if not data.get("lines"):
             raise PipelineError("Select a karaoke.words.json file containing timed lyrics.")
         original = ref.parent.parent
-        backing = reference_audio(original, data)
-        _run([python, Path(__file__).with_name("align_runner.py"), backing, audio, alignment], log)
-        points = json.loads((alignment / "time_mapping.json").read_text(encoding="utf-8"))
-        report = read_json(alignment / "alignment_report.json")
-        remap(data["lines"], points, report["instrumental_seconds"])
+        if synchronize:
+            stage(75, "Synchronizing instrumental tracks")
+            alignment = ensure_dir(project / "alignment")
+            backing = reference_audio(original, data)
+            _run([python, Path(__file__).with_name("align_runner.py"), backing, audio, alignment], log)
+            points = json.loads((alignment / "time_mapping.json").read_text(encoding="utf-8"))
+            report = read_json(alignment / "alignment_report.json")
+            remap(data["lines"], points, report["instrumental_seconds"])
+        stage(95, "Saving lyrics and audio")
+        alignment = project / "alignment"
+        copy_maps(original / "alignment", alignment / "previous" if synchronize else alignment)
         data["audio"] = {"instrumental": audio.relative_to(project).as_posix()}
+        vocals = next((original / "stems").rglob("vocals.wav"), None)
+        if vocals:
+            shutil.copyfile(vocals, project / "stems/vocals.wav")
+            data["audio"]["vocals"] = "stems/vocals.wav"
+        if "://" in reference:
+            data["reference_id"] = parse_qs(urlsplit(youtube_url(reference)).query)["v"][0]
         write_json(transcript / "karaoke.words.json", data)
         lines = transcript_to_lines({"segments": data["lines"]})
         (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")

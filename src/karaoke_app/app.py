@@ -15,9 +15,10 @@ if __package__ in (None, ""):
         sys.path.insert(0, src_root_str)
 
 from karaoke_app.application.services import GenerationService, KaraokePlayerService, SettingsService
+from karaoke_app.application.services.generation_service import PairUpdate, RetimingResult
 from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import ensure_dir
-from karaoke_app.presentation.ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab
+from karaoke_app.presentation.ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab, YouTubeTab
 
 for stream in (sys.stdout, sys.stderr):
     # Some IDEs and redirected streams lack reconfigure.
@@ -43,7 +44,7 @@ class App:
         self.root.geometry("1100x760")
         self.cfg = load_config()
         ensure_dir(self.cfg.output_dir)
-        self.log_queue: queue.Queue[str] = queue.Queue()
+        self.log_queue: queue.Queue[str | PairUpdate | RetimingResult] = queue.Queue()
         log_dir = Path("logs")
         log_dir.mkdir(exist_ok=True)
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -69,11 +70,14 @@ class App:
         style = ttk.Style()
         style.configure("Title.TLabel", font=("Segoe UI", 14, "bold"))
         notebook = ttk.Notebook(self.root)
+        self.notebook = notebook
         notebook.pack(fill="both", expand=True)
         self.tab_generate = ttk.Frame(notebook)
         self.tab_player = ttk.Frame(notebook)
         self.tab_settings = ttk.Frame(notebook)
         notebook.add(self.tab_generate, text="Generate")
+        self.youtube_tab = YouTubeTab(notebook, self)
+        notebook.add(self.youtube_tab, text="YouTube Karaoke")
         notebook.add(self.tab_player, text="Player")
         notebook.add(self.tab_settings, text="Settings")
         self.generate_tab_controller = build_generate_tab(self)
@@ -84,7 +88,11 @@ class App:
         try:
             while True:
                 msg = self.log_queue.get_nowait()
-                if msg.startswith("__DONE__::"):
+                if isinstance(msg, RetimingResult):
+                    self.player_tab_controller.retiming_finished(msg)
+                elif isinstance(msg, PairUpdate):
+                    self.youtube_tab.update_job(msg)
+                elif msg.startswith("__DONE__::"):
                     project_dir = Path(msg.split("::", 1)[1])
                     self.progress.stop()
                     self.status_var.set(f"Ready: {project_dir}")

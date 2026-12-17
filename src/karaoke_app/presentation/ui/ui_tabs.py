@@ -12,8 +12,10 @@ from .ui_tabs_player import PlayerTabController as PlayerTabController
 from .ui_tabs_player import build_player_tab as build_player_tab
 from .ui_tabs_settings import SettingsTabController as SettingsTabController
 from .ui_tabs_settings import build_settings_tab as build_settings_tab
+from .ui_tabs_youtube import YouTubeTab
 
 __all__ = [
+    "YouTubeTab",
     "GenerateTabController",
     "PlayerTabController",
     "SettingsTabController",

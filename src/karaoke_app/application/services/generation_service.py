@@ -7,8 +7,26 @@ from pathlib import Path
 from queue import Queue
 
 from karaoke_app.core.config import AppConfig
-from karaoke_app.infrastructure.media.instrumental import generate_alternative
+from karaoke_app.core.helpers import read_json
+from karaoke_app.infrastructure.media.instrumental import SongPair, generate_alternative, generate_pair
 from karaoke_app.infrastructure.media.pipeline import generate_karaoke
+from karaoke_app.infrastructure.media.retiming import recalculate
+
+
+@dataclass
+class RetimingResult:
+    source: Path
+    project: Path | None = None
+    error: str = ""
+    method: str = ""
+
+
+@dataclass
+class PairUpdate:
+    percent: int
+    message: str
+    project: Path | None = None
+    error: bool = False
 
 
 @dataclass
@@ -20,7 +38,7 @@ class GenerationStartResult:
 class GenerationService:
     """Run karaoke generation independently of Tkinter."""
 
-    def __init__(self, cfg: AppConfig, log_queue: Queue[str]) -> None:
+    def __init__(self, cfg: AppConfig, log_queue: Queue[str | PairUpdate | RetimingResult]) -> None:
         self.cfg = cfg
         self.log_queue = log_queue
         self.selected_audio: str | None = None
@@ -32,6 +50,46 @@ class GenerationService:
 
     def is_running(self) -> bool:
         return bool(self.job_thread and self.job_thread.is_alive())
+
+    def start_retiming(self, source: Path, reference: Path) -> GenerationStartResult:
+        if self.is_running():
+            return GenerationStartResult(False, "Generation is already in progress.")
+        cfg = deepcopy(self.cfg)
+
+        def worker() -> None:
+            try:
+                project = recalculate(source, cfg, self.log_queue.put, reference)
+                self.last_project_dir = project
+                method = read_json(project / "transcript/karaoke.words.json")["alignment_method"]
+                self.log_queue.put(RetimingResult(source, project, method=method))
+            except Exception as exc:
+                self.log_queue.put(RetimingResult(source, error=str(exc)))
+
+        self.job_thread = threading.Thread(target=worker, daemon=True, name="karaoke-retiming")
+        self.job_thread.start()
+        return GenerationStartResult(True, "Recalculating timings...")
+
+    def start_pair(self, pair: SongPair) -> GenerationStartResult:
+        if self.is_running():
+            return GenerationStartResult(False, "Generation is already in progress.")
+        if not pair.original or not pair.instrumental or not pair.lyrics.is_file():
+            return GenerationStartResult(False, "Provide both recordings and choose a lyrics file.")
+        cfg = deepcopy(self.cfg)
+
+        def progress(percent: int, message: str) -> None:
+            self.log_queue.put(PairUpdate(percent, message))
+
+        def worker() -> None:
+            try:
+                project = generate_pair(pair, cfg, self.log_queue.put, progress)
+                self.last_project_dir = project
+                self.log_queue.put(PairUpdate(100, "Ready", project))
+            except Exception as exc:
+                self.log_queue.put(PairUpdate(0, str(exc), error=True))
+
+        self.job_thread = threading.Thread(target=worker, daemon=True, name="youtube-karaoke")
+        self.job_thread.start()
+        return GenerationStartResult(True, "Checking files and links")
 
     def start_generation(self, model_name: str, instrumental: str | None = None) -> GenerationStartResult:
         if not self.selected_audio:

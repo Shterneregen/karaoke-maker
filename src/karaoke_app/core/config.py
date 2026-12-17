@@ -35,6 +35,7 @@ class AppConfig:
     compute_type: str = 'float16'
     ffmpeg_on_path: bool = True
     llm: LLMConfig = field(default_factory=LLMConfig)
+    alignment: str = 'Automatic'
 
 
 def _merge_dict(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
@@ -91,6 +92,7 @@ def load_config() -> AppConfig:
         compute_type=merged['compute_type'],
         ffmpeg_on_path=merged['ffmpeg_on_path'],
         llm=LLMConfig(**llm_payload),
+        alignment=merged['alignment'],
     )
 
 

@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import tkinter as tk
 import tkinter.ttk as ttk
+from pathlib import Path
 from tkinter import filedialog, messagebox
+
+from karaoke_app.infrastructure.media.retiming import find_reference, get_app_dir
 
 
 class PlayerTabController:
     def __init__(self, app: object) -> None:
         self.app = app
+        self.project_path = None
 
     def open_project_json(self) -> None:
         path = filedialog.askopenfilename(
@@ -19,10 +23,51 @@ class PlayerTabController:
 
     def load_project(self, word_json_path: str) -> None:
         self.app.player_service.load_project(word_json_path, prefer_instrumental=True)
+        self.project_path = Path(word_json_path).resolve()
+        self.retime_button.configure(state="normal")
         self.app.player_status.set(f"Loaded project: {word_json_path}")
         self.app.current_line.set("Press Play")
         self.app.current_words.set("")
         self.app.next_line.set("")
+
+    def retime(self) -> None:
+        try:
+            reference = find_reference(self.project_path)
+            if not reference:
+                cache = get_app_dir() / "downloads/youtube"
+                path = filedialog.askopenfilename(
+                    title="Select the original song with vocals or an isolated vocals.wav",
+                    initialdir=str(cache if cache.is_dir() else self.project_path.parent.parent),
+                    filetypes=[("Audio", "*.mp3 *.wav *.flac *.m4a *.aac *.ogg *.opus *.webm")],
+                )
+                if not path:
+                    return
+                reference = Path(path)
+            result = self.app.generation_service.start_retiming(self.project_path, reference)
+            if not result.started:
+                messagebox.showwarning(self.app.app_title, result.message)
+                return
+            self.retime_button.configure(state="disabled")
+            self.app.player_status.set(result.message)
+        except Exception as exc:
+            messagebox.showerror(self.app.app_title, str(exc))
+
+    def retiming_finished(self, result) -> None:
+        self.retime_button.configure(state="normal")
+        if result.project is None:
+            self.app.player_status.set("Timing recalculation failed")
+            self.app._log("ERROR: " + result.error)
+            messagebox.showerror(self.app.app_title, result.error)
+            return
+        self.app._log(f"Retimed project: {result.project}")
+        if self.project_path == result.source:
+            try:
+                self.load_project(str(result.project / "transcript/karaoke.words.json"))
+                self.app.player_status.set(f"Retimed with {result.method}: {result.project.name}")
+            except Exception as exc:
+                messagebox.showerror(self.app.app_title, f"Project saved to {result.project}. {exc}")
+        else:
+            messagebox.showinfo(self.app.app_title, f"Retimed project saved to {result.project}")
 
     def play(self) -> None:
         try:
@@ -78,6 +123,8 @@ def build_player_tab(app: object) -> PlayerTabController:
     ttk.Button(bar, text="Play", command=controller.play).pack(side="left", padx=(8, 4))
     ttk.Button(bar, text="Pause", command=controller.pause).pack(side="left", padx=4)
     ttk.Button(bar, text="Stop", command=controller.stop).pack(side="left", padx=4)
+    controller.retime_button = ttk.Button(bar, text="Recalculate timings", state="disabled", command=controller.retime)
+    controller.retime_button.pack(side="left", padx=4)
 
     app.player_status = tk.StringVar(value="No project loaded")
     ttk.Label(bar, textvariable=app.player_status).pack(side="left", padx=12)

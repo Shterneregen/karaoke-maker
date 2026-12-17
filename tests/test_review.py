@@ -35,7 +35,7 @@ class ProjectTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.output = self.root / "output"
-        self.cfg = config.AppConfig(output_dir=str(self.output), device="cpu")
+        self.cfg = config.AppConfig(output_dir=str(self.output), device="cpu", alignment="Whisper")
         runtime = patch.object(pipeline, "detect_best_runtime", return_value="python")
         runtime.start()
         self.addCleanup(runtime.stop)

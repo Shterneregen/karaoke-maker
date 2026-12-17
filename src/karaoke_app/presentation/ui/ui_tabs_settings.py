@@ -25,6 +25,7 @@ class SettingsTabController:
 
     def save_settings(self) -> None:
         data = SettingsInput(
+            alignment=self.app.alignment_var.get(),
             language=self.app.language_var.get(),
             whisper_model=self.app.whisper_model_var.get(),
             demucs_model=self.app.demucs_model_var.get(),
@@ -72,7 +73,10 @@ def build_settings_tab(app: object) -> SettingsTabController:
     for idx, (label, var) in enumerate(rows, start=1):
         _add_labeled_entry(outer, idx, label, var)
 
-    ttk.Separator(outer).grid(row=7, column=0, columnspan=2, sticky="we", pady=10)
+    app.alignment_var = tk.StringVar(value=app.cfg.alignment)
+    ttk.Label(outer, text="Lyrics alignment").grid(row=7, column=0, sticky="w", pady=4)
+    ttk.Combobox(outer, textvariable=app.alignment_var, state="readonly",
+                 values=("Automatic", "Forced Alignment", "Whisper")).grid(row=7, column=1, sticky="we")
     ttk.Label(outer, text="Optional LLM cleanup", style="Title.TLabel").grid(
         row=8, column=0, sticky="w", columnspan=2
     )

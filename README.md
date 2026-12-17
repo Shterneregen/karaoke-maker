@@ -1,6 +1,6 @@
 # KaraokeMaker for Windows
 
-Create karaoke tracks from local audio on Windows 11. Demucs separates the vocals and backing track. faster-whisper supplies word timestamps for the built-in player. You can also export timed lyrics as LRC or JSON.
+Create karaoke tracks from local audio or YouTube recordings on Windows 11. Demucs separates the vocals and backing track. Wav2Vec2 aligns lyrics to the vocals, and faster-whisper can supply missing text. Play projects in the app or export timed lyrics as LRC or JSON.
 
 ## Install and launch
 
@@ -31,7 +31,44 @@ You can also run the package with the same interpreter after setting `$env:PYTHO
 4. Choose a Demucs model and click **Create karaoke**. The first run may download model weights.
 5. In **Player**, click **Play** to follow the highlighted words and preview the next line. To reopen a project, click **Open project** and select `karaoke.words.json`.
 
-When a matching lyrics file contains text, the app uses those words in their original order and takes timing information from Whisper. Blank lines are skipped. Exact character matches with the transcript guide word timing. The app estimates timing between matches and checks the vocal track for silence after long breaks. Reopen the newly generated project to use updated timings. Without a lyrics file, the app uses the transcript and can optionally send it to an LLM for cleanup.
+When a matching lyrics file contains text, the app preserves the words in order and skips blank lines. Without a lyrics file, Whisper transcribes the vocals first. Optional LLM cleanup runs before alignment.
+
+## Lyrics alignment
+
+Select **Settings > Lyrics alignment** and click **Save settings**. The choice applies to new songs and recalculation.
+
+- **Automatic** uses Wav2Vec2 CTC for Russian and English. With automatic language detection, predominantly Russian lyrics can go straight to alignment. For other scripts, Whisper can identify the language first.
+- **Forced Alignment** also treats Latin ASCII lyrics as English when the language is set to auto. Set the song language explicitly for other languages.
+- **Whisper** uses the original transcript matching algorithm without loading a CTC model.
+
+The first alignment may download model weights. Russian uses jonatasgrosman/wav2vec2-large-xlsr-53-russian and English uses TorchAudio WAV2VEC2_ASR_BASE_960H. Unsupported languages and model failures fall back to Whisper. Check the generation log or the alignment_method field in karaoke.words.json for the method used.
+
+## Recalculate an existing project
+
+1. In **Player**, open the project's **karaoke.words.json** and click **Recalculate timings**.
+2. The app reuses the saved vocals or a linked original recording. If an older project has neither, choose the original song with vocals, an isolated vocals.wav, or the original recording's audio.wav under downloads/youtube. Use the same performance that supplied the original timings.
+3. The app applies saved instrumental timing maps to the new vocal timings. It saves a separate **- Retimed** project in the configured output folder and loads it if the original project is still selected.
+
+New external instrumental projects retain the isolated vocal track for recalculation. This uses additional disk space and avoids another download or separation pass. Recalculating timings preserves the lyrics and backing track. It does not repair an incorrect instrumental timing map.
+
+## YouTube Karaoke
+
+Use **YouTube Karaoke** to combine two recordings with a separate lyrics file. Either recording can be a local file or a single YouTube video. Use recordings you have permission to download and use.
+
+1. In **Original song with vocals**, paste the original video URL or click **Browse** to choose a song. The vocals provide the word timings.
+2. In **Instrumental version**, paste a second URL or choose a backing track. This is the audio the player will use.
+3. Choose a UTF-8 `.txt` file with one lyric line per row. When you browse for a local song, the app suggests a matching text file if available. Check the selection before starting.
+4. Leave **Song language** on **Auto detect** or choose a language code. This selection applies only to this job.
+5. Keep **Automatic synchronization** enabled to match the two performances. Disable it only when the backing track already shares the original timeline. In that case the app keeps the original word timestamps.
+6. Click **Create karaoke**. The percentage shows processing stages. **Open player after generation** loads the new project and switches to **Player** without starting playback. When disabled, click **Open in player** later.
+
+The app uses the lyrics filename to name the output folder, for example `Song - Instrumental`. Temporary reference files are removed after the job. See the installation instructions below for CPU dependencies, FFmpeg and YouTube support.
+
+### YouTube audio cache
+
+Both generation tabs reuse recordings in `downloads/youtube/<video_id>/` beside the application. Each folder contains the downloaded audio in its original format, a converted `audio.wav` and `metadata.json` with SHA-256 checksums. Different YouTube links to the same video share one entry. Local files bypass the cache.
+
+Once converted, recordings remain available even if a later generation step fails. A missing or damaged WAV is rebuilt from the cached source when possible. To reclaim space or force a fresh download, close the app and delete the corresponding video folder. The cache has no automatic size limit. Completed projects keep independent audio copies.
 
 ## Use an external instrumental
 
@@ -81,7 +118,7 @@ Each project uses the audio filename without its extension as the folder name. R
 
 ## Settings
 
-The project configuration in `config.json` uses English (`en`), the `small` Whisper model, `htdemucs`, automatic device selection and `float16` compute precision. The CPU path falls back to `int8` when needed. Try `medium` for more accurate transcription if you can afford longer processing times.
+The project configuration in `config.json` uses automatic language detection, the `small` Whisper model, `htdemucs`, automatic device selection and `float16` compute precision. The CPU path falls back to `int8` when needed. Try `medium` for more accurate transcription if you can afford longer processing times.
 
 ### Optional LLM cleanup
 

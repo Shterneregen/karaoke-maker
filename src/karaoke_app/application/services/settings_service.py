@@ -18,6 +18,7 @@ class SettingsInput:
     llm_base_url: str
     llm_api_key: str
     llm_model: str
+    alignment: str = "Automatic"
 
 
 class SettingsService:
@@ -27,6 +28,7 @@ class SettingsService:
         self.cfg = cfg
 
     def apply(self, data: SettingsInput) -> AppConfig:
+        self.cfg.alignment = data.alignment
         self.cfg.language = data.language.strip() or "en"
         self.cfg.whisper_model = data.whisper_model.strip() or "small"
         self.cfg.demucs_model = data.demucs_model.strip() or "htdemucs"
