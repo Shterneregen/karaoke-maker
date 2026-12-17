@@ -1,7 +1,7 @@
-"""Фасад для сборки вкладок UI.
+"""Build the application tabs.
 
-Файл оставлен как единая точка импорта для `app.py`,
-а конкретная реализация вкладок вынесена в отдельные модули.
+This module provides a single import point for app.py.
+Each tab is implemented in its own module.
 """
 
 from __future__ import annotations

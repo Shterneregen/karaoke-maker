@@ -15,7 +15,7 @@ LogFn = Callable[[str], None]
 
 
 class PipelineError(RuntimeError):
-    """Ошибка выполнения этапов karaoke-пайплайна."""
+    """A karaoke processing step failed."""
 
     pass
 
@@ -24,7 +24,7 @@ AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg'}
 
 
 def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
-    """Запускает внешнюю команду и стримит её stdout/stderr в лог."""
+    """Run a command and stream its output and errors to the log."""
 
     cmd = [str(x) for x in cmd]
     log('$ ' + ' '.join(cmd))
@@ -47,14 +47,14 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
 
     code = process.wait()
     if code != 0:
-        raise PipelineError(f"Команда завершилась с кодом {code}: {' '.join(cmd)}")
+        raise PipelineError(f"Command exited with code {code}: {' '.join(cmd)}")
 
 
 def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, str]:
-    """Определяет устройство для WhisperX и тип вычислений.
+    """Select the device and compute type for faster-whisper.
 
-    Важно: детекция выполняется в том же интерпретаторе, который используется
-    для запуска Demucs/WhisperX, чтобы избежать рассинхрона окружений.
+    Probe the interpreter used by Demucs and faster-whisper
+    to avoid detecting CUDA in a different environment.
     """
 
     if cfg.device != 'auto':
@@ -91,13 +91,13 @@ def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, st
                 return 'cuda', cfg.compute_type
             return 'cpu', suggested_compute
     except Exception as e:
-        log(f'Не удалось определить CUDA через {python_exe}: {e}')
+        log(f'Could not check CUDA availability using {python_exe}: {e}')
 
     return 'cpu', 'int8'
 
 
 def _find_python310_interpreter() -> str | None:
-    """Пытается найти интерпретатор Python 3.10 для внешних heavy-tools (Demucs/WhisperX)."""
+    """Look for a Python 3.10 interpreter for the audio tools."""
 
     launcher = shutil.which('py')
     if not launcher:
@@ -141,23 +141,23 @@ def detect_best_runtime(base_dir: Path) -> Path:
         return cpu_python
 
     raise PipelineError(
-        "Не найден python.exe runtime. Ожидаются runtimes/cuda/Scripts/python.exe "
-        "или runtimes/cpu/Scripts/python.exe"
+        "Python runtime not found. Expected runtimes/cuda/Scripts/python.exe "
+        "or runtimes/cpu/Scripts/python.exe"
     )
 
 
 def _find_first(base: Path, name: str) -> Path:
-    """Ищет первый файл по имени внутри директории рекурсивно."""
+    """Search recursively for the first file with the given name."""
 
     matches = list(base.rglob(name))
     if not matches:
-        raise PipelineError(f'Не найден файл {name} в {base}')
+        raise PipelineError(f'File {name} not found in {base}')
 
     return matches[0]
 
 
 def _chunk_segments(segments: list[dict[str, Any]], max_segments: int = 4) -> Iterable[list[dict[str, Any]]]:
-    """Делит сегменты на небольшие чанки для поэтапной обработки LLM."""
+    """Split segments into small batches for the LLM."""
 
     for i in range(0, len(segments), max_segments):
         yield segments[i:i + max_segments]
@@ -165,9 +165,9 @@ def _chunk_segments(segments: list[dict[str, Any]], max_segments: int = 4) -> It
 
 def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: LogFn) -> dict[str, Any]:
     """
-    Чистит транскрипт через LLM по чанкам.
+    Clean up the transcript in batches using the LLM.
 
-    Важно: используется только когда нет файла lyrics.
+    Only run this step when no lyrics file is available.
     """
 
     if not cfg.llm.enabled:
@@ -178,7 +178,7 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
         return transcript
 
     chunks = list(_chunk_segments(segments, max_segments=4))
-    log(f"LLM: разбивка на {len(chunks)} чанков")
+    log(f"LLM cleanup: processing {len(chunks)} batches")
 
     cleaned_segments: list[dict[str, Any]] = []
     for i, chunk in enumerate(chunks):
@@ -187,7 +187,7 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
             cleaned = cleanup_transcript_with_llm(cfg, {"segments": chunk, "language": transcript.get("language")})
             cleaned_segments.extend(cleaned.get("segments", chunk))
         except Exception as e:
-            # Не валим весь пайплайн из-за падения одного чанка.
+            # Keep the original batch if cleanup fails.
             log(f"LLM chunk error: {e}")
             cleaned_segments.extend(chunk)
 
@@ -195,7 +195,7 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
 
 
 def _line_words_with_even_timing(line_text: str, start: float, end: float) -> list[dict[str, Any]]:
-    """Равномерно распределяет слова строки по заданному временному интервалу."""
+    """Space the words evenly across the given interval."""
 
     words = [w for w in line_text.split() if w]
     if not words:
@@ -214,7 +214,7 @@ def _line_words_with_even_timing(line_text: str, start: float, end: float) -> li
 
 
 def _timing_pairs_from_segments(segments: list[dict[str, Any]]) -> list[tuple[float, float]]:
-    """Возвращает пары (start, end) по сегментам, нормализуя некорректные интервалы."""
+    """Return segment start and end times, correcting invalid intervals."""
 
     pairs: list[tuple[float, float]] = []
     for seg in segments:
@@ -232,10 +232,10 @@ def _segment_for_line_index(
         total_lines: int,
         whisper_segments: list[dict[str, Any]],
 ) -> tuple[float, float]:
-    """Возвращает интервал сегмента, ближайшего к индексу строки lyrics.
+    """Find the closest segment interval for a given lyric line.
 
-    Нужен для строк без слов (например, только пунктуация), чтобы сохранить
-    исходный текст строки и при этом не потерять тайминги сегмента.
+    This keeps the text and timing of lines without words,
+    such as lines containing only punctuation.
     """
 
     if not whisper_segments:
@@ -245,7 +245,7 @@ def _segment_for_line_index(
     if total_lines <= 1:
         seg_idx = 0
     else:
-        # Пропорционально проецируем индекс строки на индекс сегмента.
+        # Map the line index proportionally to a segment index.
         seg_idx = int(line_index * (len(whisper_segments) - 1) / (total_lines - 1))
 
     seg = whisper_segments[min(max(seg_idx, 0), len(whisper_segments) - 1)]
@@ -257,7 +257,7 @@ def _segment_for_line_index(
 
 
 def _flatten_whisper_words(segments: list[dict[str, Any]]) -> list[tuple[float, float]]:
-    """Разворачивает все слова Whisper-сегментов в единый таймлайн слов."""
+    """Combine word timestamps from all Whisper segments into one timeline."""
 
     words: list[tuple[float, float]] = []
     for seg in segments:
@@ -278,24 +278,24 @@ def _flatten_whisper_words(segments: list[dict[str, Any]]) -> list[tuple[float, 
 def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_text: str, log: LogFn) -> list[
     dict[str, Any]]:
     """
-    Строит итоговые сегменты строго из lyrics-текста.
+    Build segments from the supplied lyrics.
 
-    Правило проекта: если lyrics существует, текст берём только из него.
-    Whisper используется только как источник таймингов.
+    Use the lyrics file as the sole source of text.
+    Whisper supplies only the timing information.
     """
 
-    # Важно: сохраняем строки lyrics в исходном порядке и без изменений текста.
-    # Не применяем никакие преобразования регистра/пунктуации/символов.
+    # Keep lyric lines in their original order.
+    # Preserve case, punctuation and special characters.
     raw_lines = [line.rstrip("\r") for line in lyrics_text.split("\n")]
-    # Удаляем только служебную финальную пустую строку от trailing newline.
-    # Остальные строки (включая визуальные разделители) сохраняем как есть.
+    # Remove the empty entry caused by a trailing newline.
+    # Keep the remaining lines intact until filtering.
     if raw_lines and raw_lines[-1] == "":
         raw_lines.pop()
-    # Пустые/пробельные строки не участвуют в тайминговом маппинге,
-    # иначе могут «съедать» интервалы и создавать длинные визуальные провалы.
+    # Skip blank lines when assigning timestamps
+    # so they do not consume intervals and create long gaps.
     lyric_lines = [line for line in raw_lines if line.strip()]
     if not lyric_lines:
-        log("Lyrics файл пустой — используем Whisper сегменты как fallback по таймингам")
+        log("The lyrics file is empty. Using Whisper segments instead.")
         return whisper_segments
 
     line_word_tokens: list[list[str]] = [[w for w in line.split() if w] for line in lyric_lines]
@@ -303,8 +303,8 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
 
     whisper_words = _flatten_whisper_words(whisper_segments)
     if whisper_words and total_lyrics_words > 0:
-        # Лучший сценарий: переносим тайминги слов Whisper на слова lyrics
-        # пропорциональным отображением индексов.
+        # Map Whisper word timestamps to lyric words
+        # in proportion to their positions.
         mapped_word_times: list[tuple[float, float]] = []
         ww_count = len(whisper_words)
         for lyric_word_index in range(total_lyrics_words):
@@ -314,8 +314,8 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
         strict_segments: list[dict[str, Any]] = []
         cursor = 0
         for line_index, (line, tokens) in enumerate(zip(lyric_lines, line_word_tokens)):
-            # Для строк без слов сохраняем пустой `words`, но оставляем текст строки
-            # в точности как в lyrics и назначаем ближайший сегментный интервал.
+            # For lines without words, keep the original text and an empty word list.
+            # Use the closest segment interval for timing.
             if not tokens:
                 seg_start, seg_end = _segment_for_line_index(line_index, len(lyric_lines), whisper_segments)
                 strict_segments.append({
@@ -344,10 +344,10 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
         )
         return strict_segments
 
-    # Fallback: если нет слов Whisper, раскладываем lyrics по сегментным таймингам.
+    # Use segment timings when word timestamps are unavailable.
     pairs = _timing_pairs_from_segments(whisper_segments)
     if not pairs:
-        # Крайний fallback: если даже сегментных таймингов нет, генерируем 1с на строку.
+        # Allow one second per line if there are no segment timings either.
         generated: list[dict[str, Any]] = []
         for i, line in enumerate(lyric_lines):
             start = float(i)
@@ -358,7 +358,7 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
                 "text": line,
                 "words": _line_words_with_even_timing(line, start, end),
             })
-        log(f"Strict lyrics alignment: создано {len(generated)} сегментов без Whisper таймингов")
+        log(f"Lyrics alignment: created {len(generated)} segments without Whisper timestamps")
         return generated
 
     line_count = len(lyric_lines)
@@ -366,8 +366,8 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
     strict_segments: list[dict[str, Any]] = []
 
     if line_count <= seg_count:
-        # Сегментов Whisper больше/равно строкам lyrics.
-        # Группируем несколько сегментов на одну строку lyrics.
+        # There are at least as many segments as lyric lines.
+        # Group consecutive segments into a single line.
         base = seg_count // line_count
         rem = seg_count % line_count
         seg_cursor = 0
@@ -385,8 +385,8 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
                 "words": _line_words_with_even_timing(line, start, end),
             })
     else:
-        # Строк lyrics больше, чем сегментов Whisper.
-        # Делим каждый сегмент на несколько подслотов.
+        # There are more lyric lines than Whisper segments.
+        # Divide each segment into shorter intervals.
         base = line_count // seg_count
         rem = line_count % seg_count
         line_cursor = 0
@@ -414,14 +414,14 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
 
 
 def _write_transcript_variants(transcript_dir: Path, transcript: dict[str, Any]) -> tuple[Path, Path, Path]:
-    """Сохраняет служебные JSON-файлы транскрипта в ожидаемых путях."""
+    """Save the transcript files at the expected paths."""
 
     raw_json = transcript_dir / 'karaoke.raw.json'
     cleaned_json = transcript_dir / 'karaoke.cleaned.json'
     aligned_json = transcript_dir / 'karaoke.aligned.json'
 
-    # На текущем этапе raw/cleaned/aligned содержат один и тот же объект,
-    # чтобы не ломать контракт и ожидания UI/пользователя.
+    # All three files currently contain the same transcript.
+    # Keep each filename for compatibility with existing projects.
     write_json(raw_json, transcript)
     write_json(cleaned_json, transcript)
     write_json(aligned_json, transcript)
@@ -436,7 +436,7 @@ def _build_words_payload(
         vocals: Path,
         instrumental: Path,
 ) -> dict[str, Any]:
-    """Формирует итоговую структуру `karaoke.words.json`."""
+    """Build the karaoke.words.json payload."""
 
     return {
         'language': transcript.get('language', cfg.language),
@@ -468,14 +468,14 @@ def _write_summary(
         lrc_path: Path,
         word_json: Path,
 ) -> None:
-    """Пишет короткий README с путями до всех артефактов пайплайна."""
+    """Write a short README listing the generated files."""
 
     summary_path.write_text(
         '\n'.join(
             [
-                f'Оригинал: {copied_audio}',
-                f'Инструментал: {instrumental}',
-                f'Вокал: {vocals}',
+                f'Original: {copied_audio}',
+                f'Instrumental: {instrumental}',
+                f'Vocals: {vocals}',
                 f'RAW JSON: {raw_json}',
                 f'Cleaned JSON: {cleaned_json}',
                 f'Aligned JSON: {aligned_json}',
@@ -489,21 +489,21 @@ def _write_summary(
 
 def get_app_dir() -> Path:
     if getattr(sys, 'frozen', False):
-        return Path(sys.executable).parent  # для .exe
+        return Path(sys.executable).parent  # Packaged executable
     return Path(__file__).resolve().parents[4]
 
 
 def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name: str = 'htdemucs') -> Path:
     """
-    Полный пайплайн генерации караоке:
-    аудио -> Demucs -> WhisperX -> (lyrics-first alignment) -> итоговые файлы.
+    Generate a karaoke project from an audio file.
+    Separate stems, transcribe vocals, align lyrics and export the results.
     """
 
     source = Path(audio_path)
     if source.suffix.lower() not in AUDIO_EXTS:
-        raise PipelineError(f'Неподдерживаемый формат: {source.suffix}')
+        raise PipelineError(f'Unsupported audio format: {source.suffix}')
     if not source.exists():
-        raise PipelineError(f'Файл не найден: {source}')
+        raise PipelineError(f'File not found: {source}')
 
     output_root = ensure_dir(cfg.output_dir)
     job_name = sanitize_name(source.stem)
@@ -516,10 +516,10 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
         shutil.copy2(source, copied_audio)
 
     tools_python = detect_best_runtime(get_app_dir())
-    log(f"Используем runtime: {tools_python}")
+    log(f"Python runtime: {tools_python}")
 
     device, compute_type = _detect_device(cfg, tools_python, log)
-    log(f'Устройство: {device}, compute_type: {compute_type}')
+    log(f'Device: {device}, compute type: {compute_type}')
 
     _run(
         [
@@ -540,14 +540,14 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     vocals = separated_root / 'vocals.wav'
     instrumental = separated_root / 'no_vocals.wav'
     if not vocals.exists() or not instrumental.exists():
-        raise PipelineError('Demucs не создал vocals.wav и/или no_vocals.wav.')
+        raise PipelineError('Demucs failed to produce both required files (vocals.wav and no_vocals.wav).')
 
-    log("Запуск faster-whisper...")
+    log("Starting faster-whisper...")
 
     runner_script = (Path(__file__).parent / "fw_runner.py").resolve()
 
     if not runner_script.exists():
-        raise PipelineError(f"Не найден fw_runner.py: {runner_script}")
+        raise PipelineError(f"Cannot find fw_runner.py at {runner_script}")
 
     if device == "cpu" and compute_type == "float16":
         compute_type = "int8"
@@ -576,26 +576,26 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     )
 
     if not transcript_json.exists():
-        raise PipelineError("faster-whisper не создал JSON файл")
+        raise PipelineError("faster-whisper did not produce a JSON file.")
 
     transcript = read_json(transcript_json)
 
     lyrics_path = source.with_suffix(".txt")
 
-    # Golden rule: если lyrics есть — текст только из lyrics, без LLM и без смешивания с Whisper-текстом.
+    # Use the supplied lyrics without LLM edits or recognized text.
     if lyrics_path.exists():
         lyrics_text = lyrics_path.read_text(encoding="utf-8")
-        log("Lyrics найден — strict alignment: текст только из lyrics, Whisper только для таймингов")
+        log("Lyrics file found. Using the supplied text and Whisper timestamps.")
         transcript["segments"] = _strict_segments_from_lyrics(transcript.get("segments", []), lyrics_text, log)
     else:
-        # LLM используется только при отсутствии lyrics.
+        # Only use the LLM when the lyrics file is missing.
         transcript = _cleanup_large_transcript(cfg, transcript, log)
 
     raw_json, cleaned_json, aligned_json = _write_transcript_variants(transcript_dir, transcript)
 
     lines = transcript_to_lines(transcript)
     if not lines:
-        raise PipelineError('WhisperX не вернул сегменты. Проверь язык, качество вокала и ffmpeg.')
+        raise PipelineError('No transcript segments found. Check the language, vocal quality and FFmpeg.')
 
     lrc_path = transcript_dir / 'karaoke.lrc'
     lrc_path.write_text(build_lrc(lines), encoding='utf-8')
@@ -626,5 +626,5 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
         word_json=word_json,
     )
 
-    log(f'Готово: {job_dir}')
+    log(f'Ready: {job_dir}')
     return job_dir

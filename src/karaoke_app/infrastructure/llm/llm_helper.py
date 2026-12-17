@@ -29,7 +29,7 @@ def cleanup_transcript_with_llm(cfg: AppConfig, transcript: dict[str, Any], time
     if not cfg.llm.enabled:
         return transcript
     if not cfg.llm.api_key or not cfg.llm.base_url or not cfg.llm.model:
-        raise LLMError('LLM включён, но не заполнены base_url / api_key / model.')
+        raise LLMError('LLM cleanup requires a base URL, API key and model.')
     url = cfg.llm.base_url.rstrip('/') + '/chat/completions'
     headers = {'Authorization': f'Bearer {cfg.llm.api_key}', 'Content-Type': 'application/json'}
     payload = {
@@ -47,7 +47,7 @@ def cleanup_transcript_with_llm(cfg: AppConfig, transcript: dict[str, Any], time
         content = data['choices'][0]['message']['content']
         cleaned = json.loads(_extract_json_text(content))
         if not isinstance(cleaned, dict) or 'segments' not in cleaned:
-            raise LLMError('LLM не вернул объект с ключом segments.')
+            raise LLMError('The LLM response must contain a segments field.')
         return {'segments': cleaned['segments'], 'language': transcript.get('language', '')}
     except Exception as exc:
-        raise LLMError(f'Не удалось разобрать ответ LLM: {exc}') from exc
+        raise LLMError(f'Could not parse the LLM response: {exc}') from exc

@@ -16,7 +16,7 @@ class GenerationStartResult:
 
 
 class GenerationService:
-    """Бизнес-логика генерации караоке без привязки к tkinter."""
+    """Run karaoke generation independently of Tkinter."""
 
     def __init__(self, cfg: AppConfig, log_queue: Queue[str]) -> None:
         self.cfg = cfg
@@ -33,9 +33,9 @@ class GenerationService:
 
     def start_generation(self, model_name: str) -> GenerationStartResult:
         if not self.selected_audio:
-            return GenerationStartResult(False, "Сначала выбери аудиофайл.")
+            return GenerationStartResult(False, "Select an audio file first.")
         if self.is_running():
-            return GenerationStartResult(False, "Генерация уже выполняется.")
+            return GenerationStartResult(False, "Generation is already in progress.")
 
         model = model_name.strip() or "htdemucs"
         audio_path = self.selected_audio
@@ -55,5 +55,5 @@ class GenerationService:
 
         self.job_thread = threading.Thread(target=worker, daemon=True, name="karaoke-generation")
         self.job_thread.start()
-        return GenerationStartResult(True, "Идёт генерация...")
+        return GenerationStartResult(True, "Generating karaoke...")
 

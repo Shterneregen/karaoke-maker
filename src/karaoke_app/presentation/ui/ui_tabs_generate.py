@@ -7,7 +7,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 from tkinter.scrolledtext import ScrolledText
 
-SUPPORTED_AUDIO_TEXT = "Перетащи файл сюда или выбери через кнопку. Поддерживаются mp3/wav/flac/m4a/aac/ogg."
+SUPPORTED_AUDIO_TEXT = "Drop an audio file here or click Choose file. Supported formats: MP3, WAV, FLAC, M4A, AAC and OGG."
 
 
 class GenerateTabController:
@@ -21,7 +21,7 @@ class GenerateTabController:
             return
 
         self.app.drop_area.config(
-            text="Drag & drop доступен после установки tkinterdnd2\nСейчас используй кнопку выбора файла."
+            text="Install tkinterdnd2 to enable drag and drop.\nUse Choose file to select audio."
         )
 
     def on_drop(self, event: object) -> None:
@@ -37,8 +37,8 @@ class GenerateTabController:
     def set_audio(self, path: str) -> None:
         self.app.generation_service.set_audio(path)
         self.app.audio_var.set(path)
-        self.app.status_var.set("Файл выбран")
-        self.app._log(f"Выбран файл: {path}")
+        self.app.status_var.set("File selected")
+        self.app._log(f"Selected file: {path}")
 
     def start_generation(self) -> None:
         result = self.app.generation_service.start_generation(self.app.model_var.get())
@@ -55,12 +55,12 @@ class GenerateTabController:
     def open_last_project(self) -> None:
         last_project_dir = self.app.generation_service.last_project_dir
         if not last_project_dir:
-            messagebox.showinfo(self.app.app_title, "Пока нет готового проекта.")
+            messagebox.showinfo(self.app.app_title, "No project has been generated yet.")
             return
         try:
             os.startfile(str(last_project_dir))  # type: ignore[attr-defined]
         except Exception as exc:
-            messagebox.showerror(self.app.app_title, f"Не удалось открыть папку: {exc}")
+            messagebox.showerror(self.app.app_title, f"Could not open the folder: {exc}")
 
     def auto_load_project(self, project_dir: Path) -> None:
         word_json = project_dir / "transcript" / "karaoke.words.json"
@@ -68,32 +68,32 @@ class GenerateTabController:
             try:
                 self.app.player_tab_controller.load_project(str(word_json))
             except Exception as exc:
-                self.app._log(f"Автозагрузка проекта не удалась: {exc}")
+                self.app._log(f"Could not load the project automatically: {exc}")
 
 
 def build_generate_tab(app: object) -> GenerateTabController:
-    """Собирает вкладку генерации караоке.
+    """Build the karaoke generation tab.
 
-    Вкладка отвечает за:
-    - выбор входного аудиофайла;
-    - запуск пайплайна генерации;
-    - отображение прогресса и логов.
+    This tab lets users
+    - select an audio file,
+    - start generation,
+    - monitor progress and view logs.
     """
 
     frame = app.tab_generate
     top = ttk.Frame(frame, padding=12)
     top.pack(fill="x")
 
-    ttk.Label(top, text="Локальный генератор караоке", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(top, text="Local Karaoke Maker", style="Title.TLabel").pack(anchor="w")
     ttk.Label(top, text=SUPPORTED_AUDIO_TEXT).pack(anchor="w", pady=(4, 10))
 
-    # В эту область пользователь может перетащить файл, если установлен tkinterdnd2.
-    app.drop_area = tk.Label(top, text="Перетащи аудио сюда", relief="groove", bd=2, height=5)
+    # Enable file drops when tkinterdnd2 is installed.
+    app.drop_area = tk.Label(top, text="Drop an audio file here", relief="groove", bd=2, height=5)
     app.drop_area.pack(fill="x", pady=(0, 8))
 
     controls = ttk.Frame(top)
     controls.pack(fill="x", pady=(0, 8))
-    ttk.Label(controls, text="Модель Demucs:").pack(side="left")
+    ttk.Label(controls, text="Demucs model:").pack(side="left")
 
     app.model_select = ttk.Combobox(
         controls,
@@ -108,23 +108,23 @@ def build_generate_tab(app: object) -> GenerateTabController:
     actions.pack(fill="x")
     controller = GenerateTabController(app)
 
-    ttk.Button(actions, text="Выбрать файл", command=controller.select_audio).pack(side="left")
-    ttk.Button(actions, text="Создать караоке", command=controller.start_generation).pack(side="left", padx=8)
-    ttk.Button(actions, text="Открыть папку результата", command=controller.open_last_project).pack(side="left")
+    ttk.Button(actions, text="Choose file", command=controller.select_audio).pack(side="left")
+    ttk.Button(actions, text="Create karaoke", command=controller.start_generation).pack(side="left", padx=8)
+    ttk.Button(actions, text="Open output folder", command=controller.open_last_project).pack(side="left")
 
-    app.audio_var = tk.StringVar(value="Файл не выбран")
+    app.audio_var = tk.StringVar(value="No file selected")
     ttk.Label(top, textvariable=app.audio_var).pack(anchor="w", pady=(8, 0))
 
     progress_frame = ttk.Frame(frame, padding=(12, 0, 12, 12))
     progress_frame.pack(fill="both", expand=True)
 
-    app.status_var = tk.StringVar(value="Ожидание")
+    app.status_var = tk.StringVar(value="Idle")
     ttk.Label(progress_frame, textvariable=app.status_var).pack(anchor="w", pady=(0, 6))
 
     app.progress = ttk.Progressbar(progress_frame, mode="indeterminate")
     app.progress.pack(fill="x", pady=(0, 10))
 
-    # Лог только для чтения: записи выполняются через app._log().
+    # Only app._log() writes to this read-only log.
     app.log_box = ScrolledText(progress_frame, height=28, font=("Consolas", 10))
     app.log_box.pack(fill="both", expand=True)
     app.log_box.config(state="disabled")

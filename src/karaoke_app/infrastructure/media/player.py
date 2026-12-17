@@ -61,9 +61,9 @@ class KaraokePlayer:
                 )
             self.audio_path = None
         else:
-            raise Exception("Неизвестный формат karaoke.words.json")
+            raise Exception("Unsupported karaoke.words.json format")
         if not self.lines:
-            raise Exception("В проекте нет строк с таймингами")
+            raise Exception("The project contains no timed lyrics.")
         if not self.audio_path:
             base = words_json_path.parent.parent
             stems_root = base / "stems"
@@ -78,7 +78,7 @@ class KaraokePlayer:
                     self.audio_path = str(found[0])
                     break
         if not self.audio_path:
-            raise Exception("Не найден audio-файл в папке stems")
+            raise Exception("No audio file found in the stems folder.")
         pygame.mixer.music.load(self.audio_path)
         self.start_time = None
         self.paused_time = 0.0

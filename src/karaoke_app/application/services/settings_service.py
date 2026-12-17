@@ -21,13 +21,13 @@ class SettingsInput:
 
 
 class SettingsService:
-    """Сервис применения и сохранения настроек приложения."""
+    """Apply and save application settings."""
 
     def __init__(self, cfg: AppConfig) -> None:
         self.cfg = cfg
 
     def apply(self, data: SettingsInput) -> AppConfig:
-        self.cfg.language = data.language.strip() or "ru"
+        self.cfg.language = data.language.strip() or "en"
         self.cfg.whisper_model = data.whisper_model.strip() or "small"
         self.cfg.demucs_model = data.demucs_model.strip() or "htdemucs"
         self.cfg.device = data.device.strip() or "auto"

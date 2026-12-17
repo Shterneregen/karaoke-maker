@@ -27,7 +27,7 @@ class LLMConfig:
 class AppConfig:
     demucs_model: str = 'htdemucs'
     whisper_model: str = 'small'
-    language: str = 'ru'
+    language: str = 'en'
     output_dir: str = str(DEFAULT_OUTPUT_DIR)
     device: str = 'auto'
     compute_type: str = 'float16'
@@ -45,10 +45,10 @@ def _merge_dict(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any
 
 
 def _load_raw_config() -> dict[str, Any]:
-    """Безопасно загружает `config.json`.
+    """Load config.json safely.
 
-    Возвращает пустой словарь при любых ошибках формата, чтобы приложение
-    продолжало работать на дефолтах вместо падения в рантайме.
+    Return an empty dictionary for missing or malformed JSON
+    so the application can start with default settings.
     """
 
     if not CONFIG_PATH.exists():

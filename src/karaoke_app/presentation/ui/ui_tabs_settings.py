@@ -6,11 +6,11 @@ from tkinter import messagebox
 
 from karaoke_app.application.services import SettingsInput
 
-LLM_FALLBACK_NOTE = "Включить LLM cleanup (используется только если рядом нет lyrics.txt)"
+LLM_FALLBACK_NOTE = "Enable LLM cleanup when no matching lyrics file is available"
 
 
 def _add_labeled_entry(parent: ttk.Frame, row: int, label: str, var: tk.Variable, *, show: str | None = None) -> None:
-    """Добавляет пару: текстовая метка + поле ввода в указанную строку grid."""
+    """Add a label and an input field to the specified grid row."""
 
     ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=4)
     entry_kwargs = {"textvariable": var, "width": 70}
@@ -37,21 +37,21 @@ class SettingsTabController:
             llm_model=self.app.llm_model_var.get(),
         )
         self.app.cfg = self.app.settings_service.apply(data)
-        messagebox.showinfo(self.app.app_title, "Настройки сохранены.")
+        messagebox.showinfo(self.app.app_title, "Settings saved.")
 
 
 def build_settings_tab(app: object) -> SettingsTabController:
-    """Собирает вкладку настроек приложения.
+    """Build the application settings tab.
 
-    Здесь редактируются параметры пайплайна (WhisperX/Demucs/device/output)
-    и опциональные настройки LLM-постобработки.
+    Configure transcription, source separation, device and output settings
+    as well as optional LLM cleanup.
     """
 
     frame = app.tab_settings
     outer = ttk.Frame(frame, padding=12)
     outer.pack(fill="both", expand=True)
 
-    ttk.Label(outer, text="Основные настройки", style="Title.TLabel").grid(row=0, column=0, sticky="w", columnspan=2)
+    ttk.Label(outer, text="General settings", style="Title.TLabel").grid(row=0, column=0, sticky="w", columnspan=2)
 
     app.language_var = tk.StringVar(value=app.cfg.language)
     app.whisper_model_var = tk.StringVar(value=app.cfg.whisper_model)
@@ -61,19 +61,19 @@ def build_settings_tab(app: object) -> SettingsTabController:
     app.output_var = tk.StringVar(value=app.cfg.output_dir)
 
     rows = [
-        ("Язык", app.language_var),
-        ("WhisperX модель", app.whisper_model_var),
-        ("Demucs модель", app.demucs_model_var),
+        ("Transcription language", app.language_var),
+        ("Whisper model", app.whisper_model_var),
+        ("Demucs model", app.demucs_model_var),
         ("Device", app.device_var),
         ("Compute type", app.compute_var),
-        ("Папка результатов", app.output_var),
+        ("Output folder", app.output_var),
     ]
 
     for idx, (label, var) in enumerate(rows, start=1):
         _add_labeled_entry(outer, idx, label, var)
 
     ttk.Separator(outer).grid(row=7, column=0, columnspan=2, sticky="we", pady=10)
-    ttk.Label(outer, text="Опциональная LLM-постобработка", style="Title.TLabel").grid(
+    ttk.Label(outer, text="Optional LLM cleanup", style="Title.TLabel").grid(
         row=8, column=0, sticky="w", columnspan=2
     )
 
@@ -82,7 +82,7 @@ def build_settings_tab(app: object) -> SettingsTabController:
     app.llm_api_key_var = tk.StringVar(value=app.cfg.llm.api_key)
     app.llm_model_var = tk.StringVar(value=app.cfg.llm.model)
 
-    # LLM доступен только как fallback, когда нет lyrics.txt, согласно правилам проекта.
+    # Only use the LLM when the audio file has no matching lyrics file.
     ttk.Checkbutton(
         outer,
         text=LLM_FALLBACK_NOTE,
@@ -95,7 +95,7 @@ def build_settings_tab(app: object) -> SettingsTabController:
 
     controller = SettingsTabController(app)
 
-    ttk.Button(outer, text="Сохранить настройки", command=controller.save_settings).grid(
+    ttk.Button(outer, text="Save settings", command=controller.save_settings).grid(
         row=13, column=0, columnspan=2, sticky="w", pady=12
     )
     outer.columnconfigure(1, weight=1)

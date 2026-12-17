@@ -10,7 +10,7 @@ def main():
     parser.add_argument("input")
     parser.add_argument("--output")
     parser.add_argument("--model", default="small")
-    parser.add_argument("--language", default="ru")
+    parser.add_argument("--language", default="en")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--compute_type", default="int8")
 

@@ -1,7 +1,7 @@
 {
   "demucs_model": "htdemucs",
   "whisper_model": "small",
-  "language": "ru",
+  "language": "en",
   "output_dir": "output",
   "device": "auto",
   "compute_type": "float16",

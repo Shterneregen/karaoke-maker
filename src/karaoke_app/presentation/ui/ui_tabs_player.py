@@ -19,15 +19,15 @@ class PlayerTabController:
 
     def load_project(self, word_json_path: str) -> None:
         self.app.player_service.load_project(word_json_path, prefer_instrumental=True)
-        self.app.player_status.set(f"Загружен проект: {word_json_path}")
-        self.app.current_line.set("Нажми Play")
+        self.app.player_status.set(f"Loaded project: {word_json_path}")
+        self.app.current_line.set("Press Play")
         self.app.current_words.set("")
         self.app.next_line.set("")
 
     def play(self) -> None:
         try:
             self.app.player_service.play()
-            self.app.player_status.set("Воспроизведение")
+            self.app.player_status.set("Playing")
             self.update_karaoke()
         except Exception as exc:
             messagebox.showerror(self.app.app_title, str(exc))
@@ -35,7 +35,7 @@ class PlayerTabController:
     def pause(self) -> None:
         try:
             self.app.player_service.pause()
-            self.app.player_status.set("Пауза")
+            self.app.player_status.set("Paused")
         except Exception as exc:
             messagebox.showerror(self.app.app_title, str(exc))
 
@@ -43,7 +43,7 @@ class PlayerTabController:
         try:
             self.app.player_service.stop()
         finally:
-            self.app.player_status.set("Стоп")
+            self.app.player_status.set("Stopped")
             self.app.current_line.set("")
             self.app.current_words.set("")
             self.app.next_line.set("")
@@ -58,14 +58,14 @@ class PlayerTabController:
             self.app.next_line.set(snapshot.next_line)
             self.app.root.after(50, self.update_karaoke)
         except Exception as exc:
-            self.app._log(f"Ошибка плеера: {exc}")
+            self.app._log(f"Playback error: {exc}")
 
 
 def build_player_tab(app: object) -> PlayerTabController:
-    """Собирает вкладку плеера караоке.
+    """Build the karaoke player tab.
 
-    Вкладка показывает текущую строку, подсветку слов и следующую строку,
-    используя данные из `karaoke.words.json`.
+    Use karaoke.words.json to display the current line,
+    highlight individual words and preview the next line.
     """
 
     frame = app.tab_player
@@ -74,15 +74,15 @@ def build_player_tab(app: object) -> PlayerTabController:
 
     controller = PlayerTabController(app)
 
-    ttk.Button(bar, text="Открыть проект", command=controller.open_project_json).pack(side="left")
+    ttk.Button(bar, text="Open project", command=controller.open_project_json).pack(side="left")
     ttk.Button(bar, text="Play", command=controller.play).pack(side="left", padx=(8, 4))
     ttk.Button(bar, text="Pause", command=controller.pause).pack(side="left", padx=4)
     ttk.Button(bar, text="Stop", command=controller.stop).pack(side="left", padx=4)
 
-    app.player_status = tk.StringVar(value="Проект не загружен")
+    app.player_status = tk.StringVar(value="No project loaded")
     ttk.Label(bar, textvariable=app.player_status).pack(side="left", padx=12)
 
-    # Состояние экрана караоке обновляется методом app._update_karaoke().
+    # The player controller refreshes these values during playback.
     app.current_line = tk.StringVar(value="")
     app.current_words = tk.StringVar(value="")
     app.next_line = tk.StringVar(value="")
@@ -90,7 +90,7 @@ def build_player_tab(app: object) -> PlayerTabController:
     body = ttk.Frame(frame, padding=12)
     body.pack(fill="both", expand=True)
 
-    ttk.Label(body, text="Текущая строка", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(body, text="Current line", style="Title.TLabel").pack(anchor="w")
     ttk.Label(
         body,
         textvariable=app.current_line,
@@ -99,7 +99,7 @@ def build_player_tab(app: object) -> PlayerTabController:
         justify="left",
     ).pack(anchor="w", pady=(6, 12))
 
-    ttk.Label(body, text="Подсветка слов").pack(anchor="w")
+    ttk.Label(body, text="Word highlighting").pack(anchor="w")
     ttk.Label(
         body,
         textvariable=app.current_words,
@@ -108,7 +108,7 @@ def build_player_tab(app: object) -> PlayerTabController:
         justify="left",
     ).pack(anchor="w", pady=(6, 12))
 
-    ttk.Label(body, text="Следующая строка").pack(anchor="w")
+    ttk.Label(body, text="Next line").pack(anchor="w")
     ttk.Label(
         body,
         textvariable=app.next_line,

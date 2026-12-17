@@ -20,8 +20,8 @@ from karaoke_app.core.helpers import ensure_dir
 from karaoke_app.presentation.ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab
 
 for stream in (sys.stdout, sys.stderr):
-    # В некоторых окружениях (IDE/redirect) у потока нет `reconfigure`.
-    # В этом случае просто пропускаем настройку, не ломая запуск UI.
+    # Some IDEs and redirected streams lack reconfigure.
+    # Skip stream setup in that case so the UI can still start.
     try:
         stream.reconfigure(encoding="utf-8")
     except Exception:
@@ -56,7 +56,7 @@ class App:
         self.player_tab_controller = None
         self.settings_tab_controller = None
 
-        # Слой бизнес-логики, не зависящий от tkinter-виджетов.
+        # Keep application services independent of Tkinter widgets.
         self.generation_service = GenerationService(self.cfg, self.log_queue)
         self.player_service = KaraokePlayerService()
         self.settings_service = SettingsService(self.cfg)
@@ -73,9 +73,9 @@ class App:
         self.tab_generate = ttk.Frame(notebook)
         self.tab_player = ttk.Frame(notebook)
         self.tab_settings = ttk.Frame(notebook)
-        notebook.add(self.tab_generate, text="Генерация")
-        notebook.add(self.tab_player, text="Плеер")
-        notebook.add(self.tab_settings, text="Настройки")
+        notebook.add(self.tab_generate, text="Generate")
+        notebook.add(self.tab_player, text="Player")
+        notebook.add(self.tab_settings, text="Settings")
         self.generate_tab_controller = build_generate_tab(self)
         self.player_tab_controller = build_player_tab(self)
         self.settings_tab_controller = build_settings_tab(self)
@@ -87,15 +87,15 @@ class App:
                 if msg.startswith("__DONE__::"):
                     project_dir = Path(msg.split("::", 1)[1])
                     self.progress.stop()
-                    self.status_var.set(f"Готово: {project_dir}")
-                    self._log(f"Готово: {project_dir}")
+                    self.status_var.set(f"Ready: {project_dir}")
+                    self._log(f"Ready: {project_dir}")
                     self.generate_tab_controller.auto_load_project(project_dir)
-                    messagebox.showinfo(self.app_title, f"Караоке создано:\n{project_dir}")
+                    messagebox.showinfo(self.app_title, f"Karaoke project created:\n{project_dir}")
                 elif msg.startswith("__ERROR__::"):
                     self.progress.stop()
-                    self.status_var.set("Ошибка")
+                    self.status_var.set("Error")
                     err = msg.split("::", 1)[1]
-                    self._log("ОШИБКА: " + err)
+                    self._log("ERROR: " + err)
                     messagebox.showerror(self.app_title, err)
                 else:
                     self._log(msg)

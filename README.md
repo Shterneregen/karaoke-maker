@@ -1,193 +1,93 @@
 # Offline Karaoke Maker for Windows
 
-Локальный инструмент для генерации караоке-проектов на Windows 11.
+Create karaoke tracks from local audio on Windows 11. Demucs separates the vocals and backing track. faster-whisper supplies word timestamps for the built-in player. You can also export timed lyrics as LRC or JSON.
 
-## Возможности
+## Install and launch
 
-- drag & drop аудио
-- разделение на стемы через Demucs (`vocals.wav` / `no_vocals.wav`)
-- получение таймингов через faster-whisper (word timestamps)
-- экспорт word-level данных для подсветки слов
-- встроенный плеер караоке
-- опциональная LLM-постобработка (OpenAI-compatible API)
-- сборка в `.exe` через PyInstaller
+Install Git, Python 3.10 and FFmpeg. Make sure FFmpeg is on PATH. From the project root in PowerShell, check the prerequisites and run the installer.
 
-## Пайплайн
-
-`audio → Demucs → faster-whisper → strict lyrics alignment → karaoke player`
-
-### Ключевой принцип качества
-
-Если рядом с аудио существует файл текста (`song.mp3` + `song.txt`), то:
-
-- текст берётся **строго из `.txt`**
-- распознанный Whisper-текст не используется как источник слов
-- тайминги берутся из faster-whisper
-- финальный результат должен содержать чистый текст из lyrics и корректные тайминги
-
-## Вход и выход
-
-Поддерживаемый вход: `mp3 / wav / flac / m4a / aac / ogg`
-
-Основные выходные файлы:
-
-- `output/<song_name>/vocals.wav`
-- `output/<song_name>/no_vocals.wav`
-- `output/<song_name>/karaoke.lrc`
-- `output/<song_name>/karaoke.cleaned.json`
-- `output/<song_name>/karaoke.words.json` (основной файл для плеера)
-
-## Требования
-
-- Windows 11
-- **Python 3.10 (только 3.10 для этого проекта)**
-- FFmpeg в `PATH`
-
-Проверка:
-
-```bash
-python --version
+```powershell
+git --version
+py -3.10 --version
 ffmpeg -version
+.\install.bat
 ```
 
-## Установка (рекомендуемый способ)
+The installer creates separate environments for the desktop app and CPU processing. It also sets up a CUDA environment when it detects NVIDIA tools. CUDA can substantially reduce processing time.
 
-```bash
-cd /d F:\Karaoke\karaoke_clone
-py -3.10 -m venv venv
-venv\Scripts\activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+Launch the app with its own interpreter.
+
+```powershell
+.\runtimes\app_env\Scripts\python.exe src\karaoke_app\__main__.py
 ```
 
-## Запуск
+You can also run the package with the same interpreter after setting `$env:PYTHONPATH = "src"` and passing `-m karaoke_app`. If an import fails, check which environment is missing the dependency. The app uses `requirements_app.txt` and the audio tools use `requirements_ml.txt`.
 
-Основной запуск из файла в `src/karaoke_app`:
+## Create and play a project
 
-```bash
-python src\karaoke_app\__main__.py
-```
+1. In **Settings**, set **Transcription language** to the language of the song. English (`en`) is the default. For Russian songs, enter `ru`. Click **Save settings**.
+2. If you have the lyrics, save them as a UTF-8 text file beside the audio with the same base name, such as `song.mp3` and `song.txt`. Put each line on a separate line.
+3. In **Generate**, drop the audio file onto the window or click **Choose file**. Supported formats include MP3, WAV, FLAC, M4A, AAC and OGG.
+4. Choose a Demucs model and click **Create karaoke**. The first run may download model weights.
+5. In **Player**, click **Play** to follow the highlighted words and preview the next line. To reopen a project, click **Open project** and select `karaoke.words.json`.
 
-Альтернативно можно запускать так:
+When a matching lyrics file contains text, the app uses those words in their original order and takes timing information from Whisper. Blank lines are skipped. Without a lyrics file, the app uses the transcript and can optionally send it to an LLM for cleanup.
 
-```bash
-python src\karaoke_app\app.py
-```
+## Output files
 
-Или как пакет:
-
-```bash
-set PYTHONPATH=src
-python -m karaoke_app
-```
-
-Если появляется `ModuleNotFoundError`, установи зависимости заново в том же интерпретаторе, которым запускаешь приложение.
-
-## Архитектура (senior-style package layout)
-
-Проект приведён к пакетной структуре `src/karaoke_app` с разделением по слоям:
+Each project uses the audio filename without its extension as the folder name. Use unique names to avoid overwriting earlier projects.
 
 ```text
-src/
-  karaoke_app/
-    __main__.py                 # основной запуск: python src\karaoke_app\__main__.py
-    app.py                      # composition root
-    core/                       # config + framework-agnostic helpers
-    application/services/       # use-cases
-    infrastructure/media/       # Demucs/faster-whisper pipeline + player engine
-    infrastructure/llm/         # LLM adapter
-    presentation/ui/            # Tkinter tabs/controllers
+<output folder>/<song>/
+  README.txt
+  <original audio file>
+  stems/<model>/<song>/
+    vocals.wav
+    no_vocals.wav
+  transcript/
+    vocals.json
+    karaoke.raw.json
+    karaoke.cleaned.json
+    karaoke.aligned.json
+    karaoke.lrc
+    karaoke.words.json
 ```
 
-### Разделение ответственности
+## Settings
 
-- **Presentation**: `src/karaoke_app/presentation/ui/*.py` — только UI/биндинги и взаимодействие с пользователем.
-- **Application**: `src/karaoke_app/application/services/*.py` — сценарии приложения без привязки к виджетам.
-- **Infrastructure**: `src/karaoke_app/infrastructure/*` — интеграции с Demucs/faster-whisper/pygame/LLM.
-- **Core**: `src/karaoke_app/core/*` — конфигурация и утилиты домена.
+The project configuration in `config.json` uses English (`en`), the `small` Whisper model, `htdemucs`, automatic device selection and `float16` compute precision. The CPU path falls back to `int8` when needed. Try `medium` for more accurate transcription if you can afford longer processing times.
 
-Точка связывания — `src/karaoke_app/app.py` (composition root).
+### Optional LLM cleanup
 
-### Сервисы (Application Layer)
-
-- `src/karaoke_app/application/services/generation_service.py` — запуск генерации и фонового worker-потока.
-- `src/karaoke_app/application/services/player_service.py` — управление плеером и снапшот состояния строки/слов.
-- `src/karaoke_app/application/services/settings_service.py` — применение и сохранение конфигурации.
-
-### Правило дальнейшей разработки
-
-При добавлении нового UI/редизайна:
-
-1. не переносить вычисления и I/O-логику в `src/karaoke_app/presentation/ui/*`;
-2. добавлять use-case в `src/karaoke_app/application/services/*`;
-3. в UI оставлять только биндинг кнопок и отображение состояния.
-
-## Настройки по умолчанию (из `config.json`)
-
-- `language: ru`
-- `whisper_model: small`
-- `demucs_model: htdemucs`
-- `device: auto`
-- `compute_type: float16`
-
-Практика:
-
-- `whisper_model=small` — быстрее
-- `whisper_model=medium` — обычно точнее
-
-## Важный файл весов Demucs
-
-При проблемах с авто-скачиванием модели Demucs можно скачать файл весов вручную:
-
-`955717e8-8726e21a.th`
-
-Где скачать:
-
-- официальный URL Demucs: `https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th`
-
-Куда положить в Windows:
-
-`%USERPROFILE%\.cache\torch\hub\checkpoints\955717e8-8726e21a.th`
-
-Пример для пользователя `admin`:
-
-`C:\Users\admin\.cache\torch\hub\checkpoints\955717e8-8726e21a.th`
-
-После этого Demucs использует локальный checkpoint без повторной загрузки.
-
-## LLM (опционально)
-
-LLM не обязателен: базовый пайплайн работает без него.
-
-Пример блока в `config.json`:
+The app can use a local or remote OpenAI-compatible server with a `/chat/completions` endpoint. Disable **Enable LLM cleanup** in Settings to keep transcription local without an LLM. The following example shows the relevant configuration fields for a local server.
 
 ```json
-"llm": {
-  "enabled": true,
-  "base_url": "https://api.openai.com/v1",
-  "api_key": "YOUR_KEY",
-  "model": "gpt-4.1-mini"
+{
+  "llm": {
+    "enabled": true,
+    "base_url": "http://localhost:1234/v1",
+    "api_key": "lm-studio",
+    "model": "qwen2.5-7b-instruct-1m"
+  }
 }
 ```
 
-Поддерживаются и локальные OpenAI-compatible серверы (`/chat/completions`).
+### Demucs weights
 
-## Сборка EXE
+If the automatic download fails, download [the htdemucs checkpoint](https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th) and save it at `%USERPROFILE%\.cache\torch\hub\checkpoints\955717e8-8726e21a.th`. Demucs can reuse this local copy.
 
-```bat
-build_exe.bat
-```
+## Project structure
 
-Альтернатива вручную:
+The package lives in `src/karaoke_app`. The entry point is `__main__.py`, and `app.py` connects the following components.
 
-```bash
-pyinstaller --onefile src\karaoke_app\__main__.py
-```
+- `presentation/ui/` contains Tkinter tabs, event bindings and controllers.
+- `application/services/` runs generation in a worker thread, manages playback state and saves settings.
+- `infrastructure/media/` runs Demucs, faster-whisper and the pygame player.
+- `infrastructure/llm/` handles transcript cleanup requests.
+- `core/` contains configuration and shared helpers.
 
-Если нужен режим папки, замени `--onefile` на `--onedir`.
+Keep processing and file operations outside the UI. Add new application behavior to the services and expose it through the controllers.
 
-## Производительность и замечания
+## Building an executable
 
-- faster-whisper и Demucs тяжёлые, на CPU обработка значительно медленнее
-- при наличии NVIDIA обычно лучше использовать CUDA
-- LLM не заменяет Demucs и faster-whisper: разделение и тайминги делают именно они
+The current `build_exe.bat` still references the old entry point. For a manual PyInstaller build, use `pyinstaller --onefile src\karaoke_app\__main__.py` as a starting point. Use `--onedir` for a directory build. Generation also requires the standalone `fw_runner.py` script and the external audio environments. See the packaging notes in the code review.

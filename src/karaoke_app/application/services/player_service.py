@@ -13,7 +13,7 @@ class PlayerSnapshot:
 
 
 class KaraokePlayerService:
-    """Сервис управления воспроизведением без зависимостей от UI."""
+    """Control playback independently of the UI."""
 
     def __init__(self, player: KaraokePlayer | None = None) -> None:
         self.player = player or KaraokePlayer()
