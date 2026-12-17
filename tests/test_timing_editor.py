@@ -1,0 +1,76 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from karaoke_app.application.services.timing_editor import TimingEditor, display_time, parse_time
+from karaoke_app.core.helpers import read_json, write_json
+
+
+class TimingEditorTests(unittest.TestCase):
+    def setUp(self):
+        self.lines = [
+            {"text": "One two", "start": 1, "end": 3, "words": [
+                {"word": "One", "start": 1, "end": 2},
+                {"word": "two", "start": 2, "end": 3},
+            ]},
+            {"text": "Three", "start": 3, "end": 4, "words": [
+                {"word": "Three", "start": 3, "end": 4},
+            ]},
+        ]
+        self.editor = TimingEditor(self.lines, duration=5)
+
+    def test_minutes_seconds_and_decimal_comma(self):
+        self.assertEqual(parse_time("01:02.345"), 62.345)
+        self.assertEqual(parse_time("62,345"), 62.345)
+        self.assertEqual(display_time(59.9999), "01:00.000")
+        for value in ("", "nan", "-1", "1:60", "1:10:20"):
+            with self.assertRaises(ValueError):
+                parse_time(value)
+
+    def test_resizing_line_scales_word_intervals(self):
+        self.editor.change(0, None, 0, 3)
+        words = self.editor.lines[0]["words"]
+        self.assertEqual([(w["start"], w["end"]) for w in words], [(0, 1.5), (1.5, 3)])
+        self.assertEqual(self.lines[0]["start"], 1)
+
+    def test_word_edit_can_adjust_both_neighbors_and_undo(self):
+        self.editor.change(0, 1, 1.95, 3.05, adjust_neighbors=True)
+        first, second = self.editor.lines
+        self.assertEqual(first["words"][0]["end"], 1.95)
+        self.assertEqual(first["end"], 3.05)
+        self.assertEqual(second["start"], 3.05)
+        self.assertEqual(second["words"][0]["start"], 3.05)
+        self.assertEqual(self.editor.undo(), (0, 1))
+        self.assertEqual(self.editor.lines, self.lines)
+
+    def test_invalid_edits_are_atomic(self):
+        for start, end, adjust in ((-1, 2, True), (2, 2, True), (2, 6, True),
+                                   (1.9, 3, False), (2, 3.1, False), (1.5, 4, True)):
+            with self.assertRaises(ValueError):
+                self.editor.change(0, 1, start, end, adjust)
+            self.assertEqual(self.editor.lines, self.lines)
+            self.assertFalse(self.editor.history)
+
+    def test_save_copies_audio_and_maps_and_updates_both_exports(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / "Song"
+            for name in ("transcript", "stems", "alignment"):
+                (root / name).mkdir(parents=True)
+            path = root / "transcript/karaoke.words.json"
+            write_json(path, {"lines": self.lines, "language": "en", "reference_id": "YXiaFBt_pXs"})
+            audio = root / "stems/no_vocals.wav"
+            audio.write_bytes(b"music")
+            (root / "stems/vocals.wav").write_bytes(b"voice")
+            (root / "alignment/time_mapping.json").write_text("[]")
+            (root / "alignment/alignment_report.json").write_text("{}")
+            self.editor.change(0, None, .75, 2.75)
+            saved = self.editor.save(path, audio, Path(work))
+            self.assertEqual(read_json(path)["lines"], self.lines)
+            data = read_json(saved / "transcript/karaoke.words.json")
+            self.assertEqual(data["reference_id"], "YXiaFBt_pXs")
+            self.assertEqual(data["lines"][0]["words"][1]["start"], 1.75)
+            self.assertEqual((saved / data["audio"]["instrumental"]).read_bytes(), b"music")
+            self.assertEqual((saved / data["audio"]["vocals"]).read_bytes(), b"voice")
+            self.assertTrue((saved / "alignment/time_mapping.json").exists())
+            self.assertIn("[00:00.75] One two", (saved / "transcript/karaoke.lrc").read_text())
+            self.assertNotEqual(self.editor.save(path, audio, Path(work)), saved)

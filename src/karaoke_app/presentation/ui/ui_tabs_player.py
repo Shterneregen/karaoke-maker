@@ -6,6 +6,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from karaoke_app.infrastructure.media.retiming import find_reference, get_app_dir
+from .timing_dialog import TimingDialog
 
 
 class PlayerTabController:
@@ -24,11 +25,28 @@ class PlayerTabController:
     def load_project(self, word_json_path: str) -> None:
         self.app.player_service.load_project(word_json_path, prefer_instrumental=True)
         self.project_path = Path(word_json_path).resolve()
+        self.edit_button.configure(state="normal")
         self.retime_button.configure(state="normal")
         self.app.player_status.set(f"Loaded project: {word_json_path}")
         self.app.current_line.set("Press Play")
         self.app.current_words.set("")
         self.app.next_line.set("")
+
+    def edit_timings(self) -> None:
+        if self.app.generation_service.is_running():
+            messagebox.showinfo(self.app.app_title, "Wait for generation to finish before editing.")
+            return
+        try:
+            player = self.app.player_service.player
+            index = player._find_current_line_index(player.get_time())
+            self.stop()
+            dialog = TimingDialog(self.app.root, player, self.project_path, self.app.cfg.output_dir, index)
+            self.app.root.wait_window(dialog)
+            if dialog.saved:
+                self.load_project(str(dialog.saved / "transcript/karaoke.words.json"))
+                self.app.player_status.set(f"Saved: {dialog.saved.name}")
+        except Exception as exc:
+            messagebox.showerror(self.app.app_title, str(exc))
 
     def retime(self) -> None:
         try:
@@ -125,6 +143,8 @@ def build_player_tab(app: object) -> PlayerTabController:
     ttk.Button(bar, text="Stop", command=controller.stop).pack(side="left", padx=4)
     controller.retime_button = ttk.Button(bar, text="Recalculate timings", state="disabled", command=controller.retime)
     controller.retime_button.pack(side="left", padx=4)
+    controller.edit_button = ttk.Button(bar, text="Edit timings", state="disabled", command=controller.edit_timings)
+    controller.edit_button.pack(side="left", padx=4)
 
     app.player_status = tk.StringVar(value="No project loaded")
     ttk.Label(bar, textvariable=app.player_status).pack(side="left", padx=12)

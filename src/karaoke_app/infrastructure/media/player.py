@@ -1,10 +1,46 @@
 from __future__ import annotations
 
 import json
+import io
 import time
+import wave
 from pathlib import Path
 
 import pygame
+
+
+class AudioPreview:
+    """Read only the selected PCM interval, so WAV preview does not require seeking music."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.channel = None
+        with wave.open(str(path), "rb") as track:
+            self.duration = track.getnframes() / track.getframerate()
+
+    def play(self, start: float, end: float):
+        self.stop()
+        buffer = io.BytesIO()
+        with wave.open(str(self.path), "rb") as track, wave.open(buffer, "wb") as clip:
+            rate = track.getframerate()
+            track.setpos(int(start * rate))
+            clip.setparams(track.getparams())
+            clip.writeframes(track.readframes(int((end - start) * rate)))
+        buffer.seek(0)
+        self.channel = pygame.mixer.Sound(file=buffer).play()
+        if self.channel is None:
+            raise RuntimeError("No audio channel available.")
+        self.started = time.monotonic() - start
+
+    def position(self):
+        if self.channel and self.channel.get_busy():
+            return time.monotonic() - self.started
+        return None
+
+    def stop(self):
+        if self.channel:
+            self.channel.stop()
+            self.channel = None
 
 
 def _find_audio(project: Path, audio: dict, prefer_instrumental: bool) -> Path | None:
@@ -143,6 +179,10 @@ class KaraokePlayer:
         idx = self._find_current_line_index(t)
         line = self.lines[idx]
         next_line = self.lines[idx + 1]["text"] if idx + 1 < len(self.lines) else ""
+        return line.get("text", ""), self.highlight(line, t), next_line
+
+    @staticmethod
+    def highlight(line, t):
         highlighted_tokens = []
         for word in line.get("words", []):
             token = word["word"].strip()
@@ -154,5 +194,5 @@ class KaraokePlayer:
                 highlighted_tokens.append(token.upper())
             else:
                 highlighted_tokens.append(token)
-        return line.get("text", ""), " ".join(highlighted_tokens).strip(), next_line
+        return " ".join(highlighted_tokens).strip()
 
