@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Queue
@@ -39,12 +40,13 @@ class GenerationService:
 
         model = model_name.strip() or "htdemucs"
         audio_path = self.selected_audio
+        job_config = deepcopy(self.cfg)
 
         def worker() -> None:
             try:
                 project_dir = generate_karaoke(
                     audio_path,
-                    self.cfg,
+                    job_config,
                     self.log_queue.put,
                     model_name=model,
                 )

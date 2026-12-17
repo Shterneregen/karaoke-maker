@@ -35,7 +35,7 @@ When a matching lyrics file contains text, the app uses those words in their ori
 
 ## Output files
 
-Each project uses the audio filename without its extension as the folder name. Use unique names to avoid overwriting earlier projects.
+Each project uses the audio filename without its extension as the folder name. Repeated names get a numeric suffix such as `song (2)`. Only completed projects are published. Move the entire project folder to keep audio and lyrics together.
 
 ```text
 <output folder>/<song>/

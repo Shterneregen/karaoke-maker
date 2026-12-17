@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -163,6 +164,37 @@ def _chunk_segments(segments: list[dict[str, Any]], max_segments: int = 4) -> It
         yield segments[i:i + max_segments]
 
 
+def _validate_cleanup(original: list[dict], cleaned: list[dict]) -> None:
+    def check_timing(before: dict, after: dict) -> None:
+        if not isinstance(after, dict) or any(
+            key not in after or type(after[key]) not in (int, float) or after[key] != before[key]
+            for key in ("start", "end")
+        ):
+            raise ValueError("LLM changed timestamps or order")
+
+    if not isinstance(cleaned, list) or len(cleaned) != len(original):
+        raise ValueError("LLM changed the segment count")
+    for before, after in zip(original, cleaned):
+        check_timing(before, after)
+        text = after.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("LLM returned an empty segment")
+        words = after.get("words", [])
+        previous = before.get("words", [])
+        if not isinstance(words, list) or len(words) != len(previous):
+            raise ValueError("LLM changed the word count")
+        for old, new in zip(previous, words):
+            check_timing(old, new)
+            if not isinstance(new.get("word"), str) or not new["word"].strip():
+                raise ValueError("LLM returned an invalid word")
+        if words:
+            tokens = "".join(word["word"] for word in words)
+            if "".join(text.split()) != "".join(tokens.split()):
+                raise ValueError("LLM text does not match the timed words")
+        elif len(text.split()) != len(before["text"].split()):
+            raise ValueError("LLM changed the untimed word count")
+
+
 def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: LogFn) -> dict[str, Any]:
     """
     Clean up the transcript in batches using the LLM.
@@ -185,10 +217,11 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
         log(f"LLM chunk {i + 1}/{len(chunks)}")
         try:
             cleaned = cleanup_transcript_with_llm(cfg, {"segments": chunk, "language": transcript.get("language")})
-            cleaned_segments.extend(cleaned.get("segments", chunk))
+            _validate_cleanup(chunk, cleaned["segments"])
+            cleaned_segments.extend(cleaned["segments"])
         except Exception as e:
             # Keep the original batch if cleanup fails.
-            log(f"LLM chunk error: {e}")
+            log(f"LLM batch {i + 1} rejected, keeping original: {e}")
             cleaned_segments.extend(chunk)
 
     return {"segments": cleaned_segments, "language": transcript.get("language", cfg.language)}
@@ -450,9 +483,9 @@ def _build_words_payload(
             for line in lines
         ],
         'audio': {
-            'original': str(copied_audio),
-            'vocals': str(vocals),
-            'instrumental': str(instrumental),
+            'original': copied_audio.name,
+            'vocals': vocals.relative_to(copied_audio.parent).as_posix(),
+            'instrumental': instrumental.relative_to(copied_audio.parent).as_posix(),
         },
     }
 
@@ -473,14 +506,14 @@ def _write_summary(
     summary_path.write_text(
         '\n'.join(
             [
-                f'Original: {copied_audio}',
-                f'Instrumental: {instrumental}',
-                f'Vocals: {vocals}',
-                f'RAW JSON: {raw_json}',
-                f'Cleaned JSON: {cleaned_json}',
-                f'Aligned JSON: {aligned_json}',
-                f'LRC: {lrc_path}',
-                f'Word JSON: {word_json}',
+                f'Original: {copied_audio.relative_to(summary_path.parent)}',
+                f'Instrumental: {instrumental.relative_to(summary_path.parent)}',
+                f'Vocals: {vocals.relative_to(summary_path.parent)}',
+                f'RAW JSON: {raw_json.relative_to(summary_path.parent)}',
+                f'Cleaned JSON: {cleaned_json.relative_to(summary_path.parent)}',
+                f'Aligned JSON: {aligned_json.relative_to(summary_path.parent)}',
+                f'LRC: {lrc_path.relative_to(summary_path.parent)}',
+                f'Word JSON: {word_json.relative_to(summary_path.parent)}',
             ]
         ),
         encoding='utf-8',
@@ -505,15 +538,35 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     if not source.exists():
         raise PipelineError(f'File not found: {source}')
 
-    output_root = ensure_dir(cfg.output_dir)
-    job_name = sanitize_name(source.stem)
-    job_dir = ensure_dir(output_root / job_name)
+    output_root = ensure_dir(cfg.output_dir).resolve()
+    name = sanitize_name(source.stem).rstrip(". ") or "track"
+    # Stage on the destination volume so publication is a single rename.
+    with TemporaryDirectory(dir=output_root, prefix=".karaoke-") as temp:
+        job_dir = ensure_dir(Path(temp) / "project")
+        _generate_project(source, cfg, log, model_name, job_dir)
+        destination = output_root / name
+        number = 1
+        while True:
+            if not destination.exists():
+                try:
+                    job_dir.rename(destination)
+                    break
+                except OSError:
+                    if not destination.exists():
+                        raise
+            number += 1
+            destination = output_root / f"{name} ({number})"
+
+    log(f"Ready: {destination}")
+    return destination
+
+
+def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str, job_dir: Path) -> None:
     stems_dir = ensure_dir(job_dir / 'stems')
     transcript_dir = ensure_dir(job_dir / 'transcript')
 
     copied_audio = job_dir / source.name
-    if copied_audio.resolve() != source.resolve():
-        shutil.copy2(source, copied_audio)
+    shutil.copy2(source, copied_audio)
 
     tools_python = detect_best_runtime(get_app_dir())
     log(f"Python runtime: {tools_python}")
@@ -626,5 +679,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
         word_json=word_json,
     )
 
-    log(f'Ready: {job_dir}')
-    return job_dir
+    for artifact in (copied_audio, vocals, instrumental, transcript_json, raw_json, cleaned_json,
+                     aligned_json, lrc_path, word_json, summary):
+        if not artifact.is_file() or not artifact.stat().st_size:
+            raise PipelineError(f"Missing or empty output: {artifact.name}")

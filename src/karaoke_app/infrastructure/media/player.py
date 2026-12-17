@@ -7,6 +7,36 @@ from pathlib import Path
 import pygame
 
 
+def _find_audio(project: Path, audio: dict, prefer_instrumental: bool) -> Path | None:
+    stems = project / "stems"
+    tracks = ["instrumental", "vocals"]
+    if not prefer_instrumental:
+        tracks.reverse()
+
+    # Prefer the current project's stems even when a legacy absolute path still exists.
+    for track in tracks:
+        stored = audio.get(track)
+        if stored:
+            path = Path(stored)
+            if "stems" in path.parts:
+                local = project.joinpath(*path.parts[path.parts.index("stems"):])
+            else:
+                local = project / path
+            if local.is_relative_to(project) and local.is_file():
+                return local
+        names = ("no_vocals.wav", "instrumental.wav") if track == "instrumental" else ("vocals.wav",)
+        for name in names:
+            match = next((p for p in stems.rglob(name) if p.is_file()), None)
+            if match:
+                return match
+
+    for track in tracks:
+        stored = audio.get(track)
+        if stored and Path(stored).is_absolute() and Path(stored).is_file():
+            return Path(stored)
+    return None
+
+
 class KaraokePlayer:
     def __init__(self):
         pygame.mixer.init()
@@ -37,12 +67,6 @@ class KaraokePlayer:
                         "words": words,
                     }
                 )
-            audio_meta = data.get("audio", {})
-            instrumental = audio_meta.get("instrumental")
-            vocals = audio_meta.get("vocals")
-            self.audio_path = (instrumental if prefer_instrumental else vocals) or (
-                vocals if prefer_instrumental else instrumental
-            )
         elif isinstance(data, dict) and "segments" in data:
             for seg in data["segments"]:
                 words = []
@@ -59,26 +83,15 @@ class KaraokePlayer:
                         "words": words,
                     }
                 )
-            self.audio_path = None
         else:
             raise Exception("Unsupported karaoke.words.json format")
         if not self.lines:
             raise Exception("The project contains no timed lyrics.")
-        if not self.audio_path:
-            base = words_json_path.parent.parent
-            stems_root = base / "stems"
-            candidates = ["no_vocals.wav", "instrumental.wav", "vocals.wav"] if prefer_instrumental else [
-                "vocals.wav",
-                "no_vocals.wav",
-                "instrumental.wav",
-            ]
-            for name in candidates:
-                found = list(stems_root.rglob(name))
-                if found:
-                    self.audio_path = str(found[0])
-                    break
-        if not self.audio_path:
-            raise Exception("No audio file found in the stems folder.")
+        project = words_json_path.resolve().parent.parent
+        audio = _find_audio(project, data.get("audio", {}), prefer_instrumental)
+        if audio is None:
+            raise FileNotFoundError("No audio file found in the stems folder.")
+        self.audio_path = str(audio)
         pygame.mixer.music.load(self.audio_path)
         self.start_time = None
         self.paused_time = 0.0
@@ -87,13 +100,15 @@ class KaraokePlayer:
     def play(self):
         if self.is_paused:
             pygame.mixer.music.unpause()
-            self.start_time = time.time() - self.paused_time
+            self.start_time = time.monotonic() - self.paused_time
             self.is_paused = False
         else:
             pygame.mixer.music.play()
-            self.start_time = time.time()
+            self.start_time = time.monotonic()
 
     def pause(self):
+        if self.is_paused or self.start_time is None or not self.is_playing():
+            return
         pygame.mixer.music.pause()
         self.paused_time = self.get_time()
         self.is_paused = True
@@ -108,9 +123,11 @@ class KaraokePlayer:
         return pygame.mixer.music.get_busy()
 
     def get_time(self):
+        if self.is_paused:
+            return self.paused_time
         if self.start_time is None:
             return 0.0
-        return time.time() - self.start_time
+        return time.monotonic() - self.start_time
 
     def _find_current_line_index(self, t: float) -> int:
         for i, line in enumerate(self.lines):

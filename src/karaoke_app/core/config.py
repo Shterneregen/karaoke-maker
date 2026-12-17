@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import logging
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Any
@@ -74,6 +75,12 @@ def load_config() -> AppConfig:
     llm_payload = merged.get('llm')
     if not isinstance(llm_payload, dict):
         llm_payload = asdict(LLMConfig())
+
+    known = asdict(LLMConfig())
+    unknown = llm_payload.keys() - known.keys()
+    if unknown:
+        logging.getLogger(__name__).warning("Ignoring unknown LLM settings: %s", sorted(unknown))
+        llm_payload = {key: value for key, value in llm_payload.items() if key in known}
 
     return AppConfig(
         demucs_model=merged['demucs_model'],

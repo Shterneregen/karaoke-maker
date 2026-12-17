@@ -21,9 +21,9 @@ def sanitize_name(name: str) -> str:
 
 def seconds_to_lrc(seconds: float) -> str:
     seconds = max(0.0, float(seconds))
-    minutes = int(seconds // 60)
-    rem = seconds - minutes * 60
-    return f'[{minutes:02}:{rem:05.2f}]'
+    minutes, remainder = divmod(round(seconds * 100), 6000)
+    whole, fraction = divmod(remainder, 100)
+    return f'[{minutes:02}:{whole:02}.{fraction:02}]'
 
 
 def clamp(v: float, lo: float, hi: float) -> float:
