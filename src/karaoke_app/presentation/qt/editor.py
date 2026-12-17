@@ -1,5 +1,4 @@
 from concurrent.futures import ThreadPoolExecutor
-from html import escape
 import wave
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -7,7 +6,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-    QListWidget, QMessageBox, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget,
+    QListWidget, QMessageBox, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
 from karaoke_app.application.services.timing_editor import TimingEditor, display_time
@@ -15,6 +14,8 @@ from karaoke_app.core.config import APP_DIR
 from karaoke_app.infrastructure.media.player import load_recording
 from karaoke_app.infrastructure.media.video import project_links
 from .timeline import Timeline, envelope
+from .forms import button
+from .player import caption_at
 
 
 def cached_clip(path):
@@ -28,18 +29,10 @@ def cached_clip(path):
             return clip
 
 
-def button(text, callback, primary=False):
-    widget = QPushButton(text)
-    widget.clicked.connect(lambda: callback())
-    if primary:
-        widget.setObjectName("primary")
-    return widget
-
-
 class Editor(QWidget):
-    def __init__(self, path, output, classic, back):
+    def __init__(self, path, output, open_export, back):
         super().__init__()
-        self.path, self.output, self.classic = path, output, classic
+        self.path, self.output, self.open_export = path, output, open_export
         lines, self.audio = load_recording(path)
         with wave.open(str(self.audio)) as f:
             self.model = TimingEditor(lines, f.getnframes()/f.getframerate())
@@ -54,7 +47,8 @@ class Editor(QWidget):
         layout = QVBoxLayout(self)
         header = QHBoxLayout()
         layout.addLayout(header)
-        header.addWidget(button("←  Projects", back))
+        self.back_button = button("←  Projects", back)
+        header.addWidget(self.back_button)
         self.title = QLabel(path.parent.parent.name)
         self.title.setMinimumWidth(1)
         header.addWidget(self.title, 1)
@@ -150,10 +144,11 @@ class Editor(QWidget):
         self.play.setEnabled(False)
         self.player.mediaStatusChanged.connect(self.loaded)
         self.player.setSource(QUrl.fromLocalFile(str(self.audio)))
-        clip = cached_clip(path)
-        if clip:
-            self.video.setSource(QUrl.fromLocalFile(str(clip)))
-            self.video.pause()
+        # Avoid starting the video decoder for brief visits on the way to export.
+        self.video_start = QTimer(self)
+        self.video_start.setSingleShot(True)
+        self.video_start.timeout.connect(self.start_video)
+        self.video_start.start(350)
         self.pool = ThreadPoolExecutor(max_workers=2)
         vocals = next((path.parent.parent / "stems").rglob("vocals.wav"), None)
         tracks = {"Vocals": vocals}
@@ -163,6 +158,17 @@ class Editor(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(100)
+
+    def start_video(self):
+        clip = cached_clip(self.path)
+        if clip:
+            self.video.mediaStatusChanged.connect(self.video_ready)
+            self.video.setSource(QUrl.fromLocalFile(str(clip)))
+
+    def video_ready(self, status):
+        if status == QMediaPlayer.LoadedMedia:
+            self.video.mediaStatusChanged.disconnect(self.video_ready)
+            self.sync(self.player.playbackState())
 
     def poll(self):
         for label, job in list(self.jobs.items()):
@@ -226,17 +232,9 @@ class Editor(QWidget):
         t = ms/1000
         self.clock.setText(display_time(t) + " / " + display_time(self.model.duration)[:-4])
         self.timeline.follow(t)
-        lines = self.model.lines
-        i = next((i for i, line in enumerate(lines) if line["end"] > t), len(lines)-1)
-        line = lines[i]
+        i, caption = caption_at(self.model.lines, t)
         self.lyrics.setCurrentRow(i)
-        words = []
-        for w in line["words"]:
-            text = escape(w["word"])
-            words.append(f'<font color="#ffdb30">{text}</font>' if w["start"] <= t < w["end"] else text)
-        current = " ".join(words) or escape(line["text"])
-        following = escape(lines[i+1]["text"]) if i+1 < len(lines) else ""
-        self.caption.setText(f'<b>{current}</b><br><small>{following}</small>')
+        self.caption.setText(caption)
 
     def refresh(self):
         self.lyrics.clear()
@@ -296,7 +294,7 @@ class Editor(QWidget):
         if self.model.history and not self.save():
             return
         self.player.pause()
-        self.classic("video_tab", str(self.path))
+        self.open_export(self.path)
 
     def leave(self):
         if self.model.history:
@@ -305,7 +303,13 @@ class Editor(QWidget):
             if choice == QMessageBox.Cancel or (choice == QMessageBox.Save and not self.save()):
                 return False
         self.timer.stop()
+        self.video_start.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
-        self.player.stop()
-        self.video.stop()
+        # Stop decoder callbacks before tearing down the preview and switching pages.
+        self.player.playbackStateChanged.disconnect(self.sync)
+        self.player.positionChanged.disconnect(self.update_position)
+        self.sink.videoFrameChanged.disconnect(self.frame)
+        self.video.setVideoSink(None)
+        self.video.setSource(QUrl())
+        self.player.setSource(QUrl())
         return True

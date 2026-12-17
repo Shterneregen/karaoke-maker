@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import time
 import unittest
 import wave
 from unittest.mock import patch
@@ -11,7 +12,7 @@ from karaoke_app.core.helpers import read_json, write_json
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "Requires the app environment")
 class EditorTests(unittest.TestCase):
     def test_drag_undo_and_save_copy(self):
-        from PySide6.QtCore import Qt, QPoint, QUrl
+        from PySide6.QtCore import Qt, QPoint
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication
         from karaoke_app.presentation.qt.editor import Editor
@@ -34,6 +35,11 @@ class EditorTests(unittest.TestCase):
             try:
                 editor.setAttribute(Qt.WA_DontShowOnScreen)
                 editor.show()
+                deadline = time.monotonic() + 5
+                while not editor.play.isEnabled() and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(.01)
+                self.assertTrue(editor.play.isEnabled())
                 app.processEvents()
                 timeline = editor.timeline
                 edge = QPoint(round(timeline.x(3))-3, timeline.height()-20)
@@ -52,5 +58,4 @@ class EditorTests(unittest.TestCase):
             finally:
                 editor.model.history.clear()
                 editor.leave()
-                editor.player.setSource(QUrl())
                 editor.close()

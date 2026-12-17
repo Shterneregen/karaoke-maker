@@ -29,7 +29,14 @@ Run `run_qt.bat` from the project root. For an existing installation, update the
 
 Open a card from the configured output folder or select **Open project** to browse for `karaoke.words.json`. Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original clip, or a generated graphic. The editor previews the cached clip at the audio timestamp without applying video retiming. Projects without a cached clip use a gradient.
 
-Select a line or word, then drag a block edge or edit the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink. **Space** toggles playback, **Ctrl+Z** undoes an applied edit and **Ctrl+S** saves a separate edited project. **Export MP4** saves applied changes first and opens the classic export tab. Generation, YouTube import, standalone playback and settings also open in the classic app. Click **Refresh** after generating a project.
+Select a line or word, then drag a block edge or edit the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink. **Space** toggles playback, **Ctrl+Z** undoes an applied edit and **Ctrl+S** saves a separate edited project.
+
+- **Generate** accepts a local song. Enable **Use an external instrumental** to pair it with a file or YouTube link. Selecting an existing `karaoke.words.json` enables that mode automatically.
+- **YouTube** accepts two recordings and a UTF-8 lyrics file. Paste links or browse for local files. The library refreshes after generation. If you stay on the page, **Open in editor when ready** opens the finished project.
+- **Settings** saves the processing models, language, device, alignment, output folder and optional LLM settings. Running jobs keep their original settings.
+- **Export MP4** in the editor saves applied changes to a copy and opens **Export** with that project selected. Choose the background, audio, lyrics style and encoding. Use **Preview 12 s** to check the render before exporting ASS or MP4. **Cancel** requests cancellation of a video render.
+
+- **Player** opens inside the Qt window. Select a library project or open a separate transcript, then press **Space** to play or pause. Switching pages pauses playback. **Edit timings** opens the current line in the editor. **Recalculate timings** uses the original vocals or prompts for a reference recording.
 
 ## Create and play a project
 
@@ -175,6 +182,7 @@ If the automatic download fails, download [the htdemucs checkpoint](https://dl.f
 The package lives in `src/karaoke_app`. The entry point is `__main__.py`, and `app.py` connects the following components.
 
 - `presentation/ui/` contains Tkinter tabs, event bindings and controllers.
+- `presentation/qt/` contains the PySide6 library, editor and workflow pages.
 - `application/services/` runs generation in a worker thread, manages playback state and saves settings.
 - `infrastructure/media/` runs Demucs, faster-whisper and the pygame player.
 - `infrastructure/llm/` handles transcript cleanup requests.
