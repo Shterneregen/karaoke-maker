@@ -25,6 +25,7 @@ class PlayerTabController:
     def load_project(self, word_json_path: str) -> None:
         self.app.player_service.load_project(word_json_path, prefer_instrumental=True)
         self.project_path = Path(word_json_path).resolve()
+        self.app.video_tab.load_project(self.project_path)
         self.edit_button.configure(state="normal")
         self.retime_button.configure(state="normal")
         self.app.player_status.set(f"Loaded project: {word_json_path}")

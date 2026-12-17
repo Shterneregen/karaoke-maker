@@ -1,0 +1,126 @@
+"""Generate libass karaoke events on a resolution-independent 1080p canvas."""
+from dataclasses import dataclass
+import re
+
+
+@dataclass(frozen=True)
+class Appearance:
+    font: str = "Segoe UI"
+    size: int = 72
+    text: str = "#FFFFFF"
+    highlight: str = "#FFDC55"
+    outline: str = "#080A10"
+    position: str = "Bottom"
+    mode: str = "Progressive"
+    next_line: bool = True
+    countdown: bool = True
+    progress: bool = True
+
+
+def color(hex_value: str) -> str:
+    if not re.fullmatch("#[0-9a-fA-F]{6}", hex_value):
+        raise ValueError("Colors must use #RRGGBB.")
+    return "&H00" + hex_value[5:7] + hex_value[3:5] + hex_value[1:3]
+
+
+def timestamp(cs: int) -> str:
+    minutes, rest = divmod(cs, 6000)
+    return f"{minutes // 60}:{minutes % 60:02}:{rest // 100:02}.{rest % 100:02}"
+
+
+def escape(text: str) -> str:
+    # Prevent lyrics from introducing override tags, newlines or ASS escapes.
+    return " ".join(text.split()).translate(str.maketrans({"\\": "＼", "{": "｛", "}": "｝"}))
+
+
+def timed_text(line: dict, mode: str) -> str:
+    cursor = round(line["start"] * 100)
+    limit = round(line["end"] * 100)
+    words = line.get("words", [])
+    if mode == "Line" or not words:
+        return escape(line["text"])
+    result = []
+    for word in words:
+        start = max(cursor, min(limit, round(word["start"] * 100)))
+        end = max(start, min(limit, round(word["end"] * 100)))
+        if start > cursor:
+            result.append(r"{\k%d}" % (start - cursor) + "\u200b")
+        result.append(r"{\kf%d}" % (end - start) + escape(word["word"]) + " ")
+        cursor = end
+    return "".join(result).rstrip()
+
+
+def make_ass(lines: list[dict], duration: float, style: Appearance) -> str:
+    if not lines or duration <= 0:
+        raise ValueError("Select a project with timed lyrics.")
+    if not 24 <= style.size <= 120 or not style.font.strip() or re.search(r"[,{}\r\n]", style.font):
+        raise ValueError("Choose a font and a size from 24 to 120.")
+    active, normal, border = color(style.highlight), color(style.text), color(style.outline)
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Sing,{style.font},{style.size},{active},{normal},{border},&H99000000,-1,0,0,0,100,100,0,0,1,3,2,5,50,50,0,1
+Style: Read,{style.font},{style.size},{normal},{normal},{border},&H99000000,-1,0,0,0,100,100,0,0,1,3,2,5,50,50,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"""
+    events = [header]
+    total = round(duration * 100)
+
+    def event(start, end, name, content):
+        start, end = max(0, start), min(total, end)
+        if start < end:
+            events.append(f"Dialogue: 0,{timestamp(start)},{timestamp(end)},{name},,0,0,0,,{content}")
+
+    def row(line, slot, content, dim=False):
+        base = {"Top": 155, "Center": 480, "Bottom": 855}[style.position]
+        y = base + slot * (style.size + 22)
+        scale = .75 if dim else 1
+        width = sum(1 if ord(ch) > 0x2fff else .62 for ch in line["text"])
+        size = min(int(style.size * scale), int(1710 / max(1, width)))
+        alpha = r"\alpha&H44&" if dim else ""
+        return r"{\pos(960,%d)\fs%d%s}" % (y, max(1, size), alpha) + content
+
+    last = 0
+    for i, line in enumerate(lines):
+        start, end = (round(line[key] * 100) for key in ("start", "end"))
+        slot = i % 2 if style.mode == "Classic" and style.next_line else 0
+        if start > last:
+            event(max(last, start - 300), start, "Read", row(line, slot, escape(line["text"])))
+        if style.countdown and start - last >= 300:
+            if i and start - last >= 800:
+                event(last + 50, start - 300, "Read", row(line, slot, "Instrumental", True))
+            y = 540 if style.position == "Top" else 345
+            for n in (3, 2, 1):
+                event(start - n * 100, start - (n - 1) * 100, "Sing",
+                      r"{\pos(960,%d)\fs104\fad(80,140)}%d" % (y, n))
+        if style.mode == "Word" and line.get("words"):
+            tokens = [escape(word["word"]) for word in line["words"]]
+            cursor = start
+            for index, word in enumerate(line["words"]):
+                begin = max(cursor, round(word["start"] * 100))
+                stop = min(end, round(word["end"] * 100))
+                event(cursor, min(end, begin), "Read", row(line, slot, " ".join(tokens)))
+                marked = tokens.copy()
+                marked[index] = r"{\1c%s&}%s{\1c%s&}" % (active, tokens[index], normal)
+                event(begin, stop, "Read", row(line, slot, " ".join(marked)))
+                cursor = max(stop, begin)
+            event(cursor, end, "Read", row(line, slot, " ".join(tokens)))
+        else:
+            event(start, end, "Sing", row(line, slot, timed_text(line, style.mode)))
+        if style.next_line and i + 1 < len(lines):
+            following = lines[i + 1]
+            if following["start"] - line["end"] < 5:
+                event(start, end, "Read", row(following, 1 - slot, escape(following["text"]), True))
+        last = end
+    if style.progress:
+        bar = r"m 0 0 l 1920 0 1920 9 0 9"
+        event(0, total, "Read", r"{\an7\pos(0,1071)\bord0\shad0\alpha&HBB&\p1}" + bar)
+        event(0, total, "Sing", r"{\an7\move(-1920,1071,0,1071)\bord0\shad0\p1}" + bar)
+    return "\n".join(events) + "\n"

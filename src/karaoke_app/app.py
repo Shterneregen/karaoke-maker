@@ -18,7 +18,7 @@ from karaoke_app.application.services import GenerationService, KaraokePlayerSer
 from karaoke_app.application.services.generation_service import PairUpdate, RetimingResult
 from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import ensure_dir
-from karaoke_app.presentation.ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab, YouTubeTab
+from karaoke_app.presentation.ui.ui_tabs import build_generate_tab, build_player_tab, build_settings_tab, YouTubeTab, VideoTab
 
 for stream in (sys.stdout, sys.stderr):
     # Some IDEs and redirected streams lack reconfigure.
@@ -79,6 +79,8 @@ class App:
         self.youtube_tab = YouTubeTab(notebook, self)
         notebook.add(self.youtube_tab, text="YouTube Karaoke")
         notebook.add(self.tab_player, text="Player")
+        self.video_tab = VideoTab(notebook, self)
+        notebook.add(self.video_tab, text="Video Export")
         notebook.add(self.tab_settings, text="Settings")
         self.generate_tab_controller = build_generate_tab(self)
         self.player_tab_controller = build_player_tab(self)

@@ -61,6 +61,19 @@ Open a project in **Player** and click **Edit timings**. Playback stops and the 
 
 New external instrumental projects retain the isolated vocal track for recalculation. This uses additional disk space and avoids another download or separation pass. Recalculating timings preserves the lyrics and backing track. It does not repair an incorrect instrumental timing map.
 
+## Export an MP4 with highlighted lyrics
+
+1. Open a saved project in **Player** or use **Video Export > Open project** to select its `transcript/karaoke.words.json`. To include manual corrections, select the saved **- Edited** copy.
+2. Choose a background. **Original YouTube** uses the original song's video ID when available. Paste the video URL if the project does not store it. **Instrumental YouTube** uses the backing track's video. **Custom YouTube**, **Local video**, **Image**, **Gradient**, **Solid color** and **Visualizer** are also available. Use clips you have permission to download and use.
+3. Keep **Sync video using saved timing map** enabled for the original performance when rendering an alternative backing track. This option approximates the project's DTW path with a continuous speed curve. Disable it for a clip already synchronized to the instrumental. Projects without a map use the clip's original timeline. Short clips hold the last frame.
+4. The video soundtrack is discarded. The player instrumental supplies the audio by default. **Audio track > Browse** selects an alternative recording with the same timing. **Reset** restores the project instrumental.
+5. Choose the font, colors, background darkness, lyric position and overlays. **Progressive** fills words as they are sung, **Word** colors the current word, **Line** highlights the current line and **Classic** alternates the rows when the next line is enabled. Countdown also marks long instrumental breaks.
+6. Click **Preview 12 s** for a 720p preview near the first line. **Export ASS** saves a standalone timed subtitle file. **Export MP4** renders the lyrics into an H.264/AAC video. The **Auto** encoder tries NVIDIA NVENC and falls back to CPU encoding.
+
+Open the project's `export` folder for `karaoke.mp4`, `karaoke.ass` and `karaoke.json` (render settings). Existing exports are preserved with numbered filenames. Preview files are stored separately in the same folder.
+
+Video export requires FFmpeg with libass, libx264 and AAC, plus FFprobe on PATH. YouTube downloads use the CPU runtime and cache a silent video up to 1080p in `downloads/youtube/<video_id>/video.mp4` beside `video.json`. Video files are downloaded only for preview or MP4 export. When a video is unavailable, choose a local file.
+
 ## YouTube Karaoke
 
 Use **YouTube Karaoke** to combine two recordings with a separate lyrics file. Either recording can be a local file or a single YouTube video. Use recordings you have permission to download and use.

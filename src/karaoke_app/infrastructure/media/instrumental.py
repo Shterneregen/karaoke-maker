@@ -30,11 +30,13 @@ def youtube_url(value: str) -> str:
     return "https://www.youtube.com/watch?v=" + video
 
 
-def _download(url: str, python: Path, temp: Path, log: LogFn) -> Path:
-    log("Downloading audio from YouTube...")
+def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = False) -> Path:
+    kind = "video" if video else "audio"
+    log(f"Downloading {kind} from YouTube...")
+    selection = "bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[height<=1080]" if video else "bestaudio/best"
     cmd = [python, "-m", "yt_dlp", "--ignore-config", "--no-playlist", "--no-progress",
            "--socket-timeout", "20", "--retries", "2", "--match-filter", "!is_live & duration <= 600",
-           "-f", "bestaudio/best", "-o", "download.%(ext)s"]
+           "-f", selection, "-o", "download.%(ext)s"]
     if shutil.which("node"):
         cmd.extend(["--js-runtimes", "node"])
     try:
@@ -43,10 +45,10 @@ def _download(url: str, python: Path, temp: Path, log: LogFn) -> Path:
         raise PipelineError(f"YouTube download failed for {url}. Check the link or choose a local file.") from exc
     files = list(temp.glob("download.*"))
     if len(files) != 1:
-        raise PipelineError("No audio downloaded. Choose a single video up to 10 minutes long.")
+        raise PipelineError("No download. Choose a single video up to 10 minutes long.")
     source = files[0]
     if source.suffix in {".part", ".ytdl", ".tmp"} or not source.stat().st_size:
-        raise PipelineError("Incomplete YouTube audio download.")
+        raise PipelineError(f"Incomplete YouTube {kind} download.")
     return source
 
 
@@ -251,6 +253,9 @@ def generate_alternative(reference: str, instrumental: str, cfg: AppConfig, log:
             data["audio"]["vocals"] = "stems/vocals.wav"
         if "://" in reference:
             data["reference_id"] = parse_qs(urlsplit(youtube_url(reference)).query)["v"][0]
+        data.pop("instrumental_id", None)
+        if "://" in instrumental:
+            data["instrumental_id"] = parse_qs(urlsplit(youtube_url(instrumental)).query)["v"][0]
         write_json(transcript / "karaoke.words.json", data)
         lines = transcript_to_lines({"segments": data["lines"]})
         (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")
