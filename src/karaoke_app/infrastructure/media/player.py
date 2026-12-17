@@ -83,50 +83,7 @@ class KaraokePlayer:
         self.is_paused = False
 
     def load_project(self, words_json_path: str, prefer_instrumental: bool = True):
-        words_json_path = Path(words_json_path)
-        with open(words_json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        self.lines = []
-        if isinstance(data, dict) and "lines" in data:
-            for line in data["lines"]:
-                words = []
-                for w in line.get("words", []):
-                    if "start" in w and "end" in w and "word" in w:
-                        words.append(
-                            {"word": str(w["word"]).strip(), "start": float(w["start"]), "end": float(w["end"])}
-                        )
-                self.lines.append(
-                    {
-                        "start": float(line.get("start", words[0]["start"] if words else 0.0)),
-                        "end": float(line.get("end", words[-1]["end"] if words else 0.0)),
-                        "text": str(line.get("text", "")).strip(),
-                        "words": words,
-                    }
-                )
-        elif isinstance(data, dict) and "segments" in data:
-            for seg in data["segments"]:
-                words = []
-                for w in seg.get("words", []):
-                    if "start" in w and "end" in w and "word" in w:
-                        words.append(
-                            {"word": str(w["word"]).strip(), "start": float(w["start"]), "end": float(w["end"])}
-                        )
-                self.lines.append(
-                    {
-                        "start": float(seg.get("start", words[0]["start"] if words else 0.0)),
-                        "end": float(seg.get("end", words[-1]["end"] if words else 0.0)),
-                        "text": str(seg.get("text", "")).strip(),
-                        "words": words,
-                    }
-                )
-        else:
-            raise Exception("Unsupported karaoke.words.json format")
-        if not self.lines:
-            raise Exception("The project contains no timed lyrics.")
-        project = words_json_path.resolve().parent.parent
-        audio = _find_audio(project, data.get("audio", {}), prefer_instrumental)
-        if audio is None:
-            raise FileNotFoundError("No audio file found in the stems folder.")
+        self.lines, audio = load_recording(Path(words_json_path), prefer_instrumental)
         self.audio_path = str(audio)
         pygame.mixer.music.load(self.audio_path)
         self.start_time = None
@@ -196,3 +153,26 @@ class KaraokePlayer:
                 highlighted_tokens.append(token)
         return " ".join(highlighted_tokens).strip()
 
+
+def load_recording(path: Path, prefer_instrumental=True):
+    """Read project data independently of the playback backend."""
+    with path.open(encoding="utf-8") as f:
+        data = json.load(f)
+    lines = []
+    for line in data.get("lines", data.get("segments", [])):
+        words = [
+            {"word": str(w["word"]).strip(), "start": float(w["start"]), "end": float(w["end"])}
+            for w in line.get("words", []) if {"start", "end", "word"} <= w.keys()
+        ]
+        lines.append({
+            "start": float(line.get("start", words[0]["start"] if words else 0.0)),
+            "end": float(line.get("end", words[-1]["end"] if words else 0.0)),
+            "text": str(line.get("text", "")).strip(),
+            "words": words,
+        })
+    if not lines:
+        raise ValueError("The project contains no timed lyrics.")
+    audio = _find_audio(path.resolve().parent.parent, data.get("audio", {}), prefer_instrumental)
+    if audio is None:
+        raise FileNotFoundError("No audio file found in the stems folder.")
+    return lines, audio

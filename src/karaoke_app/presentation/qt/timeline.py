@@ -1,0 +1,133 @@
+"""Paint only the visible interval of the song."""
+
+
+from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QWidget
+
+from karaoke_app.application.services.timing_editor import display_time
+
+
+def envelope(path):
+    # Decode low-rate mono samples in a separate process, independent of WAV encoding.
+    import subprocess
+    result = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "4000", "-f", "u8", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    data = result.stdout
+    return [max(max(chunk) - 128, 128 - min(chunk)) for i in range(0, len(data), 40)
+            if (chunk := data[i:i+40])]
+
+
+class Timeline(QWidget):
+    selected = Signal(int, object)
+    seek = Signal(float)
+    changed = Signal(float, float)
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+        self.span = 12
+        self.time = self.left = 0
+        self.tracks = {}
+        self.selection = (0, None)
+        self.drag = None
+        self.setMinimumHeight(155)
+        self.setMouseTracking(True)
+
+    def follow(self, t):
+        self.time = t
+        if not self.drag and not self.left <= t < self.left + self.span * .93:
+            self.left = max(0, t - self.span * .25)
+        self.update()
+
+    def zoom(self, span):
+        self.span = span
+        self.left = max(0, self.time - span * .35)
+        self.update()
+
+    @property
+    def scale(self):
+        return (self.width() - 90) / self.span
+
+    def x(self, t):
+        return 90 + (t - self.left) * self.scale
+
+    def blocks(self):
+        for i, line in enumerate(self.model.lines):
+            if line["end"] < self.left or line["start"] > self.left + self.span:
+                continue
+            for j, item in [(None, line), *enumerate(line["words"])]:
+                x = self.x(item["start"])
+                y = self.height() - (76 if j is None else 38)
+                yield (i, j), item, QRectF(x, y, max(2, self.x(item["end"]) - x - 1), 33)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#13151e"))
+        p.setPen(QColor("#c5c6da"))
+        h = (self.height() - 106) / max(1, len(self.tracks))
+        for k, label in enumerate(self.tracks):
+            p.drawText(8, int(35 + h * (k + .5)), label)
+        p.drawText(8, self.height()-54, "Lines")
+        p.drawText(8, self.height()-16, "Words")
+        p.setClipRect(90, 0, self.width()-90, self.height())
+        step = max(1, int(88 / self.scale) + 1)
+        for t in range(int(self.left)//step*step, int(self.left+self.span)+1, step):
+            x = round(self.x(t))
+            p.setPen(QColor("#343847"))
+            p.drawLine(x, 22, x, self.height())
+            p.setPen(QColor("#bec2d7"))
+            p.drawText(x+3, 18, display_time(t)[:-4])
+        for k, (label, samples) in enumerate(self.tracks.items()):
+            mid = int(27 + (k + .5)*h)
+            p.setPen(QColor("#a77cfb" if label == "Vocals" else "#5ac4fc"))
+            for x in range(90, self.width(), 2):
+                i = int((self.left + (x-90)/self.scale)*100)
+                a = min(int(h*.46), int(max(samples[i:i+1+int(200/self.scale)], default=0)*h/135))
+                p.drawLine(x, mid-a, x, mid+a)
+        for key, item, rect in self.blocks():
+            active = key == self.selection
+            if active and self.drag:
+                rect.setLeft(self.x(self.drag[0]))
+                rect.setRight(self.x(self.drag[1]))
+            p.setBrush(QColor("#60491b" if active else "#463262"))
+            p.setPen(QColor("#ffcf46" if active else "#9669c9"))
+            p.drawRoundedRect(rect, 4, 4)
+            p.setPen(Qt.white)
+            p.drawText(rect, Qt.AlignCenter, item.get("word", item.get("text", "")))
+        p.setPen(QColor("#ffdb38"))
+        x = round(self.x(self.time))
+        p.drawLine(x, 20, x, self.height())
+        p.end()
+
+    def mousePressEvent(self, event):
+        pos = event.position()
+        if pos.x() < 90 or event.button() != Qt.LeftButton:
+            return
+        for key, item, rect in self.blocks():
+            if rect.contains(pos):
+                edge = 0 if pos.x() < rect.left()+5 else 1 if pos.x() > rect.right()-5 else None
+                if edge is not None:
+                    self.drag = [item["start"], item["end"], edge]
+                self.selected.emit(*key)
+                return
+        self.seek.emit(min(self.model.duration, self.left + (pos.x()-90)/self.scale))
+
+    def mouseMoveEvent(self, event):
+        x = event.position().x()
+        if self.drag:
+            self.drag[self.drag[2]] = round(self.left + (x-90)/self.scale, 3)
+            self.update()
+            return
+        edge = any(r.contains(event.position()) and min(x-r.left(), r.right()-x)<5
+                   for _, _, r in self.blocks())
+        self.setCursor(Qt.SizeHorCursor if edge else Qt.ArrowCursor)
+
+    def mouseReleaseEvent(self, event):
+        if self.drag:
+            a, b, _ = self.drag
+            self.drag = None
+            self.changed.emit(a, b)
+            self.update()

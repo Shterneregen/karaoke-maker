@@ -4,3 +4,4 @@ pydantic
 python-dotenv
 tkinterdnd2
 pyinstaller
+PySide6>=6.8,<6.11

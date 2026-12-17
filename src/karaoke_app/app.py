@@ -125,10 +125,14 @@ class App:
             f.write(line + "\n")
 
 
-def main() -> None:
+def main(tab=None, project=None) -> None:
     root_cls = TkinterDnD.Tk if TkinterDnD else tk.Tk
     root = root_cls()
-    App(root)
+    app = App(root)
+    if tab in {"tab_generate", "youtube_tab", "tab_player", "video_tab", "tab_settings"}:
+        if project and tab == "video_tab":
+            app.video_tab.load_project(Path(project))
+        root.after_idle(lambda: app.notebook.select(getattr(app, tab)))
     root.mainloop()
 
 

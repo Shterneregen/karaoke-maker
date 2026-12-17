@@ -23,6 +23,14 @@ Launch the app with its own interpreter.
 
 You can also run the package with the same interpreter after setting `$env:PYTHONPATH = "src"` and passing `-m karaoke_app`. If an import fails, check which environment is missing the dependency. The app uses `requirements_app.txt` and the audio tools use `requirements_ml.txt`.
 
+## PySide6 desktop preview
+
+Run `run_qt.bat` from the project root. For an existing installation, update the desktop environment once with `runtimes\app_env\Scripts\python.exe -m pip install -r requirements_app.txt`. The classic interface remains available via `run_app.bat`.
+
+Open a card from the configured output folder or select **Open project** to browse for `karaoke.words.json`. Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original clip, or a generated graphic. The editor previews the cached clip at the audio timestamp without applying video retiming. Projects without a cached clip use a gradient.
+
+Select a line or word, then drag a block edge or edit the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink. **Space** toggles playback, **Ctrl+Z** undoes an applied edit and **Ctrl+S** saves a separate edited project. **Export MP4** saves applied changes first and opens the classic export tab. Generation, YouTube import, standalone playback and settings also open in the classic app. Click **Refresh** after generating a project.
+
 ## Create and play a project
 
 1. In **Settings**, set **Transcription language** to the language of the song. English (`en`) is the default. For Russian songs, enter `ru`, or use `auto` for language detection. With the English default, predominantly Cyrillic lyrics automatically enable detection. Click **Save settings**.
