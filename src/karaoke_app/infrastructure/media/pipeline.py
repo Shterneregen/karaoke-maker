@@ -639,21 +639,24 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     with TemporaryDirectory(dir=output_root, prefix=".karaoke-") as temp:
         job_dir = ensure_dir(Path(temp) / "project")
         _generate_project(source, cfg, log, model_name, job_dir)
-        destination = output_root / name
-        number = 1
-        while True:
-            if not destination.exists():
-                try:
-                    job_dir.rename(destination)
-                    break
-                except OSError:
-                    if not destination.exists():
-                        raise
-            number += 1
-            destination = output_root / f"{name} ({number})"
+        destination = publish_project(job_dir, output_root, name)
 
     log(f"Ready: {destination}")
     return destination
+
+
+def publish_project(job_dir: Path, output_root: Path, name: str) -> Path:
+    destination = output_root / name
+    number = 1
+    while True:
+        if not destination.exists():
+            try:
+                return job_dir.rename(destination)
+            except OSError:
+                if not destination.exists():
+                    raise
+        number += 1
+        destination = output_root / f"{name} ({number})"
 
 
 def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str, job_dir: Path) -> None:

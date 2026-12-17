@@ -7,6 +7,7 @@ from pathlib import Path
 from queue import Queue
 
 from karaoke_app.core.config import AppConfig
+from karaoke_app.infrastructure.media.instrumental import generate_alternative
 from karaoke_app.infrastructure.media.pipeline import generate_karaoke
 
 
@@ -32,11 +33,15 @@ class GenerationService:
     def is_running(self) -> bool:
         return bool(self.job_thread and self.job_thread.is_alive())
 
-    def start_generation(self, model_name: str) -> GenerationStartResult:
+    def start_generation(self, model_name: str, instrumental: str | None = None) -> GenerationStartResult:
         if not self.selected_audio:
             return GenerationStartResult(False, "Select an audio file first.")
         if self.is_running():
             return GenerationStartResult(False, "Generation is already in progress.")
+        if instrumental is not None and not instrumental.strip():
+            return GenerationStartResult(False, "Paste a YouTube URL or choose an instrumental file.")
+        if instrumental is None and self.selected_audio.lower().endswith(".json"):
+            return GenerationStartResult(False, "Use External instrumental for an existing project.")
 
         model = model_name.strip() or "htdemucs"
         audio_path = self.selected_audio
@@ -44,12 +49,12 @@ class GenerationService:
 
         def worker() -> None:
             try:
-                project_dir = generate_karaoke(
-                    audio_path,
-                    job_config,
-                    self.log_queue.put,
-                    model_name=model,
-                )
+                if instrumental is None:
+                    project_dir = generate_karaoke(audio_path, job_config, self.log_queue.put, model_name=model)
+                else:
+                    project_dir = generate_alternative(
+                        audio_path, instrumental.strip(), job_config, self.log_queue.put, model
+                    )
                 self.last_project_dir = project_dir
                 self.log_queue.put(f"__DONE__::{project_dir}")
             except Exception as exc:

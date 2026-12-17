@@ -16,7 +16,8 @@ echo Installing PyTorch CPU...
 python -m pip install torch==2.1.2 torchvision==0.16.2 torchaudio==2.1.2
 
 echo Installing ML dependencies...
-python -m pip install -r requirements_ml.txt
+python -m pip install -r requirements_ml.txt -r requirements_instrumental.txt
+if errorlevel 1 exit /b 1
 
 echo ================================
 echo CPU runtime READY

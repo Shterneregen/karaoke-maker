@@ -30,18 +30,44 @@ class GenerateTabController:
             self.set_audio(str(data).strip("{}"))
 
     def select_audio(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("Audio", "*.mp3 *.wav *.flac *.m4a *.aac *.ogg")])
+        filters = [("Audio", "*.mp3 *.wav *.flac *.m4a *.aac *.ogg")]
+        if self.app.external_var.get():
+            filters.insert(0, ("Song or project", "*.json *.mp3 *.wav *.flac *.m4a *.aac *.ogg"))
+        path = filedialog.askopenfilename(filetypes=filters)
         if path:
             self.set_audio(path)
 
+    def select_instrumental(self) -> None:
+        path = filedialog.askopenfilename(title="Choose instrumental", filetypes=[
+            ("Audio", "*.mp3 *.wav *.flac *.m4a *.aac *.ogg *.opus *.webm"), ("All files", "*.*")
+        ])
+        if path:
+            self.app.instrumental_var.set(path)
+
+    def update_mode(self) -> None:
+        if self.app.external_var.get():
+            self.app.backing_row.pack(fill="x", before=self.app.actions, pady=(0, 10))
+            self.app.help_text.set("Choose the original song or karaoke.words.json as the timing reference.")
+            self.app.choose_button.config(text="Choose reference")
+        else:
+            self.app.backing_row.pack_forget()
+            self.app.help_text.set(SUPPORTED_AUDIO_TEXT)
+            self.app.choose_button.config(text="Choose file")
+        project = (self.app.generation_service.selected_audio or "").lower().endswith(".json")
+        self.app.model_select.config(state="disabled" if project else "readonly")
+
     def set_audio(self, path: str) -> None:
         self.app.generation_service.set_audio(path)
+        if path.lower().endswith(".json"):
+            self.app.external_var.set(True)
+        self.update_mode()
         self.app.audio_var.set(path)
         self.app.status_var.set("File selected")
         self.app._log(f"Selected file: {path}")
 
     def start_generation(self) -> None:
-        result = self.app.generation_service.start_generation(self.app.model_var.get())
+        instrumental = self.app.instrumental_var.get() if self.app.external_var.get() else None
+        result = self.app.generation_service.start_generation(self.app.model_var.get(), instrumental)
         if not result.started:
             messagebox.showwarning(self.app.app_title, result.message)
             return
@@ -85,7 +111,8 @@ def build_generate_tab(app: object) -> GenerateTabController:
     top.pack(fill="x")
 
     ttk.Label(top, text=app.app_title, style="Title.TLabel").pack(anchor="w")
-    ttk.Label(top, text=SUPPORTED_AUDIO_TEXT).pack(anchor="w", pady=(4, 10))
+    app.help_text = tk.StringVar(value=SUPPORTED_AUDIO_TEXT)
+    ttk.Label(top, textvariable=app.help_text).pack(anchor="w", pady=(4, 10))
 
     # Enable file drops when tkinterdnd2 is installed.
     app.drop_area = tk.Label(top, text="Drop an audio file here", relief="groove", bd=2, height=5)
@@ -108,7 +135,17 @@ def build_generate_tab(app: object) -> GenerateTabController:
     actions.pack(fill="x")
     controller = GenerateTabController(app)
 
-    ttk.Button(actions, text="Choose file", command=controller.select_audio).pack(side="left")
+    app.actions = actions
+    app.external_var = tk.BooleanVar(value=False)
+    ttk.Checkbutton(controls, text="External instrumental", variable=app.external_var,
+                    command=controller.update_mode).pack(side="left")
+    app.instrumental_var = tk.StringVar()
+    app.backing_row = ttk.Frame(top)
+    ttk.Label(app.backing_row, text="Instrumental file or YouTube URL").pack(side="left")
+    ttk.Entry(app.backing_row, textvariable=app.instrumental_var).pack(side="left", fill="x", expand=True, padx=8)
+    ttk.Button(app.backing_row, text="Browse", command=controller.select_instrumental).pack(side="left")
+    app.choose_button = ttk.Button(actions, text="Choose file", command=controller.select_audio)
+    app.choose_button.pack(side="left")
     ttk.Button(actions, text="Create karaoke", command=controller.start_generation).pack(side="left", padx=8)
     ttk.Button(actions, text="Open output folder", command=controller.open_last_project).pack(side="left")
 
