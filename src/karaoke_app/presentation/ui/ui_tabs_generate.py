@@ -84,7 +84,7 @@ def build_generate_tab(app: object) -> GenerateTabController:
     top = ttk.Frame(frame, padding=12)
     top.pack(fill="x")
 
-    ttk.Label(top, text="Local Karaoke Maker", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(top, text=app.app_title, style="Title.TLabel").pack(anchor="w")
     ttk.Label(top, text=SUPPORTED_AUDIO_TEXT).pack(anchor="w", pady=(4, 10))
 
     # Enable file drops when tkinterdnd2 is installed.

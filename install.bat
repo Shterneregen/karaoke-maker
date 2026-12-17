@@ -1,11 +1,11 @@
 @echo off
 cd /d %~dp0
 
-title Karaoke Maker Installer
+title KaraokeMaker Installer
 
 echo.
 echo =========================================
-echo        KARAOKE MAKER INSTALLER
+echo        KaraokeMaker Installer
 echo =========================================
 echo.
 

@@ -1,4 +1,4 @@
-# Offline Karaoke Maker for Windows
+# KaraokeMaker for Windows
 
 Create karaoke tracks from local audio on Windows 11. Demucs separates the vocals and backing track. faster-whisper supplies word timestamps for the built-in player. You can also export timed lyrics as LRC or JSON.
 
@@ -90,4 +90,4 @@ Keep processing and file operations outside the UI. Add new application behavior
 
 ## Building an executable
 
-The current `build_exe.bat` still references the old entry point. For a manual PyInstaller build, use `pyinstaller --onefile src\karaoke_app\__main__.py` as a starting point. Use `--onedir` for a directory build. Generation also requires the standalone `fw_runner.py` script and the external audio environments. See the packaging notes in the code review.
+After installation, run `.\build_exe.bat` and open `KaraokeMaker.exe` in the project root. Close the app before rebuilding. The executable includes the desktop UI and the transcription script. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.

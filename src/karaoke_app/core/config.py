@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Any
 
-APP_DIR = Path(__file__).resolve().parents[3]
+APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[3]
 CONFIG_PATH = APP_DIR / 'config.json'
 DEFAULT_OUTPUT_DIR = APP_DIR / 'output'
 

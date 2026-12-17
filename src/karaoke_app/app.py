@@ -33,7 +33,7 @@ except Exception:
     DND_FILES = None
     TkinterDnD = None
 
-APP_TITLE = "Karaoke"
+APP_TITLE = "KaraokeMaker"
 
 
 class App:

@@ -1,7 +1,27 @@
 @echo off
 setlocal
-python -m pip install -r requirements.txt
-pyinstaller --noconfirm --onefile --windowed --name KaraokeCloneLocal ^
-  --add-data "config.json;." ^
-  src\app.py
-endlocal
+cd /d "%~dp0" || exit /b 1
+set "APP_PYTHON=runtimes\app_env\Scripts\python.exe"
+if not exist "%APP_PYTHON%" (
+    echo Application environment not found. Run install.bat first.
+    goto failed
+)
+
+"%APP_PYTHON%" -c "import PyInstaller, pygame, requests, tkinterdnd2" || (
+    echo Missing build dependencies. Run create_app_env.bat first.
+    goto failed
+)
+
+"%APP_PYTHON%" -m PyInstaller --noconfirm --onefile --windowed ^
+    --name KaraokeMaker --distpath . --specpath build ^
+    --paths "%CD%\src" --collect-all tkinterdnd2 ^
+    --add-data "%CD%\src\karaoke_app\infrastructure\media\fw_runner.py;karaoke_app/infrastructure/media" ^
+    "src\karaoke_app\__main__.py"
+if errorlevel 1 goto failed
+echo Built "%CD%\KaraokeMaker.exe"
+exit /b 0
+
+:failed
+echo Build failed.
+pause
+exit /b 1

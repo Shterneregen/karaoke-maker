@@ -1,2 +1,2 @@
-"""Karaoke application package."""
+"""KaraokeMaker application package."""
 
