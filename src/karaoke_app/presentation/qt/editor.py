@@ -1,9 +1,12 @@
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from html import escape
+from time import monotonic
 import wave
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QPixmap, QShortcut
+from PySide6.QtGui import QColor, QPainter, QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QInputDialog, QLabel, QMenu,
@@ -15,10 +18,10 @@ from karaoke_app.application.services.timing_quality import timing_issues
 from karaoke_app.infrastructure.media.fragment import align_fragment
 from karaoke_app.core.config import APP_DIR
 from karaoke_app.infrastructure.media.player import load_recording
-from karaoke_app.infrastructure.media.video import project_links
+from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from .timeline import Timeline, aligned_vocals, envelope
 from .forms import button
-from .player import caption_at
+from .design_canvas import DesignCanvas
 
 
 def cached_clip(path):
@@ -32,10 +35,39 @@ def cached_clip(path):
             return clip
 
 
+class EditorCaptions(DesignCanvas):
+    """Render the shared karaoke rows over the editor's existing video preview."""
+
+    def __init__(self, options):
+        super().__init__(monitor=True)
+        style = replace(options.appearance, position="Center", countdown=False)
+        self.options = replace(options, appearance=style)
+        self.setMinimumSize(0, 0)
+        self.setFixedHeight(90)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        try:
+            p.fillRect(self.rect(), QColor(0, 0, 0, 155))
+            p.setRenderHint(QPainter.Antialiasing)
+            style = self.options.appearance
+            scale = min(self.width()/1920, self.height()/(2*style.size + 44))
+            center = style.row_geometry("", 0)[0]
+            if style.next_line:
+                center += (style.size + 22)/2
+            p.translate(self.width()/2, self.height()/2)
+            p.scale(scale, scale)
+            p.translate(-960, -center)
+            self.lyrics(p)
+        finally:
+            p.end()
+
+
 class Editor(QWidget):
     saved = Signal(object)
 
-    def __init__(self, path, output, open_export, back):
+    def __init__(self, path, output, open_export, back, options=VideoOptions()):
         super().__init__()
         self.path, self.output, self.open_export = path, output, open_export
         lines, self.audio = load_recording(path)
@@ -124,11 +156,17 @@ class Editor(QWidget):
         center.addWidget(self.screen, 1)
         overlay = QVBoxLayout(self.screen)
         overlay.addStretch()
-        self.caption = QLabel()
-        self.caption.setWordWrap(True)
-        self.caption.setAlignment(Qt.AlignCenter)
-        self.caption.setObjectName("caption")
+        self.caption = EditorCaptions(options)
         overlay.addWidget(self.caption)
+        self.tap_prompt = QLabel(objectName="caption")
+        self.tap_prompt.setWordWrap(True)
+        self.tap_prompt.setAlignment(Qt.AlignCenter)
+        self.tap_prompt.hide()
+        overlay.addWidget(self.tap_prompt)
+        self.animation = QTimer(self)
+        self.animation.setTimerType(Qt.PreciseTimer)
+        self.animation.setInterval(16)
+        self.animation.timeout.connect(self.animate_caption)
         # Convert frames on the UI thread after the decoder releases its locks.
         self.sink.videoFrameChanged.connect(self.frame, Qt.QueuedConnection)
         self.scrub = QSlider(Qt.Horizontal)
@@ -322,7 +360,7 @@ class Editor(QWidget):
 
     def restore_position(self, ms):
         self.initial_position = ms/1000
-        index, _ = caption_at(self.model.lines, self.initial_position)
+        index = self.line_at(self.initial_position)
         self.select(index)
         self.seek(self.initial_position)
 
@@ -353,6 +391,13 @@ class Editor(QWidget):
 
     def sync(self, state):
         playing = state == QMediaPlayer.PlayingState
+        if playing:
+            self.position_stamp = monotonic()
+            self.animation.start()
+        else:
+            self.animation.stop()
+            self.caption.time = self.timeline.time
+            self.caption.update()
         self.play.setText("Ⅱ" if playing else "▶")
         if not self.video.source().isEmpty():
             if abs(self.video.position() - self.player.position()) > 120:
@@ -399,6 +444,17 @@ class Editor(QWidget):
             self.preview_timer.start(0)
         self.show_position(ms)
 
+    def line_at(self, seconds):
+        return min(len(self.model.lines)-1, bisect_right(self.caption.ends, seconds))
+
+    def animate_caption(self):
+        if (self.marks is not None or self.seek_timer.isActive()
+                or self.player.mediaStatus() != QMediaPlayer.BufferedMedia):
+            return
+        elapsed = min(.1, monotonic() - self.position_stamp)
+        self.caption.time = self.timeline.time + elapsed * self.speed.currentData()
+        self.caption.update()
+
     def show_position(self, ms):
         if not self.scrub.isSliderDown():
             self.scrub.setValue(ms)
@@ -411,13 +467,17 @@ class Editor(QWidget):
                 self.status.setText("End of track. Tap sync cancelled.")
             else:
                 return
-        i, caption = caption_at(self.model.lines, t)
+        i = self.line_at(t)
         self.lyrics.setCurrentRow(i)
         self.previous_line.setEnabled(i > 0)
         self.next_line.setEnabled(i < len(self.model.lines)-1)
-        self.caption.setText(caption)
+        self.position_stamp = monotonic()
+        self.caption.time = t
+        self.caption.update()
 
     def refresh(self):
+        self.caption.set_lines(self.model.lines, self.model.duration)
+        self.caption.time = self.timeline.time
         count = len(self.model.lines)
         self.line_count.setText(f"{count} line" if count == 1 else f"{count} lines")
         self.check_quality()
@@ -641,12 +701,16 @@ class Editor(QWidget):
             parts[i] = f'<b><font color="#ffdb30">{parts[i]}</font></b>'
         else:
             parts.append('<font color="#ffdb30">[End]</font>')
-        self.caption.setText(" ".join(parts))
+        self.caption.hide()
+        self.tap_prompt.setText(" ".join(parts))
+        self.tap_prompt.show()
 
     def cancel_taps(self):
         if self.marks is None:
             return
         self.marks = None
+        self.tap_prompt.hide()
+        self.caption.show()
         self.player.pause()
         self.tap.setText("Tap sync")
         self.mark_button.hide()
@@ -855,6 +919,7 @@ class Editor(QWidget):
                 self.clear_draft()
         self.draft_timer.stop()
         self.timer.stop()
+        self.animation.stop()
         self.seek_timer.stop()
         self.preview_timer.stop()
         self.video_start.stop()

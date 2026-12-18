@@ -74,6 +74,10 @@ def alternating_cues(lines):
             show = cues[-1].start
         if i >= 2:
             previous = cues[-2]
+            # Fill the vacant row during short rests, without revealing the next
+            # verse during an instrumental break.
+            if start - cues[-1].end < 500 and cues[-1].start - previous.end < 300:
+                show = max(previous.end, cues[-1].show)
             show = max(show, previous.end + previous.fade_out)
         fade_out = 12
         if i+2 < len(lines):

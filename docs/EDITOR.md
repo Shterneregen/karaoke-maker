@@ -4,6 +4,8 @@
 
 Open a project card or choose **Edit timings** in Player to start at the current line. **Ctrl+S** saves a new [project version](PROJECTS.md#manage-versions).
 
+The preview uses the [layout and highlighting](DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting) selected in Design. With **Alternating**, each phrase stays in the same row as it fills with color. The editor keeps the lyrics at the bottom of the preview and updates them as you edit. **Tap sync** temporarily shows the word to mark instead.
+
 ## Edit lyrics
 
 - Select a line in the lyrics list or a word on the timeline. Press **F2** or click **Edit line** / **Edit word**. Spaces separate words. Use **Lyrics → Edit entire line** to replace a line while a word is selected.

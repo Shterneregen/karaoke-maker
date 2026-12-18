@@ -30,7 +30,7 @@ See the [README](../README.md) for setup and usage.
 ### Design, playback and export
 
 - [x] Preview styles live and save custom templates.
-- [x] Alternate fixed lyric rows with fades and progressive word fills in Player, Design and video exports.
+- [x] Alternate fixed lyric rows with fades and progressive word fills in Editor, Player, Design and video exports.
 - [x] Use generated backgrounds, images, local videos or cached YouTube clips.
 - [x] Show full-screen karaoke on a selected display and keep controls on the main screen.
 - [x] Mix vocals and backing independently during playback with separate 16-bit PCM WAV tracks.

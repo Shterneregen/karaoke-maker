@@ -1,7 +1,6 @@
 """Karaoke playback in the main Qt window."""
 from bisect import bisect_right
 from dataclasses import replace
-from html import escape
 from pathlib import Path
 from time import monotonic
 
@@ -20,20 +19,6 @@ from .audience import AudienceWindow
 from .design_canvas import DesignCanvas
 from .forms import AUDIO, PROJECT, button, row
 from .mixer import Mixer
-
-
-def caption_at(lines, seconds):
-    index = next((i for i, line in enumerate(lines) if line["end"] > seconds), len(lines)-1)
-    line = lines[index]
-    words = []
-    for word in line["words"]:
-        text = escape(word["word"])
-        if word["start"] <= seconds < word["end"]:
-            text = f'<font color="#ffdb30">{text}</font>'
-        words.append(text)
-    current = " ".join(words) or escape(line["text"])
-    following = escape(lines[index+1]["text"]) if index+1 < len(lines) else ""
-    return index, f'<b>{current}</b><br><small>{following}</small>'
 
 
 class PlayerPage(QWidget):

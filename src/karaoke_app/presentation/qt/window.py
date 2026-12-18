@@ -614,7 +614,7 @@ class Window(QWidget):
             if resume is None:
                 resume = lib.player.media.position()
         try:
-            editor = Editor(path, lib.output, self.open_export, self.back)
+            editor = Editor(path, lib.output, self.open_export, self.back, lib.export.options())
         except Exception as exc:
             lib.show_page(lib.projects)
             QMessageBox.warning(self, "Cannot open project", str(exc))

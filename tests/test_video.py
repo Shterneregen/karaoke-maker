@@ -64,6 +64,16 @@ class SubtitleTests(unittest.TestCase):
             self.assertFalse(style.alternating)
             self.assertNotIn(r"\fad(0,120)", make_ass(lines, 15, style))
 
+    def test_idle_row_is_replaced_during_short_rest(self):
+        lines = [dict(text=str(i), start=a, end=b) for i, (a, b) in
+                 enumerate([(1, 3.52), (4, 6.5), (6.5, 9.66)])]
+        first, second, third = alternating_cues(lines)
+        self.assertEqual(third.show, first.end + first.fade_out)
+        self.assertEqual((second.opacity(380), third.opacity(380)), (1, 1))
+        lines[1].update(start=15, end=17)
+        lines[2].update(start=17, end=20)
+        self.assertEqual(alternating_cues(lines)[2].show, 1500)
+
     def test_progressive_and_gap(self):
         ass = make_ass(lyrics(), 8, Appearance())
         self.assertIn(r"{\kf50}Hello", ass)
