@@ -1,9 +1,10 @@
 """Editable timing snapshots and non-destructive project export."""
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 import re
 import shutil
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media.instrumental import copy_maps
@@ -49,7 +50,7 @@ class TimingEditor:
         self.history = []
         self.redo_history = []
 
-    def change(self, index, word_index, start, end, adjust_neighbors=False):
+    def change(self, index, word_index, start, end, adjust_neighbors=False, marks=None):
         if not 0 <= start < end <= self.duration:
             raise ValueError("Start must precede end and both must be inside the recording.")
         # Only the selected line and its immediate neighbors can change.
@@ -57,7 +58,15 @@ class TimingEditor:
         before = self.lines[first:index + 2]
         after = deepcopy(before)
         line = after[index - first]
-        if word_index is None:
+        if marks is not None:
+            if (word_index is not None or len(marks) != len(line["words"]) + 1
+                    or marks[0] != start or marks[-1] != end
+                    or not all(a < b for a, b in zip(marks, marks[1:]))):
+                raise ValueError("Tap each word in order, then mark the end of the line.")
+            line.update(start=start, end=end)
+            for word, a, b in zip(line["words"], marks, marks[1:]):
+                word.update(start=a, end=b)
+        elif word_index is None:
             _resize(line, start, end)
         else:
             words = line["words"]
@@ -88,19 +97,22 @@ class TimingEditor:
             _resize(after[-1], line["end"], after[-1]["end"])
         if before != after:
             self.redo_history.clear()
-            self.history.append((first, before, after, index, word_index))
+            command = (index, word_index, start, end, adjust_neighbors, marks)
+            self.history.append((first, before, after, command))
             self.lines[first:index + 2] = after
 
     def undo(self):
         edit = self.history.pop()
-        first, before, _, index, word_index = edit
+        first, before, _, command = edit
+        index, word_index = command[:2]
         self.lines[first:index + 2] = before
         self.redo_history.append(edit)
         return index, word_index
 
     def redo(self):
         edit = self.redo_history.pop()
-        first, _, after, index, word_index = edit
+        first, _, after, command = edit
+        index, word_index = command[:2]
         self.lines[first:index + 2] = after
         self.history.append(edit)
         return index, word_index
@@ -127,3 +139,39 @@ class TimingEditor:
             (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")
             name = re.sub(r" - Edited(?: \(\d+\))?$", "", original.name)
             return publish_project(project, root, name + " - Edited")
+
+
+class TimingDraft:
+    """Keep the original transcript intact. Replay edits only against the same source."""
+
+    def __init__(self, source):
+        self.path = source.with_name("." + source.name + ".draft")
+        self.digest = sha256(source.read_bytes()).hexdigest()
+
+    def write(self, model):
+        if not model.history:
+            self.path.unlink(missing_ok=True)
+            return
+        data = {"source": self.digest, "edits": [edit[-1] for edit in model.history]}
+        with NamedTemporaryFile(dir=self.path.parent, delete=False) as file:
+            temp = Path(file.name)
+        try:
+            write_json(temp, data)
+            temp.replace(self.path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def restore(self, original):
+        data = read_json(self.path)
+        if not isinstance(data, dict) or data.get("source") != self.digest:
+            raise ValueError("The original transcript has changed.")
+        restored = TimingEditor(original.lines, original.duration)
+        try:
+            for command in data["edits"]:
+                index, word, start, end, adjust, marks = command
+                if not 0 <= index < len(original.lines) or (word is not None and word < 0):
+                    raise ValueError("Invalid selection.")
+                restored.change(index, word, start, end, adjust, marks)
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise ValueError("Invalid timing draft.") from exc
+        return restored

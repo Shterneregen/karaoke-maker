@@ -1,4 +1,7 @@
 """Paint only the visible interval of the song."""
+from bisect import bisect_right
+import json
+import math
 
 
 from PySide6.QtCore import Qt, QRectF, Signal
@@ -6,6 +9,54 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
 from karaoke_app.application.services.timing_editor import display_time
+
+
+def aligned_vocals(path, duration, folder):
+    """Sample the original vocal envelope at backing-track timestamps, newest map first."""
+    samples = envelope(path)
+    maps = []
+    while (folder / "time_mapping.json").is_file():
+        src, dst = zip(*json.loads((folder / "time_mapping.json").read_bytes()))
+        if (len(src) < 2 or not all(map(math.isfinite, (*src, *dst)))
+                or any(a >= b for a, b in zip(src, src[1:]))
+                or any(a > b for a, b in zip(dst, dst[1:]))):
+            raise ValueError("Invalid timing map.")
+        maps.append((src, dst))
+        folder = folder / "previous"
+    if not maps:
+        return samples
+    result = []
+    for frame in range(math.ceil(duration * 100)):
+        t = frame / 100
+        for src, dst in maps:
+            i = bisect_right(dst, t)
+            if i == 0 or i == len(dst):
+                edge = 0 if i == 0 else -1
+                t += src[edge] - dst[edge]
+            else:
+                ratio = (t - dst[i-1]) / (dst[i] - dst[i-1])
+                t = src[i-1] + ratio * (src[i] - src[i-1])
+        index = round(t * 100)
+        result.append(samples[index] if 0 <= index < len(samples) else 0)
+    return result
+
+
+def vocal_edge(samples, seconds, edge):
+    """Find a nearby sustained attack (start) or release (end) on the 10 ms grid."""
+    center = round(seconds * 100)
+    candidates = []
+    for i in range(max(4, center-12), min(len(samples)-3, center+13)):
+        before, after = samples[i-4:i], samples[i:i+4]
+        quiet, loud = (before, after) if edge == 0 else (after, before)
+        low, high = sum(quiet)/4, sum(loud)/4
+        if high < 6 or high < 2 * low or abs(i/100 - seconds) > .120001:
+            continue
+        threshold = low + .3 * (high - low)
+        if sum(value > threshold for value in loud) < 3:
+            continue
+        if quiet[-1 if edge == 0 else 0] <= threshold < loud[0 if edge == 0 else -1]:
+            candidates.append((abs(i/100 - seconds), i/100))
+    return min(candidates)[1] if candidates else seconds
 
 
 def envelope(path):
@@ -34,6 +85,7 @@ class Timeline(QWidget):
         self.tracks = {}
         self.selection = (0, None)
         self.drag = None
+        self.snap = False
         self.setMinimumHeight(180)
         self.setMouseTracking(True)
         self.setToolTip("Drag a block to move it or an edge to resize. Scroll to zoom, Shift+scroll to pan.")
@@ -168,6 +220,12 @@ class Timeline(QWidget):
                 self.drag[0] = max(0, min(a + delta, b - .001))
             else:
                 self.drag[1] = min(self.model.duration, max(b + delta, a + .001))
+            if (self.snap and self.selection[1] is not None and self.edge_index is not None
+                    and not event.modifiers() & Qt.AltModifier):
+                edge = self.edge_index
+                target = vocal_edge(self.tracks.get("Vocals", []), self.drag[edge], edge)
+                if 0 <= target <= self.model.duration and (target < b if edge == 0 else target > a):
+                    self.drag[edge] = target
             self.update()
             return
         for _, _, rect in self.blocks():

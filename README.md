@@ -40,6 +40,15 @@ Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original cli
 - Use **Prev** and **Next** to step through lines. Set playback speed from 0.5× to 2× and click **Preview selection** to audition the timing fields before applying them. Enable **Loop preview** to repeat. **Space** pauses playback or resumes normal playback at the selected speed. Preview speed does not affect the exported song.
 - **Ctrl+Z** undoes an edit and **Ctrl+Y** redoes it. **Ctrl+S** saves a separate edited project and clears the edit history.
 
+#### Vocal snapping and tap sync
+
+- Enable **Snap to vocals** after the vocal waveform loads. Drag the beginning or end of a word to snap to an attack or release within 120 ms. Hold **Alt** while dragging for free movement. Snapping uses local changes in vocal intensity, so connected syllables may have no clear boundary. Projects without an isolated `vocals.wav` still support manual timing. When a project has an alignment map, the editor maps the vocal waveform to the backing track.
+- Select a line and click **Tap sync**. Playback starts up to two seconds before the line. Press **Space** or click **Mark** at the start of each highlighted word, then once at the end of the last word. Use a slower preview speed for fast passages. **Esc** cancels the unfinished line. A completed line is one undoable edit and respects **Adjust neighbors**.
+
+#### Draft recovery
+
+The editor automatically writes applied edits to `.karaoke.words.json.draft` beside the transcript within about one second. On reopening the project after an interruption, choose whether to restore or discard the draft. The editor checks the source transcript before replaying edits. An incompatible draft is preserved and autosave is disabled for that project. Saving a copy, explicitly discarding edits, or undoing all changes removes the current compatible draft. Unapplied field values and unfinished tap sequences are excluded.
+
 - **New Project** accepts a local recording or YouTube link in **Original song**. Choose **Auto transcription**, **Text file** or **Paste lyrics**. A matching local `.txt` file is suggested automatically. Set a project name if desired.
 - Keep **Remove vocals automatically** or select **Use external instrumental** for a separate file or YouTube link. To reuse existing timings, select a project folder or `karaoke.words.json` as the original. Click **Create karaoke**. Stay on the page with **Open in editor when ready** checked to open the result automatically.
 - **Settings** saves the processing models, language, device, alignment, output folder and optional LLM settings. Running jobs keep their original settings.

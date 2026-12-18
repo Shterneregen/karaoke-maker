@@ -1,19 +1,20 @@
 from concurrent.futures import ThreadPoolExecutor
+from html import escape
 import wave
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel,
     QListWidget, QMessageBox, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
-from karaoke_app.application.services.timing_editor import TimingEditor, display_time
+from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor, display_time
 from karaoke_app.core.config import APP_DIR
 from karaoke_app.infrastructure.media.player import load_recording
 from karaoke_app.infrastructure.media.video import project_links
-from .timeline import Timeline, envelope
+from .timeline import Timeline, aligned_vocals, envelope
 from .forms import button
 from .player import caption_at
 
@@ -38,6 +39,12 @@ class Editor(QWidget):
         lines, self.audio = load_recording(path)
         with wave.open(str(self.audio)) as f:
             self.model = TimingEditor(lines, f.getnframes()/f.getframerate())
+        self.draft = TimingDraft(path)
+        self.draft_available = True
+        self.draft_timer = QTimer(self)
+        self.draft_timer.setSingleShot(True)
+        self.draft_timer.timeout.connect(self.autosave)
+        self.marks = None
         self.player = QMediaPlayer(self)
         self.sound = QAudioOutput(self)
         self.player.setAudioOutput(self.sound)
@@ -62,6 +69,8 @@ class Editor(QWidget):
         self.title = QLabel(path.parent.parent.name)
         self.title.setMinimumWidth(1)
         header.addWidget(self.title, 1)
+        self.draft_status = QLabel(objectName="detail")
+        header.addWidget(self.draft_status)
         self.undo = button("↶  Undo", self.revert)
         self.undo.setShortcut("Ctrl+Z")
         header.addWidget(self.undo)
@@ -107,7 +116,11 @@ class Editor(QWidget):
         controls = QHBoxLayout()
         center.addLayout(controls)
         self.play = button("▶", self.toggle, True)
-        self.play.setShortcut("Space")
+        self.space = QShortcut("Space", self)
+        self.space.setAutoRepeat(False)
+        self.space.activated.connect(self.space_pressed)
+        self.escape = QShortcut("Esc", self)
+        self.escape.activated.connect(self.cancel_taps)
         controls.addWidget(self.play)
         self.next_line = button("Next", lambda: self.step(1))
         self.previous_line = button("Prev", lambda: self.step(-1))
@@ -170,7 +183,18 @@ class Editor(QWidget):
         self.status = QLabel("Timeline")
         self.status.setMinimumWidth(1)
         tools.addWidget(self.status, 1)
-        tools.addWidget(QLabel("Scroll to zoom   ·   Shift + scroll to pan", objectName="detail"))
+        self.snap = QCheckBox("Snap to vocals")
+        self.snap.setEnabled(False)
+        self.snap.setToolTip("Requires an isolated vocals.wav track.")
+        self.snap.toggled.connect(self.set_snap)
+        tools.addWidget(self.snap)
+        self.tap = button("Tap sync", self.start_taps)
+        self.tap.setToolTip("Play from 2 seconds before the selected line. Tap Space for each word and once at the end.")
+        self.tap.setEnabled(False)
+        tools.addWidget(self.tap)
+        self.mark_button = button("Mark [Space]", self.mark)
+        self.mark_button.hide()
+        tools.addWidget(self.mark_button)
         self.span_label = QLabel("12 s")
         tools.addWidget(self.span_label)
         self.zoom = QSlider(Qt.Horizontal)
@@ -183,6 +207,7 @@ class Editor(QWidget):
         tools.addWidget(button("Reset", lambda: self.timeline.zoom(12)))
         layout.addWidget(self.timeline, 2)
 
+        self.recover()
         self.refresh()
         self.initial_position = None
         self.select(0)
@@ -199,10 +224,12 @@ class Editor(QWidget):
         self.video_start.start(350)
         self.pool = ThreadPoolExecutor(max_workers=2)
         vocals = next((path.parent.parent / "stems").rglob("vocals.wav"), None)
-        tracks = {"Vocals": vocals}
+        self.jobs = {}
+        if vocals:
+            self.jobs["Vocals"] = self.pool.submit(aligned_vocals, vocals, self.model.duration,
+                                                   path.parent.parent / "alignment")
         if vocals != self.audio:
-            tracks["Music"] = self.audio
-        self.jobs = {k: self.pool.submit(envelope, v) for k, v in tracks.items() if v}
+            self.jobs["Music"] = self.pool.submit(envelope, self.audio)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(100)
@@ -223,9 +250,13 @@ class Editor(QWidget):
             if job.done():
                 del self.jobs[label]
                 if job.exception():
-                    self.status.setText("Waveform unavailable. Check FFmpeg.")
+                    self.status.setText(f"{label} waveform unavailable.")
+                    self.status.setToolTip(str(job.exception()))
                 else:
                     self.timeline.tracks[label] = job.result()
+                    if label == "Vocals" and job.result():
+                        self.snap.setEnabled(True)
+                        self.snap.setToolTip("Snap word edges within 120 ms of a vocal transition. Hold Alt to bypass.")
                     self.timeline.update()
         if not self.jobs:
             self.timer.stop()
@@ -250,6 +281,7 @@ class Editor(QWidget):
             self.player.mediaStatusChanged.disconnect(self.loaded)
             self.play.setEnabled(True)
             self.preview_button.setEnabled(True)
+            self.tap.setEnabled(True)
             self.seek(self.start.value() if self.initial_position is None else self.initial_position)
 
     def show_zoom(self, span):
@@ -281,6 +313,9 @@ class Editor(QWidget):
                 self.video.pause()
 
     def toggle(self):
+        if self.marks is not None:
+            self.cancel_taps()
+            return
         self.preview_timer.stop()
         self.until = None
         if self.player.isPlaying():
@@ -291,6 +326,7 @@ class Editor(QWidget):
             self.player.play()
 
     def seek(self, t):
+        self.cancel_taps()
         self.preview_timer.stop()
         self.until = None
         self.target_ms = round(t*1000)
@@ -319,6 +355,12 @@ class Editor(QWidget):
         t = ms/1000
         self.clock.setText(display_time(t) + " / " + display_time(self.model.duration)[:-4])
         self.timeline.follow(t)
+        if self.marks is not None:
+            if ms >= round(self.model.duration*1000):
+                self.cancel_taps()
+                self.status.setText("End of track. Tap sync cancelled.")
+            else:
+                return
         i, caption = caption_at(self.model.lines, t)
         self.lyrics.setCurrentRow(i)
         self.previous_line.setEnabled(i > 0)
@@ -332,6 +374,125 @@ class Editor(QWidget):
         self.undo.setEnabled(bool(self.model.history))
         self.redo.setEnabled(bool(self.model.redo_history))
         self.save_button.setEnabled(bool(self.model.history))
+
+    def set_snap(self, enabled):
+        self.timeline.snap = enabled
+
+    def space_pressed(self):
+        if self.marks is not None:
+            self.mark()
+        elif self.play.isEnabled():
+            self.toggle()
+
+    def start_taps(self):
+        if self.marks is not None:
+            self.cancel_taps()
+            return
+        line = self.model.lines[self.index]
+        if not line["words"]:
+            self.status.setText("This line has no timed words.")
+            return
+        self.player.pause()
+        self.seek(max(0, line["start"] - 2))
+        self.apply_seek()
+        self.marks = []
+        self.tap.setText("Cancel [Esc]")
+        self.mark_button.show()
+        self.setFocus()
+        self.lyrics.setCurrentRow(self.index)
+        self.prompt_tap()
+        self.player.play()
+
+    def prompt_tap(self):
+        words = self.model.lines[self.index]["words"]
+        i = len(self.marks)
+        prompt = f"{i+1}/{len(words)}  {words[i]['word']}" if i < len(words) else "End of line"
+        self.status.setText(f"Space  ·  {prompt}")
+        parts = [escape(word["word"]) for word in words]
+        if i < len(parts):
+            parts[i] = f'<b><font color="#ffdb30">{parts[i]}</font></b>'
+        else:
+            parts.append('<font color="#ffdb30">[End]</font>')
+        self.caption.setText(" ".join(parts))
+
+    def cancel_taps(self):
+        if self.marks is None:
+            return
+        self.marks = None
+        self.player.pause()
+        self.tap.setText("Tap sync")
+        self.mark_button.hide()
+        self.status.setText("Timeline")
+        self.show_position(self.player.position())
+
+    def mark(self):
+        if self.marks is None:
+            return
+        t = min(self.model.duration, self.player.position()/1000)
+        if self.marks and t <= self.marks[-1]:
+            return
+        self.marks.append(t)
+        self.setFocus()
+        if len(self.marks) <= len(self.model.lines[self.index]["words"]):
+            self.prompt_tap()
+            return
+        marks = self.marks
+        self.cancel_taps()
+        try:
+            self.model.change(self.index, None, marks[0], marks[-1], self.adjust.isChecked(), marks)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.edited()
+        self.select(self.index)
+
+    def recover(self):
+        if not self.draft.path.exists():
+            return
+        try:
+            recovered = self.draft.restore(self.model)
+            choice = QMessageBox.question(self, "Recover timings",
+                "Restore autosaved timings? Discard permanently deletes the draft.",
+                QMessageBox.Yes | QMessageBox.Discard, QMessageBox.Yes)
+            if choice == QMessageBox.Discard:
+                self.draft.path.unlink(missing_ok=True)
+            else:
+                self.model = self.timeline.model = recovered
+                self.draft_status.setText("Draft restored")
+        except (ValueError, OSError) as exc:
+            self.draft_available = False
+            self.draft_status.setText("Autosave off · incompatible draft")
+            self.draft_status.setToolTip(str(exc))
+
+    def edited(self):
+        self.refresh()
+        if not self.draft_available:
+            return
+        if not self.model.history:
+            self.autosave()
+        elif not self.draft_timer.isActive():
+            self.draft_status.setText("Unsaved")
+            self.draft_timer.start(1000)
+
+    def autosave(self):
+        self.draft_timer.stop()
+        try:
+            self.draft.write(self.model)
+            self.draft_status.setText("Draft saved" if self.model.history else "")
+        except OSError as exc:
+            self.draft_status.setText("Autosave failed")
+            self.draft_status.setToolTip(str(exc))
+
+    def clear_draft(self):
+        self.draft_timer.stop()
+        if not self.draft_available:
+            return
+        try:
+            self.draft.path.unlink(missing_ok=True)
+            self.draft_status.clear()
+        except OSError as exc:
+            self.draft_status.setText("Draft retained")
+            self.draft_status.setToolTip(str(exc))
 
     def select(self, index, word=None):
         self.player.pause()
@@ -378,26 +539,32 @@ class Editor(QWidget):
             self.status.setText(str(exc))
             return
         self.status.setText("Timeline")
-        self.refresh()
+        self.edited()
         self.select(self.index, self.word)
 
     def revert(self):
         selection = self.model.undo()
-        self.refresh()
+        self.edited()
         self.select(*selection)
 
     def repeat_edit(self):
         selection = self.model.redo()
-        self.refresh()
+        self.edited()
         self.select(*selection)
 
     def save(self):
+        self.cancel_taps()
         try:
             project = self.model.save(self.path, self.audio, self.output)
         except Exception as exc:
             QMessageBox.warning(self, "Save copy", str(exc))
             return False
+        self.clear_draft()
         self.path = project / "transcript/karaoke.words.json"
+        self.draft = TimingDraft(self.path)
+        if not self.draft_available:
+            self.draft_status.clear()
+            self.draft_available = True
         self.title.setText(project.name)
         self.model.history.clear()
         self.model.redo_history.clear()
@@ -413,11 +580,15 @@ class Editor(QWidget):
         self.open_export(self.path)
 
     def leave(self):
+        self.cancel_taps()
         if self.model.history:
             choice = QMessageBox.question(self, "Unsaved timings", "Save changes to a new project?",
                                           QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
             if choice == QMessageBox.Cancel or (choice == QMessageBox.Save and not self.save()):
                 return False
+            if choice == QMessageBox.Discard:
+                self.clear_draft()
+        self.draft_timer.stop()
         self.timer.stop()
         self.seek_timer.stop()
         self.preview_timer.stop()

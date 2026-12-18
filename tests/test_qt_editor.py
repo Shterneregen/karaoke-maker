@@ -11,6 +11,82 @@ from karaoke_app.core.helpers import read_json, write_json
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "Requires the app environment")
 class EditorTests(unittest.TestCase):
+    def test_vocal_boundaries_follow_alignment(self):
+        from karaoke_app.presentation.qt.timeline import aligned_vocals, vocal_edge
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            write_json(root / "time_mapping.json", [[0, .5], [2, 2.5]])
+            with patch("karaoke_app.presentation.qt.timeline.envelope",
+                       return_value=[0]*50 + [40]*50 + [0]*100):
+                samples = aligned_vocals(root / "vocals.wav", 3, root)
+            self.assertEqual(vocal_edge(samples, .93, 0), 1)
+            self.assertEqual(vocal_edge(samples, 1.55, 1), 1.5)
+            self.assertEqual(vocal_edge(samples, 1.55, 0), 1.55)
+            self.assertEqual(vocal_edge(samples, .83, 0), .83)
+            self.assertEqual(vocal_edge([0]*100 + [50] + [0]*100, .98, 0), .98)
+
+    def test_tap_shortcut_and_autosave_recovery(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from karaoke_app.presentation.qt.editor import Editor
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            audio = root / "song/stems/instrumental.wav"
+            audio.parent.mkdir(parents=True)
+            with wave.open(str(audio), "wb") as track:
+                track.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+                track.writeframes(bytes(80000))
+            path = root / "song/transcript/karaoke.words.json"
+            path.parent.mkdir()
+            line = {"start": 1, "end": 3, "text": "A B", "words": [
+                {"word": "A", "start": 1, "end": 2}, {"word": "B", "start": 2, "end": 3}]}
+            write_json(path, {"lines": [line]})
+            for recover in (False, True):
+                with patch("karaoke_app.presentation.qt.editor.envelope", return_value=[]), \
+                        patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                    editor = Editor(path, root, None, None)
+                try:
+                    editor.setAttribute(Qt.WA_DontShowOnScreen)
+                    editor.show()
+                    editor.activateWindow()
+                    deadline = time.monotonic() + 5
+                    while not editor.play.isEnabled() and time.monotonic() < deadline:
+                        app.processEvents()
+                        time.sleep(.01)
+                    self.assertTrue(editor.tap.isEnabled())
+                    if not recover:
+                        with patch.object(editor.player, "play"), patch.object(editor.player, "position") as pos:
+                            pos.return_value = 0
+                            editor.tap.setFocus()
+                            editor.tap.click()
+                            QTest.keyClick(app.focusWidget(), Qt.Key_Escape)
+                            self.assertIsNone(editor.marks)
+                            self.assertFalse(editor.model.history)
+                            editor.tap.click()
+                            for ms in (1200, 1800, 2900):
+                                pos.return_value = ms
+                                self.assertIs(app.focusWidget(), editor)
+                                QTest.keyClick(editor, Qt.Key_Space)
+                        self.assertTrue(editor.draft_timer.isActive())
+                        deadline = time.monotonic() + 3
+                        while editor.draft_timer.isActive() and time.monotonic() < deadline:
+                            app.processEvents()
+                            time.sleep(.01)
+                        self.assertTrue(editor.draft.path.exists())
+                    self.assertEqual(editor.model.lines[0]["words"][1]["start"], 1.8)
+                    self.assertEqual(read_json(path)["lines"], [line])
+                    if recover:
+                        editor.revert()
+                        self.assertFalse(editor.draft.path.exists())
+                finally:
+                    editor.model.history.clear()
+                    editor.leave()
+                    editor.close()
+
     def test_drag_undo_and_save_copy(self):
         from PySide6.QtCore import Qt, QPoint
         from PySide6.QtTest import QTest

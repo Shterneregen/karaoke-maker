@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from karaoke_app.application.services.timing_editor import TimingEditor, display_time, parse_time
+from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor, display_time, parse_time
 from karaoke_app.core.helpers import read_json, write_json
 
 
@@ -26,6 +26,29 @@ class TimingEditorTests(unittest.TestCase):
         for value in ("", "nan", "-1", "1:60", "1:10:20"):
             with self.assertRaises(ValueError):
                 parse_time(value)
+
+    def test_tap_sequence_is_atomic_and_restorable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "karaoke.words.json"
+            write_json(path, {"lines": self.lines})
+            draft = TimingDraft(path)
+            with self.assertRaises(ValueError):
+                self.editor.change(0, None, 1, 3, True, [1, 1, 3])
+            self.assertEqual(self.editor.lines, self.lines)
+            self.editor.change(0, None, .8, 3.2, True, [.8, 1.7, 3.2])
+            draft.write(self.editor)
+            self.assertEqual(read_json(path)["lines"], self.lines)
+            recovered = TimingDraft(path).restore(TimingEditor(self.lines, duration=5))
+            self.assertEqual(recovered.lines, self.editor.lines)
+            self.assertEqual(recovered.lines[1]["start"], 3.2)
+            self.assertEqual(recovered.lines[0]["words"][1]["start"], 1.7)
+            recovered.undo()
+            self.assertEqual(recovered.lines, self.lines)
+            write_json(path, {"lines": []})
+            with self.assertRaises(ValueError):
+                TimingDraft(path).restore(TimingEditor(self.lines, duration=5))
+            draft.write(recovered)
+            self.assertFalse(draft.path.exists())
 
     def test_resizing_line_scales_word_intervals(self):
         self.editor.change(0, None, 0, 3)
