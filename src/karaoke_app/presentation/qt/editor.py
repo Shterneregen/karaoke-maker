@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QInputDialog, QLabel, QMenu,
     QListWidget, QMessageBox, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
@@ -93,7 +93,24 @@ class Editor(QWidget):
         body.addLayout(center, 7)
         side = QVBoxLayout()
         body.addLayout(side, 4)
-        side.addWidget(QLabel(f"LYRICS    ·    {len(lines)} lines", objectName="detail"))
+        lyric_tools = QHBoxLayout()
+        side.addLayout(lyric_tools)
+        self.line_count = QLabel(objectName="detail")
+        lyric_tools.addWidget(self.line_count, 1)
+        self.edit_button = button("Edit line", lambda: self.edit_text("line" if self.word is None else "word"))
+        self.edit_button.setShortcut("F2")
+        self.edit_button.setToolTip("Edit the selected line or word (F2)")
+        lyric_tools.addWidget(self.edit_button)
+        self.text_tools = button("Lyrics", lambda: None)
+        menu = QMenu(self.text_tools)
+        self.text_actions = {}
+        for key, label in (("line", "Edit entire line…"), ("before", "Insert before word…"),
+                           ("after", "Insert after word…"), ("delete", "Delete word"),
+                           ("split", "Split before word"), ("merge", "Merge with next line")):
+            self.text_actions[key] = menu.addAction(label, lambda op=key: self.edit_text(op))
+        self.text_tools.setMenu(menu)
+        self.text_tools.setToolTip("Select a word on the timeline to insert, delete or split.")
+        lyric_tools.addWidget(self.text_tools)
         self.lyrics = QListWidget()
         self.lyrics.setWordWrap(True)
         self.lyrics.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -390,6 +407,8 @@ class Editor(QWidget):
         self.caption.setText(caption)
 
     def refresh(self):
+        count = len(self.model.lines)
+        self.line_count.setText(f"{count} line" if count == 1 else f"{count} lines")
         self.check_quality()
         self.undo.setEnabled(bool(self.model.history))
         self.redo.setEnabled(bool(self.model.redo_history))
@@ -436,6 +455,17 @@ class Editor(QWidget):
     def selection_info(self):
         first, last = self.selected_range()
         range_selected = bool(self.timeline.interval)
+        self.edit_button.setEnabled(not range_selected)
+        self.text_tools.setEnabled(not range_selected)
+        self.edit_button.setText("Edit line" if self.word is None else "Edit word")
+        for key in ("before", "after", "delete"):
+            self.text_actions[key].setEnabled(self.word is not None)
+        self.text_actions["split"].setEnabled(bool(self.word))
+        self.text_actions["merge"].setEnabled(self.index+1 < len(self.model.lines))
+        only_word = len(self.model.lines[self.index]["words"]) == 1
+        self.text_actions["delete"].setText("Delete line" if only_word else "Delete word")
+        if only_word and len(self.model.lines) == 1:
+            self.text_actions["delete"].setEnabled(False)
         for control in (self.start, self.end, self.apply_button):
             control.setEnabled(not range_selected)
         issues = [reason for key, reason in self.timeline.issues.items() if first <= key <= last]
@@ -590,8 +620,8 @@ class Editor(QWidget):
             return
         try:
             recovered = self.draft.restore(self.model)
-            choice = QMessageBox.question(self, "Recover timings",
-                "Restore autosaved timings? Discard permanently deletes the draft.",
+            choice = QMessageBox.question(self, "Recover edits",
+                "Restore autosaved lyrics and timings? Discard permanently deletes the draft.",
                 QMessageBox.Yes | QMessageBox.Discard, QMessageBox.Yes)
             if choice == QMessageBox.Discard:
                 self.draft.path.unlink(missing_ok=True)
@@ -678,6 +708,32 @@ class Editor(QWidget):
             self.player.pause()
             self.seek(self.until / 1000)
 
+    def edit_text(self, action):
+        self.cancel_taps()
+        self.player.pause()
+        line = self.model.lines[self.index]
+        text = ""
+        if action in ("line", "word", "before", "after"):
+            current = line["words"][self.word]["word"] if self.word is not None else ""
+            if action == "line":
+                title, text = "Edit line", line["text"]
+            elif action == "word":
+                title, text = "Edit word", current
+            else:
+                title = f"Insert {action} “{current}”"
+            text, accepted = QInputDialog.getText(self, title, f"Line {self.index+1} · Lyrics", text=text)
+            if not accepted:
+                return
+        try:
+            selection = self.model.edit_text(self.index, self.word, action, text)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        if selection is not None:
+            self.edited()
+            self.select(*selection)
+            self.status.setText("Lyrics updated. Ctrl+Z to undo.")
+
     def change(self, start, end):
         try:
             self.model.change(self.index, self.word, start, end, self.adjust.isChecked())
@@ -729,7 +785,7 @@ class Editor(QWidget):
     def leave(self):
         self.cancel_taps()
         if self.model.history:
-            choice = QMessageBox.question(self, "Unsaved timings", "Save changes to a new project?",
+            choice = QMessageBox.question(self, "Unsaved edits", "Save changes to a new project?",
                                           QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
             if choice == QMessageBox.Cancel or (choice == QMessageBox.Save and not self.save()):
                 return False

@@ -11,6 +11,60 @@ from karaoke_app.core.helpers import read_json, write_json
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "Requires the app environment")
 class EditorTests(unittest.TestCase):
+    def test_edit_lyrics_recover_and_export(self):
+        from PySide6.QtMultimedia import QMediaPlayer
+        from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+        from karaoke_app.presentation.qt.editor import Editor
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "song/transcript/karaoke.words.json"
+            path.parent.mkdir(parents=True)
+            audio = root / "song/stems/instrumental.wav"
+            audio.parent.mkdir()
+            with wave.open(str(audio), "wb") as track:
+                track.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+                track.writeframes(bytes(80000))
+            line = dict(text="One", start=1, end=4, words=[dict(word="One", start=1, end=4)])
+            write_json(path, {"lines": [line]})
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes), \
+                    patch.object(QMediaPlayer, "setSource"), \
+                    patch("karaoke_app.presentation.qt.editor.envelope", return_value=[]):
+                for recover in (False, True):
+                    editor = Editor(path, root, None, None)
+                    try:
+                        if not recover:
+                            with patch.object(QInputDialog, "getText", side_effect=[
+                                    ("One two", True), ("three", True), ("Three!", True)]):
+                                editor.edit_button.click()
+                                editor.select(0, 1)
+                                editor.text_actions["after"].trigger()
+                                editor.edit_button.click()
+                            editor.text_actions["split"].trigger()
+                            self.assertEqual(editor.index, 1)
+                            editor.undo.click()
+                            self.assertEqual(editor.lyrics.count(), 1)
+                            editor.redo.click()
+                            self.assertTrue(editor.draft_timer.isActive())
+                            editor.autosave()
+                        self.assertEqual(editor.lyrics.count(), 2)
+                        self.assertEqual([x["text"] for x in editor.model.lines], ["One two", "Three!"])
+                        if recover:
+                            editor.text_actions["merge"].trigger()
+                            self.assertEqual(editor.model.lines[0]["text"], "One two Three!")
+                            editor.undo.click()
+                            self.assertTrue(editor.save())
+                            self.assertEqual(read_json(editor.path)["lines"], editor.model.lines)
+                            lrc = editor.path.with_name("karaoke.lrc").read_text(encoding="utf-8")
+                            self.assertIn("Three!", lrc)
+                            self.assertEqual(read_json(path)["lines"], [line])
+                    finally:
+                        editor.model.history.clear()
+                        editor.leave()
+                        editor.close()
+                        app.processEvents()
+
     def test_vocal_boundaries_follow_alignment(self):
         from karaoke_app.presentation.qt.timeline import aligned_vocals, vocal_edge
 

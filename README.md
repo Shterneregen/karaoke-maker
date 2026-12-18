@@ -65,7 +65,16 @@ Open the **•••** menu for the version shown on the card.
 
 KaraokeMaker recognizes older ` - Edited`, ` - Retimed` and ` - Corrected` copies when their source folder exists. Numbered takes remain separate. Keep `.karaoke-version.json` with its project folder. Projects imported from outside the output folder can be duplicated into the library for management.
 
-### Editor 2.0
+### Editor 3.0
+
+#### Edit lyrics
+
+- Select a line in the lyrics list or a word on the timeline. Press **F2** or click **Edit line** / **Edit word**. Spaces separate words. Use **Lyrics → Edit entire line** to replace a line while a word is selected.
+- Select a word and open **Lyrics** to insert words before or after it, delete it, or split the line immediately before it. Deleting the only word removes that line. The project must retain at least one word.
+- **Lyrics → Merge with next line** combines two lines. Splitting and merging keep valid word timings and pauses. A spelling correction keeps valid timings. When the word count changes, the editor divides the changed interval evenly, borrowing or returning time to a neighboring word as needed. Overlapping legacy words may require redistribution across the line. Use **Force align** for vocal-based adjustments.
+- If an imported line disagrees with its timed words, review and confirm **Edit entire line** first. Fix out-of-track line timings before editing. Each confirmed operation is one undo step and is included in draft recovery. **Save copy** writes the updated JSON and LRC to a new project version.
+
+#### Adjust timings
 
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.
 - Scroll over the timeline to zoom around the pointer. Hold **Shift** while scrolling to pan. **Reset** restores the 12-second view.

@@ -44,12 +44,126 @@ def _resize(line, start, end):
     line.update(start=start, end=end)
 
 
+def _distribute(tokens, start, end):
+    """Divide a changed span evenly, keeping both outer boundaries exact."""
+    edges = [start] + [round(start + (end-start)*i/len(tokens), 6)
+                       for i in range(1, len(tokens))] + [end]
+    if not tokens or any(a >= b for a, b in zip(edges, edges[1:])):
+        raise ValueError("The interval is too short for these words.")
+    return [dict(word=token, start=a, end=b) for token, a, b in zip(tokens, edges, edges[1:])]
+
+
+def _timed_words(line, *, editing_line=False):
+    words = line["words"]
+    if words and not editing_line and line["text"].split() != [w["word"] for w in words]:
+        raise ValueError("Text and timed words differ. Confirm the full line in Lyrics → Edit entire line first.")
+    previous = line["start"]
+    for word in words:
+        if not previous <= word["start"] < word["end"] <= line["end"]:
+            # Some legacy transcripts assign identical intervals to adjacent words.
+            return _distribute([w["word"] for w in words], line["start"], line["end"])
+        previous = word["end"]
+    return words or _distribute(line["text"].split(), line["start"], line["end"])
+
+
+def _rewrite(words, tokens, position=None):
+    """Keep unchanged anchors. Insertions borrow one word, deletions return its time."""
+    old = [w["word"] for w in words]
+    if len(tokens) == len(old):
+        return [dict(w, word=t) for w, t in zip(words, tokens)]
+    left = 0
+    if position is None:
+        while left < min(len(old), len(tokens)) and old[left] == tokens[left]:
+            left += 1
+    else:
+        left = position
+    right, stop = len(old), len(tokens)
+    while right > left and stop > left and old[right-1] == tokens[stop-1]:
+        right -= 1
+        stop -= 1
+    if left == right or left == stop:
+        if right < len(old):
+            right += 1
+            stop += 1
+        else:
+            left -= 1
+    changed = _distribute(tokens[left:stop], words[left]["start"], words[right-1]["end"])
+    return words[:left] + changed + words[right:]
+
+
+def _with_words(line, words):
+    return dict(line, words=words, text=" ".join(w["word"] for w in words))
+
+
 class TimingEditor:
     def __init__(self, lines, duration):
         self.lines = deepcopy(lines)
         self.duration = duration
         self.history = []
         self.redo_history = []
+
+    def edit_text(self, index, word, action, text=""):
+        if not 0 <= index < len(self.lines) or not isinstance(text, str):
+            raise ValueError("Invalid lyric edit.")
+        line = self.lines[index]
+        if word is not None and not 0 <= word < len(line["words"]):
+            raise ValueError("Select a word first.")
+        if not 0 <= line["start"] < line["end"] <= self.duration:
+            raise ValueError("Fix the line timing first.")
+        before = self.lines[index:index+1]
+        tokens = text.split()
+        if action in ("line", "word", "before", "after") and not tokens:
+            raise ValueError("Enter at least one word.")
+        if action == "line" and not line["words"]:
+            after = [_with_words(line, _distribute(tokens, line["start"], line["end"]))]
+        elif action == "merge":
+            before = self.lines[index:index+2]
+            if len(before) != 2:
+                raise ValueError("There is no following line.")
+            following = before[1]
+            if not line["start"] <= following["start"] < following["end"] <= self.duration:
+                raise ValueError("Fix the next line timing first.")
+            merged = _with_words(dict(line, end=max(line["end"], following["end"])),
+                                 _timed_words(line) + _timed_words(following))
+            after = [_with_words(merged, _timed_words(merged))]
+        elif action == "split":
+            if not word:
+                raise ValueError("Select the first word of the new line.")
+            words = _timed_words(line)
+            after = [_with_words(dict(line, end=words[word-1]["end"]), words[:word]),
+                     _with_words(dict(line, start=words[word]["start"]), words[word:])]
+        else:
+            words = _timed_words(line, editing_line=action == "line")
+            position = None
+            if action != "line":
+                if word is None or action not in ("word", "before", "after", "delete"):
+                    raise ValueError("Select a word first.")
+                position = word + (action == "after")
+                stop = position + (action in ("word", "delete"))
+                replacement = [] if action == "delete" else tokens
+                tokens = [w["word"] for w in words]
+                tokens[position:stop] = replacement
+            if not tokens and len(self.lines) == 1:
+                raise ValueError("Keep at least one word in the project.")
+            after = [_with_words(line, _rewrite(words, tokens, position))] if tokens else []
+        if before == after:
+            return None
+        command = (index, word, "text", action, text)
+        self.history.append((index, before, after, command))
+        self.redo_history.clear()
+        self.lines[index:index+len(before)] = after
+        return self._selection_after(command, after)
+
+    def _selection_after(self, command, after):
+        index, word = command[:2]
+        if command[2] != "text":
+            return index, word
+        action = command[3]
+        if action == "split":
+            return index+1, 0
+        if action in ("line", "merge") or not after:
+            return min(index, len(self.lines)-1), None
+        return index, min(word + (action == "after"), len(self.lines[index]["words"])-1)
 
     def change(self, index, word_index, start, end, adjust_neighbors=False, marks=None):
         if not 0 <= start < end <= self.duration:
@@ -151,19 +265,18 @@ class TimingEditor:
 
     def undo(self):
         edit = self.history.pop()
-        first, before, _, command = edit
+        first, before, after, command = edit
         index, word_index = command[:2]
-        self.lines[first:first + len(before)] = before
+        self.lines[first:first + len(after)] = before
         self.redo_history.append(edit)
         return index, word_index
 
     def redo(self):
         edit = self.redo_history.pop()
-        first, _, after, command = edit
-        index, word_index = command[:2]
-        self.lines[first:first + len(after)] = after
+        first, before, after, command = edit
+        self.lines[first:first + len(before)] = after
         self.history.append(edit)
-        return index, word_index
+        return self._selection_after(command, after)
 
     def save(self, source: Path, audio: Path, output: Path) -> Path:
         data = read_json(source)
@@ -221,12 +334,16 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration)
         try:
             for command in data["edits"]:
+                if len(command) == 5 and command[2] == "text":
+                    index, word, _, action, text = command
+                    restored.edit_text(index, word, action, text)
+                    continue
                 if len(command) == 5 and command[2] == "align":
                     index, word, _, last, times = command
                     restored.apply_alignment((index, word), tuple(last), times)
                     continue
                 index, word, start, end, adjust, marks = command
-                if not 0 <= index < len(original.lines) or (word is not None and word < 0):
+                if not 0 <= index < len(restored.lines) or (word is not None and word < 0):
                     raise ValueError("Invalid selection.")
                 restored.change(index, word, start, end, adjust, marks)
         except (KeyError, IndexError, TypeError, ValueError) as exc:

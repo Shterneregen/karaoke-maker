@@ -19,6 +19,76 @@ class TimingEditorTests(unittest.TestCase):
         ]
         self.editor = TimingEditor(self.lines, duration=5)
 
+    def test_replace_insert_delete_and_preserve_anchors(self):
+        model = self.editor
+        model.edit_text(0, None, "line", "  Hello,   world! ")
+        self.assertEqual(model.lines[0]["text"], "Hello, world!")
+        self.assertEqual(model.lines[0]["words"][1]["start"], 2)
+        model.edit_text(0, 1, "before", "new")
+        self.assertEqual(model.lines[0]["text"], "Hello, new world!")
+        self.assertEqual([w["start"] for w in model.lines[0]["words"]], [1, 2, 2.5])
+        model.edit_text(0, 1, "delete")
+        self.assertEqual(model.lines[0]["words"][1], dict(word="world!", start=2, end=3))
+        model.edit_text(0, 1, "after", "world!")
+        model.edit_text(0, 2, "word", "again")
+        self.assertEqual(model.lines[0]["text"], "Hello, world! again")
+        self.assertEqual(model.lines[1], self.lines[1])
+
+    def test_structural_edits_replay_with_timing_changes(self):
+        model = self.editor
+        self.assertEqual(model.edit_text(0, 1, "split"), (1, 0))
+        model.change(2, 0, 3.2, 4)
+        model.edit_text(1, None, "merge")
+        self.assertEqual(model.lines[1]["words"][1]["start"], 3.2)
+        model.edit_text(0, 0, "delete")
+        self.assertEqual([line["text"] for line in model.lines], ["two Three"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "karaoke.words.json"
+            write_json(path, {"lines": self.lines})
+            draft = TimingDraft(path)
+            draft.write(model)
+            restored = draft.restore(TimingEditor(self.lines, 5))
+            self.assertEqual(restored.lines, model.lines)
+            for _ in range(4):
+                restored.undo()
+            self.assertEqual(restored.lines, self.lines)
+            for _ in range(4):
+                i, j = restored.redo()
+                self.assertLess(i, len(restored.lines))
+                if j is not None:
+                    self.assertLess(j, len(restored.lines[i]["words"]))
+            self.assertEqual(restored.lines, model.lines)
+
+    def test_split_legacy_overlap_and_undo(self):
+        self.editor.lines[0]["words"][1]["start"] = 1
+        self.editor.edit_text(0, 1, "split")
+        self.assertEqual(self.editor.lines[0]["end"], 2)
+        self.assertEqual(self.editor.lines[1]["start"], 2)
+        self.editor.undo()
+        self.assertEqual(self.editor.lines[0]["words"][1]["start"], 1)
+
+    def test_inconsistent_lyrics_require_confirmation_before_split(self):
+        model = self.editor
+        model.lines[0]["text"] = "One two more"
+        with self.assertRaises(ValueError):
+            model.edit_text(0, 1, "split")
+        model.edit_text(0, None, "line", "One two more")
+        model.edit_text(0, 1, "split")
+        self.assertEqual(model.lines[1]["text"], "two more")
+        self.assertEqual(model.lines[1]["end"], 3)
+
+    def test_reject_empty_and_invalid_text_operations(self):
+        for args in [(0, None, "line", " "), (1, None, "merge"), (0, 0, "split"),
+                     (0, 2, "delete"), (0, None, "before", "x")]:
+            with self.assertRaises(ValueError):
+                self.editor.edit_text(*args)
+        self.assertEqual(self.editor.lines, self.lines)
+        self.assertFalse(self.editor.history)
+        self.editor.edit_text(0, None, "line", "One")
+        self.editor.edit_text(1, 0, "delete")
+        with self.assertRaises(ValueError):
+            self.editor.edit_text(0, 0, "delete")
+
     def test_minutes_seconds_and_decimal_comma(self):
         self.assertEqual(parse_time("01:02.345"), 62.345)
         self.assertEqual(parse_time("62,345"), 62.345)
