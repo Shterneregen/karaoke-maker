@@ -39,6 +39,15 @@ Spelling changes keep word timings. Longer phrases share the affected interval, 
 
 Comparison pauses playback and leaves both versions, edit history and the active project unchanged. Times are compared to the millisecond on each version's own audio timeline. A different backing track can account for a shift.
 
+## Time syllables
+
+1. Select a line or click a word. **Shift+click** another word to select a range. Open **Syllables** above the timeline and choose **Split word automatically**, **Split line automatically** or **Split range automatically**. Use **Split entire song automatically** for a first pass over the whole project.
+2. The **Syllables** track opens below **Words**. Zoom in with the mouse wheel. Drag a light divider to change the timing between two syllables. The word's start and end stay fixed. **Esc** cancels a drag. **Snap to vocals** can pull a divider to a nearby vocal onset. Hold **Alt** to bypass snapping.
+3. To correct the spelling of a division, select one word and choose **Syllables → Edit word divisions**. For example, enter `Hel|lo!`. Keep all letters, case and punctuation. The separators appear only in the editor. Keeping the same syllable count preserves existing timings. Changing the count redistributes the word evenly. **Join syllables** restores one segment for the word.
+4. Use **Preview selection** with **Progressive** highlighting to check the result. Toggle **Show syllable track** to hide or reveal the track. Opening a project with multi-segment words shows it automatically.
+
+Automatic splitting uses Russian and English spelling rules and initially assigns equal time to each syllable. Listen for sustained notes and adjust the dividers to the singer. Existing multi-segment words are skipped. A whole-song split counts as one **Ctrl+Z** step. **Ctrl+Y**, draft recovery and **Save copy** preserve the applied divisions and timings. The plain lyrics and LRC contain no extra separators.
+
 ## Adjust timings
 
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.

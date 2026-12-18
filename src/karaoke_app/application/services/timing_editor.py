@@ -9,6 +9,7 @@ import shutil
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from karaoke_app.core.segments import segmented, retime_word
+from karaoke_app.core.syllables import divide_word, suggest_syllables
 from karaoke_app.infrastructure.transcript import migrated_draft_matches, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media.instrumental import copy_maps
@@ -194,6 +195,46 @@ class TimingEditor:
             kind = marker["kind"]
             counts[kind] += 1
             yield f"{kind} {counts[kind]}"
+
+    def split_syllables(self, selection=None):
+        changes = []
+        for i, line in enumerate(self.lines):
+            for j, word in enumerate(line["words"]):
+                if selection and not selection[0] <= (i, j) <= selection[1]:
+                    continue
+                if len(word["syllables"]) > 1:
+                    continue
+                texts = suggest_syllables(word["word"])
+                if len(texts) > 1 and word["end"]-word["start"] >= len(texts)*.001:
+                    changes.append((i, j, divide_word(word, texts)))
+        return self.set_syllables(changes)
+
+    def set_syllables(self, changes):
+        """Store the exact resulting segments so draft replay never reruns a heuristic."""
+        replacements = {}
+        applied = []
+        for i, j, parts in changes:
+            if not (0 <= i < len(self.lines) and 0 <= j < len(self.lines[i]["words"])):
+                raise ValueError("Invalid syllable selection.")
+            line = self.lines[i]
+            word = line["words"][j]
+            if parts == word["syllables"]:
+                continue
+            updated = segmented(dict(word, syllables=deepcopy(parts)))
+            if i not in replacements:
+                replacements[i] = dict(line, words=line["words"].copy())
+            replacements[i]["words"][j] = updated
+            applied.append((i, j, updated["syllables"]))
+        if not applied:
+            return 0
+        first, stop = min(replacements), max(replacements)+1
+        before = self.lines[first:stop]
+        after = [replacements.get(i, self.lines[i]) for i in range(first, stop)]
+        command = (*applied[0][:2], "syllables", applied)
+        self.history.append((first, before, after, command))
+        self.redo_history.clear()
+        self.lines[first:stop] = after
+        return len(applied)
 
     def find_lyrics(self, query, replacement, match_case=False, whole_words=False):
         pattern = _search_pattern(query, match_case, whole_words)
@@ -633,6 +674,9 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration, original.markers)
         try:
             for command in data["edits"]:
+                if len(command) == 4 and command[2] == "syllables":
+                    restored.set_syllables(command[3])
+                    continue
                 if len(command) == 8 and command[2] == "replace":
                     restored.replace_lyrics(*command[3:])
                     continue

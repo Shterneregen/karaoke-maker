@@ -124,6 +124,68 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_syllable_track_drag_autosave_and_reopen(self):
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QInputDialog
+        from karaoke_app.application.services.timing_editor import TimingEditor
+        from karaoke_app.core.helpers import read_json
+
+        self.make_recording()
+        line = dict(text="Hello!", start=0, end=2, words=[dict(word="Hello!", start=0, end=2)])
+        write_json(self.path, {"lines": [line]})
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.window.activateWindow()
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        try:
+            editor.split_selection.trigger()
+            timeline = editor.timeline
+            self.assertTrue(timeline.syllable_height)
+            timeline.zoom(2)
+            self.app.processEvents()
+            pos = QPoint(round(timeline.x(1)), timeline.height()-20)
+            target = QPoint(round(timeline.x(.75)), pos.y())
+            QTest.mousePress(timeline, Qt.LeftButton, pos=pos)
+            QTest.mouseMove(timeline, target)
+            self.assertIsNotNone(timeline.syllable_drag)
+            self.assertEqual(len(editor.model.history), 1)
+            editor.escape_pressed()
+            QTest.mouseRelease(timeline, Qt.LeftButton, pos=target)
+            self.assertEqual(len(editor.model.history), 1)
+            QTest.mousePress(timeline, Qt.LeftButton, pos=pos)
+            QTest.mouseMove(timeline, target)
+            QTest.mouseRelease(timeline, Qt.LeftButton, pos=target)
+            self.assertEqual(len(editor.model.history), 2)
+            self.assertEqual(editor.word, 0)
+            parts = editor.model.lines[0]["words"][0]["syllables"]
+            self.assertAlmostEqual(parts[0]["end"], .75, delta=.01)
+            self.assertEqual(parts[1]["start"], parts[0]["end"])
+            editor.undo.click()
+            self.assertEqual(editor.model.lines[0]["words"][0]["syllables"][1]["start"], 1)
+            editor.redo.click()
+            with patch.object(QInputDialog, "getText", return_value=("He|llo!", True)):
+                editor.edit_divisions.trigger()
+            editor.join_parts.trigger()
+            self.assertEqual(len(editor.model.lines[0]["words"][0]["syllables"]), 1)
+            editor.undo.click()
+            self.wait(editor.draft_timer.isActive)
+            self.assertEqual(editor.draft.restore(TimingEditor([line], 2)).lines, editor.model.lines)
+            self.assertTrue(editor.save())
+            saved = editor.path
+            self.assertIn("Hello!", saved.with_name("karaoke.lrc").read_text())
+            self.assertEqual(read_json(self.path)["lines"][0]["words"][0]["syllables"][0]["text"], "Hello!")
+            self.window.close_editor()
+            self.window.open_project(saved)
+            self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
+            self.assertTrue(self.window.editor.show_parts.isChecked())
+            reopened = self.window.editor.model.lines[0]["words"][0]["syllables"]
+            self.assertEqual(reopened[0]["text"], "He")
+            self.assertEqual(reopened[0]["end"], parts[0]["end"])
+        finally:
+            if self.window.editor:
+                self.window.editor.model.history.clear()
+
     def test_compare_versions_and_unsaved_changes_without_switching_projects(self):
         from karaoke_app.core.helpers import read_json
         from karaoke_app.presentation.qt.compare_versions import CompareVersionsDialog

@@ -50,6 +50,13 @@ def _pairs(before, after, key):
     return reversed(pairs)
 
 
+def _divisions(word):
+    parts = word.get("syllables", [])
+    if len(parts) <= 1:
+        return ()
+    return tuple((p["text"], round(p["start"]*1000), round(p["end"]*1000)) for p in parts)
+
+
 def compare_lines(before, after, key="text"):
     for i, j in _pairs(before, after, key):
         old = before[i] if i is not None else None
@@ -71,6 +78,8 @@ def compare_lines(before, after, key="text"):
                 changes.append("Text")
             if timing:
                 changes.append("Timing")
+            elif any(w.change == "Syllables" for w in words) or (key == "word" and _divisions(old) != _divisions(new)):
+                changes.append("Syllables")
             change = " + ".join(changes) or "Unchanged"
         yield Difference(i, j, old, new, change, delta, words)
 

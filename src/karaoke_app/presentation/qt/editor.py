@@ -17,6 +17,7 @@ from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingD
 from karaoke_app.application.services.timing_quality import timing_issues
 from karaoke_app.infrastructure.media.fragment import align_fragment
 from karaoke_app.core.config import APP_DIR
+from karaoke_app.core.syllables import divide_word
 from karaoke_app.infrastructure.media.player import load_recording_with_markers
 from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from .timeline import Timeline, aligned_vocals, envelope
@@ -292,6 +293,8 @@ class Editor(QWidget):
         self.timeline.seek.connect(self.seek)
         self.timeline.marker_clicked.connect(self.jump_marker)
         self.timeline.changed.connect(self.change)
+        self.timeline.syllables_changed.connect(self.apply_syllables)
+        self.timeline.boundary_preview.connect(lambda t: self.status.setText("Boundary " + display_time(t)))
         self.timeline.range_started.connect(self.pause_range)
         self.timeline.shift_preview.connect(self.show_shift)
         self.timeline.shifted.connect(self.shift_range)
@@ -311,6 +314,20 @@ class Editor(QWidget):
         self.status = QLabel("Timeline")
         self.status.setMinimumWidth(1)
         tools.addWidget(self.status, 1)
+        self.syllable_button = button("Syllables", lambda: None)
+        menu = QMenu(self.syllable_button)
+        self.split_selection = menu.addAction("Split selection automatically", self.auto_syllables)
+        menu.addAction("Split entire song automatically", lambda: self.auto_syllables(True))
+        menu.addSeparator()
+        self.edit_divisions = menu.addAction("Edit word divisions…", self.edit_syllables)
+        self.join_parts = menu.addAction("Join syllables", lambda: self.edit_syllables(True))
+        menu.addSeparator()
+        self.show_parts = menu.addAction("Show syllable track")
+        self.show_parts.setCheckable(True)
+        self.show_parts.toggled.connect(self.timeline.show_syllables)
+        self.syllable_button.setMenu(menu)
+        self.syllable_button.setToolTip("Suggest divisions for unsplit words or edit a selected word.")
+        tools.addWidget(self.syllable_button)
         self.snap = QCheckBox("Snap to vocals")
         self.snap.setEnabled(False)
         self.snap.setToolTip("Requires an isolated vocals.wav track.")
@@ -336,6 +353,7 @@ class Editor(QWidget):
         layout.addWidget(self.timeline, 2)
 
         self.recover()
+        self.show_parts.setChecked(any(len(w["syllables"]) > 1 for line in self.model.lines for w in line["words"]))
         self.refresh()
         self.initial_position = None
         self.select(0)
@@ -625,6 +643,12 @@ class Editor(QWidget):
     def selection_info(self):
         first, last = self.selected_range()
         range_selected = bool(self.timeline.interval)
+        single = self.word is not None and not range_selected
+        scope = "range" if range_selected else "word" if single else "line"
+        self.split_selection.setText(f"Split {scope} automatically")
+        self.split_selection.setEnabled(first <= last)
+        self.edit_divisions.setEnabled(single)
+        self.join_parts.setEnabled(single and len(self.model.lines[self.index]["words"][self.word]["syllables"]) > 1)
         self.edit_button.setEnabled(not range_selected)
         self.copy_action.setEnabled(first <= last)
         self.text_actions["line"].setEnabled(not range_selected)
@@ -696,7 +720,10 @@ class Editor(QWidget):
         self.status.setText(f"Range offset {offset_ms:+d} ms")
 
     def escape_pressed(self):
-        if self.timeline.range_drag:
+        if self.timeline.syllable_drag:
+            self.timeline.cancel_range_drag()
+            self.status.setText("Syllable edit cancelled.")
+        elif self.timeline.range_drag:
             self.timeline.cancel_range_drag()
             self.status.setText("Range move cancelled.")
         else:
@@ -977,6 +1004,50 @@ class Editor(QWidget):
         dialog = CompareVersionsDialog(self, self.versions(self.path) if self.versions else [])
         dialog.exec()
         dialog.deleteLater()
+
+    def auto_syllables(self, whole_song=False):
+        if self.timeline.drag:
+            return
+        self.pause_range()
+        try:
+            count = self.model.split_syllables(None if whole_song else self.selected_range())
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        if count:
+            self.edited()
+            self.selection_info()
+            self.show_parts.setChecked(True)
+            self.status.setText(f"Split {count} {'word' if count == 1 else 'words'}. Drag a divider to adjust.")
+        else:
+            self.status.setText("No new divisions suggested. Select a word to edit its divisions.")
+
+    def edit_syllables(self, join=False):
+        if self.word is None or self.timeline.interval or self.timeline.drag:
+            return
+        self.pause_range()
+        word = self.model.lines[self.index]["words"][self.word]
+        texts = [word["word"]]
+        if not join:
+            value, ok = QInputDialog.getText(self, "Edit word divisions",
+                                             "Insert | between syllables. Keep spelling and punctuation.",
+                                             text="|".join(p["text"] for p in word["syllables"]))
+            if not ok:
+                return
+            texts = value.split("|")
+        try:
+            parts = divide_word(word, texts)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.apply_syllables(self.index, self.word, parts)
+
+    def apply_syllables(self, i, j, parts):
+        if self.model.set_syllables([(i, j, parts)]):
+            self.edited()
+            self.selection_info()
+            self.show_parts.setChecked(True)
+            self.status.setText("Syllables updated. Ctrl+Z to undo.")
 
     def find_replace(self):
         if self.timeline.drag:

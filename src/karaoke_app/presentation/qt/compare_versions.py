@@ -39,7 +39,11 @@ def _fill(table, rows, key):
         if item is None:
             return "—"
         times = f"{display_time(item['start'])} – {display_time(item['end'])}"
-        return f"{index+1}   ·   {times}\n{item[key]}"
+        label = item[key]
+        if key == "word" and len(item.get("syllables", [])) > 1:
+            label = " | ".join(f"{p['text']} ({round((p['end']-p['start'])*1000)} ms)"
+                               for p in item["syllables"])
+        return f"{index+1}   ·   {times}\n{label}"
 
     table.setRowCount(0)
     table.setRowCount(len(rows))

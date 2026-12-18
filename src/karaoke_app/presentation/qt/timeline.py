@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
 from karaoke_app.application.services.timing_editor import display_time
+from karaoke_app.core.syllables import move_boundary
 from karaoke_app.infrastructure.media.fragment import convert_time, timing_maps
 
 
@@ -54,6 +55,8 @@ def envelope(path):
 
 
 class Timeline(QWidget):
+    syllables_changed = Signal(int, int, object)
+    boundary_preview = Signal(float)
     marker_clicked = Signal(int)
     selected = Signal(int, object)
     extended = Signal(int, int)
@@ -75,11 +78,13 @@ class Timeline(QWidget):
         self.interval = None
         self.drag = None
         self.range_drag = None
+        self.syllable_drag = None
+        self.syllable_height = 0
         self.preview_lines = {}
         self.snap = False
         self.setMinimumHeight(180)
         self.setMouseTracking(True)
-        self.setToolTip("Shift+click to select a range, then drag any selected word. "
+        self.setToolTip("Drag a syllable divider to adjust timing. Shift+click words to select a range. "
                         "Drag a single block edge to resize. Scroll to zoom, Shift+scroll to pan.")
 
     def pan(self, left):
@@ -119,6 +124,11 @@ class Timeline(QWidget):
     def x(self, t):
         return 90 + (t - self.left) * self.scale
 
+    def show_syllables(self, visible):
+        self.syllable_height = 38 if visible else 0
+        self.setMinimumHeight(180 + self.syllable_height)
+        self.update()
+
     def blocks(self):
         for i, line in enumerate(self.model.lines):
             line = self.preview_lines.get(i, line)
@@ -126,8 +136,43 @@ class Timeline(QWidget):
                 continue
             for j, item in [(None, line), *enumerate(line["words"])]:
                 x = self.x(item["start"])
-                y = self.height() - (76 if j is None else 38)
+                y = self.height() - self.syllable_height - (76 if j is None else 38)
                 yield (i, j), item, QRectF(x, y, max(2, self.x(item["end"]) - x - 1), 33)
+
+    def syllable_at(self, pos):
+        if not self.syllable_height or pos.x() < 90 or not 5 <= self.height()-pos.y() <= 38:
+            return None
+        for key, word, rect in self.blocks():
+            if key[1] is None or not rect.left() <= pos.x() <= rect.right()+1:
+                continue
+            parts = word["syllables"]
+            handles = [(abs(pos.x()-self.x(p["end"])), n+1) for n, p in enumerate(parts[:-1])]
+            distance, index = min(handles, default=(7, None))
+            return key, index if distance <= 6 else None
+        return None
+
+    def draw_syllables(self, p, word, active):
+        y = self.height()-38
+        parts = word["syllables"]
+        def position(t):
+            if active and self.drag and not (self.syllable_drag or self.range_drag) and word["end"] > word["start"]:
+                fraction = (t-word["start"])/(word["end"]-word["start"])
+                t = self.drag[0] + fraction*(self.drag[1]-self.drag[0])
+            return self.x(t)
+
+        for n, part in enumerate(parts):
+            x = position(part["start"])
+            right = position(part["end"])
+            rect = QRectF(x, y, max(1, right-x-1), 33)
+            p.setPen(QColor("#ffcf46" if active else "#4cb8ae"))
+            p.setBrush(QColor("#205653" if len(parts) > 1 else "#20343f"))
+            p.drawRoundedRect(rect, 3, 3)
+            p.setPen(Qt.white)
+            visible = rect.intersected(QRectF(90, y, self.width()-90, 33))
+            text = p.fontMetrics().elidedText(part["text"], Qt.ElideRight, max(0, int(visible.width())-8))
+            p.drawText(visible, Qt.AlignCenter, text)
+            if n+1 < len(parts):
+                p.fillRect(QRectF(right-2, y+5, 3, 23), QColor("#afffef"))
 
     def marker_flags(self):
         labels = list(self.model.marker_labels())
@@ -148,13 +193,16 @@ class Timeline(QWidget):
         p.fillRect(self.rect(), QColor("#13151e"))
         p.setPen(QColor("#c5c6da"))
         top = 52 if self.model.markers else 27
-        h = (self.height() - top - 79) / max(1, len(self.tracks))
+        bottom = self.height() - self.syllable_height
+        h = (bottom - top - 79) / max(1, len(self.tracks))
         if self.model.markers:
             p.drawText(8, 41, "Sections")
         for k, label in enumerate(self.tracks):
             p.drawText(8, int(top + 8 + h * (k + .5)), label)
-        p.drawText(8, self.height()-54, "Lines")
-        p.drawText(8, self.height()-16, "Words")
+        p.drawText(8, bottom-54, "Lines")
+        p.drawText(8, bottom-16, "Words")
+        if self.syllable_height:
+            p.drawText(8, self.height()-16, "Syllables")
         p.setClipRect(90, 0, self.width()-90, self.height())
         step = next((s for s in (100, 200, 500, 1000, 2000, 5000, 10000, 30000)
                      if s * self.scale >= 90000), 60000)
@@ -173,7 +221,7 @@ class Timeline(QWidget):
             (i, j), (k, m) = self.interval
             a = self.preview_lines.get(i, self.model.lines[i])["words"][j]["start"]
             b = self.preview_lines.get(k, self.model.lines[k])["words"][m]["end"]
-        p.fillRect(QRectF(self.x(a), 23, (b-a)*self.scale, self.height()-101), QColor(255, 207, 70, 24))
+        p.fillRect(QRectF(self.x(a), 23, (b-a)*self.scale, bottom-101), QColor(255, 207, 70, 24))
         for k, (label, samples) in enumerate(self.tracks.items()):
             mid = int(top + (k + .5)*h)
             p.setPen(QColor("#a77cfb" if label == "Vocals" else "#5ac4fc"))
@@ -183,7 +231,7 @@ class Timeline(QWidget):
                 p.drawLine(x, mid-a, x, mid+a)
         for key, item, rect in self.blocks():
             active = key == self.selection
-            if active and self.drag and not self.range_drag:
+            if active and self.drag and not self.range_drag and not self.syllable_drag:
                 rect.setLeft(self.x(self.drag[0]))
                 rect.setRight(self.x(self.drag[1]))
             in_range = self.in_range(key)
@@ -200,12 +248,14 @@ class Timeline(QWidget):
             visible = rect.intersected(QRectF(90, 0, self.width()-90, self.height()))
             text = p.fontMetrics().elidedText(label, Qt.ElideRight, max(0, int(visible.width())-10))
             p.drawText(visible, Qt.AlignCenter, text)
+            if self.syllable_height and key[1] is not None:
+                self.draw_syllables(p, item, active or in_range)
         colors = {"Verse": "#79caff", "Chorus": "#c6a4ff", "Instrumental": "#65dec0"}
         for i, label, rect in self.marker_flags():
             color = QColor(colors[self.model.markers[i]["kind"]])
             p.setPen(color)
             x = round(rect.x())
-            p.drawLine(x, 46, x, self.height()-78)
+            p.drawLine(x, 46, x, bottom-78)
             p.fillRect(rect, color)
             p.setPen(QColor("#101116"))
             text = p.fontMetrics().elidedText(label, Qt.ElideRight, max(0, int(rect.width())-8))
@@ -228,7 +278,8 @@ class Timeline(QWidget):
         return key[1] is not None and self.interval and self.interval[0] <= key <= self.interval[1]
 
     def cancel_range_drag(self):
-        if self.range_drag:
+        if self.range_drag or self.syllable_drag:
+            self.syllable_drag = None
             self.drag = self.range_drag = None
             self.preview_lines.clear()
             self.update()
@@ -240,6 +291,18 @@ class Timeline(QWidget):
         marker = self.marker_at(pos)
         if marker is not None:
             self.marker_clicked.emit(marker)
+            return
+        hit = self.syllable_at(pos)
+        if hit:
+            key, edge = hit
+            self.range_started.emit()
+            self.selected.emit(*key)
+            if edge is not None:
+                i, j = key
+                word = self.model.lines[i]["words"][j]
+                self.syllable_drag = i, j, edge
+                self.drag = [word["start"], word["end"]]
+                self.origin = pos.x()
             return
         for key, item, rect in self.blocks():
             if rect.contains(pos):
@@ -267,6 +330,25 @@ class Timeline(QWidget):
     def mouseMoveEvent(self, event):
         x = event.position().x()
         if self.drag:
+            if self.syllable_drag:
+                i, j, edge = self.syllable_drag
+                line = self.model.lines[i]
+                words = line["words"].copy()
+                original = words[j]["syllables"][edge-1]["end"]
+                at = original + round((x-self.origin)/self.scale, 3)
+                if self.snap and not event.modifiers() & Qt.AltModifier:
+                    target = vocal_edge(self.tracks.get("Vocals", []), at, 0)
+                    parts = words[j]["syllables"]
+                    if parts[edge-1]["start"] < target < parts[edge]["end"]:
+                        at = target
+                try:
+                    words[j] = move_boundary(words[j], edge, at)
+                except ValueError:
+                    return
+                self.preview_lines[i] = dict(line, words=words)
+                self.boundary_preview.emit(words[j]["syllables"][edge-1]["end"])
+                self.update()
+                return
             if self.range_drag:
                 self.moved |= abs(x - self.origin) >= 3
                 if self.moved:
@@ -295,6 +377,10 @@ class Timeline(QWidget):
                     self.drag[edge] = target
             self.update()
             return
+        hit = self.syllable_at(event.position())
+        if hit:
+            self.setCursor(Qt.SizeHorCursor if hit[1] is not None else Qt.PointingHandCursor)
+            return
         if self.marker_at(event.position()) is not None:
             self.setCursor(Qt.PointingHandCursor)
             return
@@ -307,6 +393,13 @@ class Timeline(QWidget):
 
     def mouseReleaseEvent(self, event):
         if self.drag and event.button() == Qt.LeftButton:
+            if self.syllable_drag:
+                i, j, _ = self.syllable_drag
+                line = self.preview_lines.get(i)
+                self.cancel_range_drag()
+                if line:
+                    self.syllables_changed.emit(i, j, line["words"][j]["syllables"])
+                return
             if self.range_drag:
                 key = self.range_drag
                 self.cancel_range_drag()
