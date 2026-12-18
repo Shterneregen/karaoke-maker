@@ -58,6 +58,9 @@ class Timeline(QWidget):
     extended = Signal(int, int)
     seek = Signal(float)
     changed = Signal(float, float)
+    shifted = Signal(int)
+    range_started = Signal()
+    shift_preview = Signal(int)
     zoomed = Signal(int)
 
     def __init__(self, model):
@@ -70,10 +73,13 @@ class Timeline(QWidget):
         self.issues = {}
         self.interval = None
         self.drag = None
+        self.range_drag = None
+        self.preview_lines = {}
         self.snap = False
         self.setMinimumHeight(180)
         self.setMouseTracking(True)
-        self.setToolTip("Drag a block to move it or an edge to resize. Scroll to zoom, Shift+scroll to pan.")
+        self.setToolTip("Shift+click to select a range, then drag any selected word. "
+                        "Drag a single block edge to resize. Scroll to zoom, Shift+scroll to pan.")
 
     def pan(self, left):
         self.left = max(0, min(left, self.model.duration - self.span))
@@ -114,6 +120,7 @@ class Timeline(QWidget):
 
     def blocks(self):
         for i, line in enumerate(self.model.lines):
+            line = self.preview_lines.get(i, line)
             if line["end"] < self.left or line["start"] > self.left + self.span:
                 continue
             for j, item in [(None, line), *enumerate(line["words"])]:
@@ -146,8 +153,8 @@ class Timeline(QWidget):
         a, b = self.drag[:2] if self.drag else (item["start"], item["end"])
         if self.interval:
             (i, j), (k, m) = self.interval
-            a = self.model.lines[i]["words"][j]["start"]
-            b = self.model.lines[k]["words"][m]["end"]
+            a = self.preview_lines.get(i, self.model.lines[i])["words"][j]["start"]
+            b = self.preview_lines.get(k, self.model.lines[k])["words"][m]["end"]
         p.fillRect(QRectF(self.x(a), 23, (b-a)*self.scale, self.height()-101), QColor(255, 207, 70, 24))
         for k, (label, samples) in enumerate(self.tracks.items()):
             mid = int(27 + (k + .5)*h)
@@ -158,10 +165,10 @@ class Timeline(QWidget):
                 p.drawLine(x, mid-a, x, mid+a)
         for key, item, rect in self.blocks():
             active = key == self.selection
-            if active and self.drag:
+            if active and self.drag and not self.range_drag:
                 rect.setLeft(self.x(self.drag[0]))
                 rect.setRight(self.x(self.drag[1]))
-            in_range = key[1] is not None and self.interval and self.interval[0] <= key <= self.interval[1]
+            in_range = self.in_range(key)
             flagged = key in self.issues
             fill = "#803345" if flagged else "#60491b" if active or in_range else "#463262"
             border = "#ffcf46" if active or in_range else "#ff879b" if flagged else "#9669c9"
@@ -189,6 +196,15 @@ class Timeline(QWidget):
             return 1
         return None
 
+    def in_range(self, key):
+        return key[1] is not None and self.interval and self.interval[0] <= key <= self.interval[1]
+
+    def cancel_range_drag(self):
+        if self.range_drag:
+            self.drag = self.range_drag = None
+            self.preview_lines.clear()
+            self.update()
+
     def mousePressEvent(self, event):
         pos = event.position()
         if pos.x() < 90 or event.button() != Qt.LeftButton:
@@ -202,6 +218,16 @@ class Timeline(QWidget):
                 self.origin = pos.x()
                 self.original = item["start"], item["end"]
                 self.drag = list(self.original)
+                if self.in_range(key):
+                    self.range_drag = key
+                    self.offset_ms = 0
+                    self.moved = False
+                    try:
+                        self.limits = self.model.shift_limits(*self.interval)
+                    except ValueError:
+                        self.limits = (0, 0)
+                    self.range_started.emit()
+                    return
                 self.selected.emit(*key)
                 return
         self.seek.emit(min(self.model.duration, self.left + (pos.x()-90)/self.scale))
@@ -209,6 +235,17 @@ class Timeline(QWidget):
     def mouseMoveEvent(self, event):
         x = event.position().x()
         if self.drag:
+            if self.range_drag:
+                self.moved |= abs(x - self.origin) >= 3
+                if self.moved:
+                    low, high = self.limits
+                    delta = round((x - self.origin) * 1000 / self.scale)
+                    self.offset_ms = max(low, min(delta, high))
+                    lines = self.model.shifted_lines(*self.interval, self.offset_ms)
+                    self.preview_lines = dict(enumerate(lines, self.interval[0][0]))
+                    self.shift_preview.emit(self.offset_ms)
+                    self.update()
+                return
             delta = round((x - self.origin) / self.scale, 3)
             a, b = self.original
             if self.edge_index is None:
@@ -226,14 +263,23 @@ class Timeline(QWidget):
                     self.drag[edge] = target
             self.update()
             return
-        for _, _, rect in self.blocks():
+        for key, _, rect in self.blocks():
             if x >= 90 and rect.contains(event.position()):
-                self.setCursor(Qt.SizeHorCursor if self.edge(rect, x) is not None else Qt.OpenHandCursor)
+                resize = not self.in_range(key) and self.edge(rect, x) is not None
+                self.setCursor(Qt.SizeHorCursor if resize else Qt.OpenHandCursor)
                 return
         self.setCursor(Qt.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
         if self.drag and event.button() == Qt.LeftButton:
+            if self.range_drag:
+                key = self.range_drag
+                self.cancel_range_drag()
+                if self.moved:
+                    self.shifted.emit(self.offset_ms)
+                else:
+                    self.selected.emit(*key)
+                return
             a, b = self.drag
             self.drag = None
             if (a, b) != self.original:

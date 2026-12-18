@@ -20,6 +20,66 @@ class FragmentTests(unittest.TestCase):
                 {"word": "four", "start": 3.5, "end": 4}]}]
         self.model = TimingEditor(self.lines, 5)
 
+    def test_range_shift_preserves_pauses_and_replays_in_one_step(self):
+        self.lines[0]["words"][0]["end"] = 1.25
+        self.lines[1]["words"][1]["start"] = 3.75
+        model = TimingEditor(self.lines, 5)
+        first, last = (0, 1), (1, 0)
+        self.assertEqual(model.shift_limits(first, last), (-250, 250))
+        for invalid in (-251, 251, 1.5):
+            with self.assertRaises(ValueError):
+                model.shift_range(first, last, invalid)
+        model.shift_range(first, last, 0)
+        self.assertFalse(model.history)
+        self.assertEqual(model.lines, self.lines)
+        model.shift_range(first, last, -123)
+        a, b = model.lines
+        self.assertEqual((a["start"], a["end"], b["start"], b["end"]), (1, 1.877, 2.877, 4))
+        self.assertEqual(a["words"][1]["start"], 1.377)
+        self.assertEqual(b["words"][0]["end"], 3.377)
+        self.assertEqual(a["words"][0], self.lines[0]["words"][0])
+        self.assertEqual(b["words"][1], self.lines[1]["words"][1])
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "karaoke.words.json"
+            write_json(path, {"lines": self.lines})
+            draft = TimingDraft(path)
+            draft.write(model)
+            restored = draft.restore(TimingEditor(self.lines, 5))
+            self.assertEqual(restored.lines, model.lines)
+            restored.undo()
+            self.assertEqual(restored.lines, self.lines)
+            self.assertFalse(restored.history)
+            restored.redo()
+            self.assertEqual(restored.lines, model.lines)
+
+    def test_range_shift_respects_line_padding_and_recording_edges(self):
+        self.model.lines[0]["start"] = .9
+        self.model.lines[1]["end"] = 4.1
+        first, last = (0, 0), (1, 1)
+        self.assertEqual(self.model.shift_limits(first, last), (-900, 900))
+        self.model.shift_range(first, last, 900)
+        self.assertEqual(self.model.lines[-1]["end"], 5)
+        self.assertEqual(self.model.lines[-1]["words"][-1]["end"], 4.9)
+        with self.assertRaises(ValueError):
+            self.model.shift_range(first, last, 1)
+        self.model.shift_range(first, last, -1800)
+        self.assertEqual(self.model.lines[0]["start"], 0)
+        with self.assertRaises(ValueError):
+            self.model.shift_range(first, last, -1)
+
+    def test_range_shift_rejects_internal_overlap_and_locked_ranges(self):
+        self.assertEqual(self.model.shift_limits((0, 1), (1, 0)), (0, 0))
+        self.model.lines[0]["words"][1]["start"] = 1.4
+        with self.assertRaises(ValueError):
+            self.model.shift_range((0, 0), (0, 1), 10)
+        self.assertFalse(self.model.history)
+
+    def test_exact_contact_with_fractional_neighbor(self):
+        self.model.lines[0]["words"][0]["end"] = 1.2000000000000002
+        self.model.shift_range((0, 1), (1, 0), -300)
+        a, b = self.model.lines[0]["words"]
+        self.assertEqual(a["end"], b["start"])
+
     def test_quality_checks_timing_and_optional_vocals(self):
         self.assertEqual(timing_issues(self.lines, 5), {})
         samples = [20]*500

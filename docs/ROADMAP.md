@@ -1,6 +1,6 @@
 # KaraokeMaker roadmap
 
-This checklist covers the Windows desktop app through commit `c6a94c4`.
+This checklist covers the Windows desktop app, including [word range moves](EDITOR.md#move-a-word-range).
 Checked items are implemented. Open items are proposed work in priority order.
 Version labels describe planning milestones, not published releases.
 See the [README](../README.md) for setup and usage.
@@ -39,10 +39,10 @@ See the [README](../README.md) for setup and usage.
 
 ### 1. Move a selected range
 
-- [ ] Reuse Shift+click range selection for dragging and precise time offsets across lines.
-- [ ] Preserve word durations and internal pauses. Prevent overlaps and moves outside the recording.
-- [ ] Update line boundaries, preview and sync checks after each move.
-- [ ] Verify a move is one undo step and survives draft recovery, save and reopen.
+- [x] Reuse Shift+click range selection for dragging and precise time offsets across lines.
+- [x] Preserve word durations and internal pauses. Prevent overlaps and moves outside the recording.
+- [x] Update line boundaries, preview and sync checks after each move.
+- [x] Verify a move is one undo step and survives draft recovery, save and reopen.
 
 ### 2. Reuse and review lyrics
 

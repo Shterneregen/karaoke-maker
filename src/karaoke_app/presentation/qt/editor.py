@@ -7,7 +7,7 @@ from PySide6.QtGui import QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QInputDialog, QLabel, QMenu,
-    QListWidget, QMessageBox, QSizePolicy, QSlider, QVBoxLayout, QWidget,
+    QListWidget, QMessageBox, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor, display_time
@@ -142,7 +142,7 @@ class Editor(QWidget):
         self.space.setAutoRepeat(False)
         self.space.activated.connect(self.space_pressed)
         self.escape = QShortcut("Esc", self)
-        self.escape.activated.connect(self.cancel_taps)
+        self.escape.activated.connect(self.escape_pressed)
         controls.addWidget(self.play)
         self.next_line = button("Next", lambda: self.step(1))
         self.previous_line = button("Prev", lambda: self.step(-1))
@@ -188,6 +188,12 @@ class Editor(QWidget):
         options = QHBoxLayout()
         side.addLayout(options)
         options.addWidget(self.adjust)
+        self.offset_label = QLabel("Offset")
+        options.addWidget(self.offset_label)
+        limit = round(self.model.duration * 1000)
+        self.offset = QSpinBox(minimum=-limit, maximum=limit, suffix=" ms")
+        self.offset.setToolTip("Negative moves earlier, positive moves later. Step by 1 ms.")
+        options.addWidget(self.offset)
         self.loop = QCheckBox("Loop preview")
         options.addWidget(self.loop)
         actions = QHBoxLayout()
@@ -197,11 +203,16 @@ class Editor(QWidget):
         actions.addWidget(self.preview_button)
         self.apply_button = button("Apply timing", lambda: self.change(self.start.value(), self.end.value()), True)
         actions.addWidget(self.apply_button)
+        self.shift_button = button("Shift range", lambda: self.shift_range(self.offset.value()), True)
+        actions.addWidget(self.shift_button)
         self.timeline = Timeline(self.model)
         self.timeline.selected.connect(self.select)
         self.timeline.extended.connect(self.extend)
         self.timeline.seek.connect(self.seek)
         self.timeline.changed.connect(self.change)
+        self.timeline.range_started.connect(self.pause_range)
+        self.timeline.shift_preview.connect(self.show_shift)
+        self.timeline.shifted.connect(self.shift_range)
         review = QHBoxLayout()
         layout.addLayout(review)
         self.quality = QLabel()
@@ -468,8 +479,24 @@ class Editor(QWidget):
             self.text_actions["delete"].setEnabled(False)
         for control in (self.start, self.end, self.apply_button):
             control.setEnabled(not range_selected)
+        self.adjust.setVisible(not range_selected)
+        self.apply_button.setVisible(not range_selected)
+        for control in (self.offset_label, self.offset, self.shift_button):
+            control.setVisible(range_selected)
         issues = [reason for key, reason in self.timeline.issues.items() if first <= key <= last]
         hint = "Shift+click another word to select a range"
+        if range_selected:
+            try:
+                low, high = self.model.shift_limits(first, last)
+                hint = (f"Drag selected words or shift by {low:+d} to {high:+d} ms."
+                        if low != high else "No gap available. Include adjacent words to move this range.")
+                movable = low != high
+            except ValueError as exc:
+                hint = str(exc)
+                movable = False
+            self.offset.setEnabled(movable)
+            self.shift_button.setEnabled(movable)
+            self.shift_button.setToolTip(hint)
         message = issues[0] if issues else hint
         if len(issues) > 1:
             message += f" (+{len(issues)-1})"
@@ -482,9 +509,14 @@ class Editor(QWidget):
             scope = "range" if range_selected else "line" if self.word is None else "word"
             self.realign.setText(f"Force align {scope}")
 
-    def extend(self, row, col):
+    def pause_range(self):
         self.cancel_taps()
         self.player.pause()
+        self.preview_timer.stop()
+        self.until = None
+
+    def extend(self, row, col):
+        self.pause_range()
         anchor = (self.index, self.word if self.word is not None else 0)
         first, last = sorted((anchor, (row, col)))
         try:
@@ -493,11 +525,38 @@ class Editor(QWidget):
             self.status.setText(str(exc))
             return
         self.timeline.interval = first, last
+        self.offset.setValue(0)
         self.start.setValue(self.model.lines[first[0]]["words"][first[1]]["start"])
         self.end.setValue(self.model.lines[last[0]]["words"][last[1]]["end"])
         self.selection_label.setText(f"{len(keys)} WORDS" if len(keys) > 1 else "1 WORD")
         self.selection_info()
         self.timeline.update()
+
+    def show_shift(self, offset_ms):
+        self.status.setText(f"Range offset {offset_ms:+d} ms")
+
+    def escape_pressed(self):
+        if self.timeline.range_drag:
+            self.timeline.cancel_range_drag()
+            self.status.setText("Range move cancelled.")
+        else:
+            self.cancel_taps()
+
+    def shift_range(self, offset_ms):
+        if not self.timeline.interval:
+            return
+        first, last = self.timeline.interval
+        try:
+            self.model.shift_range(first, last, offset_ms)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        if offset_ms:
+            self.edited()
+            self.select(*first, last)
+            self.show_shift(offset_ms)
+        else:
+            self.status.setText("Range unchanged. Check available space.")
 
     def start_alignment(self):
         if self.alignment or not self.vocals:
@@ -664,7 +723,8 @@ class Editor(QWidget):
             self.draft_status.setText("Draft retained")
             self.draft_status.setToolTip(str(exc))
 
-    def select(self, index, word=None):
+    def select(self, index, word=None, last=None):
+        self.timeline.cancel_range_drag()
         self.player.pause()
         self.index, self.word = index, word
         self.selection_label.setText(f"LINE {index+1:02}")
@@ -677,6 +737,8 @@ class Editor(QWidget):
         self.end.setValue(item["end"])
         self.selection_info()
         self.seek(item["start"])
+        if last is not None:
+            self.extend(*last)
 
     def populate_words(self):
         self.choice.clear()

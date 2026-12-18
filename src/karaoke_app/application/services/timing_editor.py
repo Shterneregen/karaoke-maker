@@ -1,6 +1,7 @@
 """Editable timing snapshots and non-destructive project export."""
 from copy import deepcopy
 from hashlib import sha256
+from math import ceil, floor
 from pathlib import Path
 import re
 import shutil
@@ -156,6 +157,8 @@ class TimingEditor:
 
     def _selection_after(self, command, after):
         index, word = command[:2]
+        if command[2] == "shift":
+            return index, word, command[3]
         if command[2] != "text":
             return index, word
         action = command[3]
@@ -216,8 +219,7 @@ class TimingEditor:
             self.history.append((first, before, after, command))
             self.lines[first:index + 2] = after
 
-    def fragment(self, first, last):
-        """Bound the search by unselected neighbors and a little context in gaps."""
+    def _range(self, first, last):
         i, j = first
         k, m = last
         if not (0 <= i <= k < len(self.lines) and first <= last
@@ -228,11 +230,80 @@ class TimingEditor:
         keys = [(row, col) for row in range(i, k+1) for col in range(len(self.lines[row]["words"]))
                 if first <= (row, col) <= last]
         words = [self.lines[row]["words"][col] for row, col in keys]
+        return keys, words, *self._range_bounds(first, last)
+
+    def _range_bounds(self, first, last):
+        i, j = first
+        k, m = last
         left = self.lines[i]["words"][j-1]["end"] if j else (self.lines[i-1]["end"] if i else 0)
         if m+1 < len(self.lines[k]["words"]):
             right = self.lines[k]["words"][m+1]["start"]
         else:
             right = self.lines[k+1]["start"] if k+1 < len(self.lines) else self.duration
+        return max(0, left), min(self.duration, right)
+
+    def shift_limits(self, first, last):
+        """Return inclusive whole-millisecond limits for a rigid move, including line padding."""
+        keys, words, left, right = self._range(first, last)
+        previous = None
+        for (row, col), word in zip(keys, words):
+            line = self.lines[row]
+            start = word["start"] if col else line["start"]
+            end = word["end"] if col+1 < len(line["words"]) else line["end"]
+            if not (line["start"] <= word["start"] < word["end"] <= line["end"]
+                    and (previous is None or previous <= start)):
+                raise ValueError("Fix overlapping or invalid timings inside the range first.")
+            previous = end
+        i, j = first
+        start = words[0]["start"] if j else self.lines[i]["start"]
+        # Tolerate floating-point noise at exact millisecond boundaries.
+        low = ceil((left-start)*1000 - 1e-8)
+        high = floor((right-previous)*1000 + 1e-8)
+        if not low <= 0 <= high:
+            raise ValueError("Fix overlaps with neighbors or recording boundaries first.")
+        return low, high
+
+    def shifted_lines(self, first, last, offset_ms):
+        """Build a preview without touching the model or undo history."""
+        i, j = first
+        k, m = last
+        left, right = self._range_bounds(first, last)
+
+        def move(t):
+            # Keep exact neighbor timestamps when a rounded move touches a boundary.
+            return max(left, min(right, round(t + offset_ms / 1000, 12)))
+
+        result = []
+        for row in range(i, k+1):
+            line = self.lines[row]
+            words = line["words"].copy()
+            begin = j if row == i else 0
+            stop = m+1 if row == k else len(words)
+            for col in range(begin, stop):
+                word = words[col]
+                words[col] = dict(word, start=move(word["start"]), end=move(word["end"]))
+            result.append(dict(line, words=words,
+                               start=move(line["start"]) if begin == 0 else line["start"],
+                               end=move(line["end"]) if stop == len(words) else line["end"]))
+        return result
+
+    def shift_range(self, first, last, offset_ms):
+        low, high = self.shift_limits(first, last)
+        if type(offset_ms) is not int or not low <= offset_ms <= high:
+            raise ValueError(f"Choose an offset between {low:+d} and {high:+d} ms.")
+        if offset_ms == 0:
+            return
+        i, j = first
+        stop = last[0]+1
+        before = self.lines[i:stop]
+        after = self.shifted_lines(first, last, offset_ms)
+        self.history.append((i, before, after, (i, j, "shift", last, offset_ms)))
+        self.redo_history.clear()
+        self.lines[i:stop] = after
+
+    def fragment(self, first, last):
+        """Bound the search by unselected neighbors and a little context in gaps."""
+        keys, words, left, right = self._range(first, last)
         start = max(0, left, words[0]["start"] - .35)
         end = min(self.duration, right, words[-1]["end"] + .35)
         if start >= end:
@@ -269,6 +340,8 @@ class TimingEditor:
         index, word_index = command[:2]
         self.lines[first:first + len(after)] = before
         self.redo_history.append(edit)
+        if command[2] == "shift":
+            return index, word_index, command[3]
         return index, word_index
 
     def redo(self):
@@ -334,6 +407,10 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration)
         try:
             for command in data["edits"]:
+                if len(command) == 5 and command[2] == "shift":
+                    index, word, _, last, offset_ms = command
+                    restored.shift_range((index, word), tuple(last), offset_ms)
+                    continue
                 if len(command) == 5 and command[2] == "text":
                     index, word, _, action, text = command
                     restored.edit_text(index, word, action, text)

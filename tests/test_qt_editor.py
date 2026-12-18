@@ -11,6 +11,73 @@ from karaoke_app.core.helpers import read_json, write_json
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "Requires the app environment")
 class EditorTests(unittest.TestCase):
+    def test_drag_range_offset_and_reopen(self):
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtMultimedia import QMediaPlayer
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from karaoke_app.infrastructure.media.player import load_recording
+        from karaoke_app.presentation.qt.editor import Editor
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder, patch.object(QMediaPlayer, "setSource"), \
+                patch("karaoke_app.presentation.qt.editor.envelope", return_value=[]):
+            root = Path(folder)
+            path = root / "song/transcript/karaoke.words.json"
+            path.parent.mkdir(parents=True)
+            audio = root / "song/stems/instrumental.wav"
+            audio.parent.mkdir()
+            with wave.open(str(audio), "wb") as track:
+                track.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+                track.writeframes(bytes(80000))
+            lines = [dict(text="A B", start=1, end=2, words=[
+                dict(word="A", start=1, end=1.2), dict(word="B", start=1.5, end=2)]),
+                dict(text="C D", start=3, end=4, words=[
+                    dict(word="C", start=3, end=3.5), dict(word="D", start=3.8, end=4)])]
+            write_json(path, {"lines": lines})
+            editor = Editor(path, root, None, None)
+            try:
+                editor.setAttribute(Qt.WA_DontShowOnScreen)
+                editor.show()
+                app.processEvents()
+                timeline = editor.timeline
+                timeline.zoom(5)
+                y = timeline.height()-20
+                a, b = [QPoint(round(timeline.x(t)), y) for t in (1.75, 3.25)]
+                QTest.mouseClick(timeline, Qt.LeftButton, pos=b)
+                QTest.mouseClick(timeline, Qt.LeftButton, Qt.ShiftModifier, pos=a)
+                interval = ((0, 1), (1, 0))
+                self.assertEqual(timeline.interval, interval)
+                self.assertTrue(editor.offset.isVisible())
+                moved = a + QPoint(round(timeline.scale*.6), 0)
+                QTest.mousePress(timeline, Qt.LeftButton, pos=a)
+                QTest.mouseMove(timeline, moved)
+                self.assertEqual(editor.model.lines, lines)
+                self.assertEqual(timeline.preview_lines[1]["start"], 3.3)
+                QTest.mouseRelease(timeline, Qt.LeftButton, pos=moved)
+                self.assertEqual(editor.model.lines[0]["end"], 2.3)
+                self.assertEqual(len(editor.model.history), 1)
+                editor.undo.click()
+                self.assertEqual(editor.model.lines, lines)
+                editor.redo.click()
+                self.assertEqual(timeline.interval, interval)
+                editor.offset.setValue(1)
+                editor.shift_button.click()
+                self.assertEqual(len(editor.model.history), 1)
+                editor.offset.setValue(-127)
+                editor.shift_button.click()
+                self.assertEqual((editor.start.value(), editor.end.value()), (1.673, 3.673))
+                self.assertEqual(editor.scrub.value(), 1673)
+                self.assertTrue(editor.draft_timer.isActive())
+                self.assertTrue(editor.save())
+                self.assertEqual(load_recording(editor.path)[0], editor.model.lines)
+                self.assertEqual(read_json(path)["lines"], lines)
+                self.assertIn("[00:03.17] C D", editor.path.with_name("karaoke.lrc").read_text())
+            finally:
+                editor.model.history.clear()
+                editor.leave()
+                editor.close()
+
     def test_edit_lyrics_recover_and_export(self):
         from PySide6.QtMultimedia import QMediaPlayer
         from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox

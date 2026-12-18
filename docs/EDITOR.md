@@ -18,6 +18,15 @@ Open a project card or choose **Edit timings** in Player to start at the current
 - Use **Prev** and **Next** to step through lines. Set playback speed from 0.5× to 2× and click **Preview selection** to audition the timing fields before applying them. Enable **Loop preview** to repeat. **Space** pauses playback or resumes normal playback at the selected speed. Preview speed does not affect the exported song.
 - **Ctrl+Z** undoes an edit and **Ctrl+Y** redoes it. **Ctrl+S** saves a separate edited project and clears the edit history.
 
+## Move a word range
+
+1. Click a word on the timeline and **Shift+click** another word. You can select in either direction and across lines.
+2. Drag any highlighted word to move the selection. Watch the signed offset while dragging. Release to apply or press **Esc** before releasing to cancel.
+3. For an exact adjustment, enter a signed **Offset** in milliseconds and click **Shift range**. For example, if the lyrics appear 120 ms late, enter `-120`. Positive values move the words later.
+4. Use **Preview selection** to listen. **Ctrl+Z** and **Ctrl+Y** undo and redo the entire move. Click a word without dragging to return to single-word editing.
+
+Word durations, pauses and line padding move together. Dragging stops at neighboring words or the recording boundaries. A typed offset outside the available space is rejected. If there is no gap, include more words in the selection. Fix any overlaps inside the selection before moving it.
+
 ## Review and realign a fragment
 
 **Sync checks** shows the percentage of words that pass the editor's checks. The score is a heuristic. A word can pass even if the singer performed a different lyric at that time. The editor flags overlaps, invalid intervals, words outside their line, durations below 65 ms or above 2.5 seconds, and unusually quiet or late vocals. **Timing only** means the editor has no vocal waveform to compare yet.
