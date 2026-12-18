@@ -124,6 +124,54 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_forced_syllables_scope_history_and_stale_results(self):
+        from threading import Event
+        from karaoke_app.application.services.timing_editor import TimingEditor
+
+        self.make_recording()
+        line = dict(text="Hello song", start=0, end=2, words=[
+            dict(word="Hello", start=0, end=1), dict(word="song", start=1, end=2)])
+        write_json(self.path, {"lines": [line]})
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        worker = "karaoke_app.presentation.qt.editor.align_syllables"
+        parts = [dict(text="Hel", start=0, end=.73), dict(text="lo", start=.73, end=1)]
+        result = ([(0, 0, parts)], 0)
+        try:
+            editor.select(0, 0)
+            with patch(worker, return_value=result) as align:
+                editor.align_parts.trigger()
+                self.assertFalse(editor.align_song.isEnabled())
+                self.wait(lambda: editor.alignment is not None)
+            self.assertEqual(len(align.call_args.args[2]), 1)
+            self.assertTrue(editor.show_parts.isChecked())
+            self.assertEqual(editor.model.lines[0]["words"][0]["syllables"], parts)
+            self.assertEqual(len(editor.model.history), 1)
+            editor.autosave()
+            self.assertEqual(editor.draft.restore(TimingEditor([line], 2)).lines, editor.model.lines)
+            editor.undo.click()
+            self.assertEqual(len(editor.model.lines[0]["words"][0]["syllables"]), 1)
+            editor.redo.click()
+            self.assertEqual(editor.model.lines[0]["words"][0]["syllables"], parts)
+            editor.undo.click()
+            ready = Event()
+
+            def delayed(*args):
+                ready.wait(2)
+                return result
+
+            with patch(worker, side_effect=delayed) as align:
+                editor.align_song.trigger()
+                editor.select(0, 1)
+                ready.set()
+                self.wait(lambda: editor.alignment is not None)
+            self.assertEqual(len(align.call_args.args[2]), 2)
+            self.assertIn("discarded", editor.status.text())
+            self.assertFalse(editor.model.history)
+        finally:
+            editor.model.history.clear()
+
     def test_syllable_track_drag_autosave_and_reopen(self):
         from PySide6.QtCore import Qt, QPoint
         from PySide6.QtTest import QTest

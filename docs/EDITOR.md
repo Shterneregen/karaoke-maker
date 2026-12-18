@@ -48,6 +48,16 @@ Comparison pauses playback and leaves both versions, edit history and the active
 
 Automatic splitting uses Russian and English spelling rules and initially assigns equal time to each syllable. Listen for sustained notes and adjust the dividers to the singer. Existing multi-segment words are skipped. A whole-song split counts as one **Ctrl+Z** step. **Ctrl+Y**, draft recovery and **Save copy** preserve the applied divisions and timings. The plain lyrics and LRC contain no extra separators.
 
+## Align syllables to vocals
+
+1. Open a project with an isolated `vocals.wav` track. If the commands are disabled because vocals are missing, use **Player → Recalculate timings** with the original recording first.
+2. Select a word, line or range and choose **Syllables → Force align syllables in word**, **line** or **range**. To process every timed word at once, choose **Force align syllables in entire song**. You can start with unsplit words.
+3. Keep the selection and edits unchanged until processing finishes. Review the updated and skipped counts above the timeline. Use **Progressive** highlighting and **Preview selection** to listen, then [adjust dividers](#time-syllables) if needed. **Ctrl+Z** undoes the entire run. Applied changes are included in draft recovery and **Save copy**.
+
+The editor uses the existing text divisions where present and suggests missing ones from spelling. Wav2Vec2 CTC aligns letters to English or Russian vocals. The first letter of each following syllable estimates its onset. The editor maps those times to the backing track, preserving word boundaries, lyrics and internal pauses. This can move previously hand-timed dividers. Save a copy first if you want to compare versions.
+
+Weak or incomplete matches and results that would leave a syllable shorter than 35 ms keep their previous timings. If many words are skipped, check the word timings and vocal track first. For long or dense recordings, align smaller sections. The vocal window including context must fit within 10 minutes.
+
 ## Adjust timings
 
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.

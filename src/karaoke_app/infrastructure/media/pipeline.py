@@ -798,18 +798,26 @@ def _whisper(vocals, language, transcript_json, cfg, tools_python, device, compu
     return read_json(transcript_json)
 
 
-def _forced_segments(text: str, language: str, vocals: Path, python: Path, device: str, log: LogFn) -> list:
-    lines = [line for line in text.splitlines() if line.strip()]
-    words = [word for line in lines for word in line.split()]
+def _ctc_times(words, language, vocals, python, device, log, *, characters=False):
     if not words:
         raise PipelineError("No lyrics to align.")
     with TemporaryDirectory() as work:
         request, output = Path(work) / "words.json", Path(work) / "times.json"
         request.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
-        _run([python, Path(__file__).with_name("ctc_runner.py"), vocals, request, output, language, device], log)
+        cmd = [python, Path(__file__).with_name("ctc_runner.py"), vocals, request, output, language, device]
+        if characters:
+            cmd.append("--characters")
+        _run(cmd, log)
         times = json.loads(output.read_bytes())
     if not isinstance(times, list) or len(times) != len(words):
         raise PipelineError("Incomplete word timings.")
+    return times
+
+
+def _forced_segments(text: str, language: str, vocals: Path, python: Path, device: str, log: LogFn) -> list:
+    lines = [line for line in text.splitlines() if line.strip()]
+    words = [word for line in lines for word in line.split()]
+    times = _ctc_times(words, language, vocals, python, device, log)
     previous = 0.
     segments = []
     cursor = 0

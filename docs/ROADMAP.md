@@ -56,6 +56,7 @@ See the [README](../README.md) for setup and usage.
 
 - [x] Store timed segments on every word in schema v2 and migrate older projects with a backup.
 - [x] Suggest syllable boundaries and allow manual corrections with undo and draft recovery.
+- [x] [Align syllable boundaries to vocals](EDITOR.md#align-syllables-to-vocals) for selected words, lines, ranges or the whole song.
 - [x] Share segment-based progressive highlighting across Editor, Player, Design, ASS and MP4.
 
 ## v0.9 · Improve automatic synchronization

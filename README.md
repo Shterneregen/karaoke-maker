@@ -28,7 +28,7 @@ Use `.\run_qt.bat` for subsequent launches. The PySide6 desktop preview supports
 | [Installation and settings](docs/SETUP.md) | Check dependencies, configure processing and troubleshoot setup. |
 | [Create a project](docs/CREATING.md) | Use local audio, YouTube, external instrumentals and automatic lyrics alignment. |
 | [Projects and versions](docs/PROJECTS.md) | Manage versions, [compare lyrics and timings](docs/EDITOR.md#compare-versions) and learn about [schema v2 migration and backups](docs/PROJECTS.md#transcript-migration). |
-| [Editor 3.0](docs/EDITOR.md) | [Time syllables](docs/EDITOR.md#time-syllables), [find and replace lyrics](docs/EDITOR.md#find-and-replace), [mark sections](docs/EDITOR.md#section-markers), [copy a chorus](docs/EDITOR.md#copy-a-timed-fragment), [shift a range](docs/EDITOR.md#move-a-word-range) and recover drafts. |
+| [Editor 3.0](docs/EDITOR.md) | [Align syllables to vocals](docs/EDITOR.md#align-syllables-to-vocals), [edit syllables](docs/EDITOR.md#time-syllables), [find and replace lyrics](docs/EDITOR.md#find-and-replace), [mark sections](docs/EDITOR.md#section-markers), [copy a chorus](docs/EDITOR.md#copy-a-timed-fragment) and [shift a range](docs/EDITOR.md#move-a-word-range). |
 | [Player and mixer](docs/PLAYER.md) | Mix vocals and backing, enter full screen and send lyrics to another display. |
 | [Design and export](docs/DESIGN_AND_EXPORT.md) | Choose [lyrics layout and highlighting](docs/DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting), save templates and export MP4 or ASS. |
 | [Classic interface](docs/CLASSIC.md) | Follow the Tkinter workflow for generation, playback and editing. |

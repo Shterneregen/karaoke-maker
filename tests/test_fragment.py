@@ -187,6 +187,57 @@ class FragmentTests(unittest.TestCase):
             recovered.redo()
             self.assertEqual(recovered.lines, self.model.lines)
 
+    def test_syllables_align_intact_words_through_nested_maps(self):
+        from karaoke_app.core.config import AppConfig
+        from karaoke_app.core.segments import segmented
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "transcript/karaoke.words.json"
+            path.parent.mkdir()
+            write_json(path, {"language": "en"})
+            folder = root / "alignment"
+            (folder / "previous").mkdir(parents=True)
+            write_json(folder / "time_mapping.json", [[0, 1], [10, 11]])
+            write_json(folder / "previous/time_mapping.json", [[0, 0], [5, 10]])
+            word = segmented(dict(word="Hello!", start=3, end=5))
+            # Clip starts at vocal time .9, and the second syllable starts at 1.3.
+            rows = [[[t, t+.02, .8] for t in (.1, .2, .3, .4, .75)]]
+            with (patch.object(fragment, "_run") as ffmpeg,
+                  patch.object(fragment, "detect_best_runtime"),
+                  patch.object(fragment, "_detect_device", return_value=("cpu", "int8")),
+                  patch.object(fragment, "_ctc_times", return_value=rows) as align):
+                result, skipped = fragment.align_syllables(path, root / "vocals.wav", [(2, 1, word)], AppConfig())
+            self.assertEqual(skipped, 0)
+            cmd = ffmpeg.call_args.args[0]
+            self.assertAlmostEqual(float(cmd[cmd.index("-ss")+1]), .9)
+            self.assertEqual(align.call_args.args[:2], (["Hello!"], "en"))
+            self.assertTrue(align.call_args.kwargs["characters"])
+            self.assertEqual(result, [(2, 1, [dict(text="Hel", start=3, end=3.6),
+                                             dict(text="lo!", start=3.6, end=5)])])
+            self.assertEqual(len(word["syllables"]), 1)
+
+    def test_syllable_alignment_respects_custom_divisions_and_skips_weak_onsets(self):
+        from karaoke_app.core.config import AppConfig
+        from karaoke_app.core.segments import segmented
+
+        word = segmented(dict(word="Music", start=1, end=2, syllables=[
+            dict(text="Mus", start=1, end=1.5), dict(text="ic", start=1.55, end=2)]))
+        frames = [[t, t+.02, .9] for t in (1, 1.1, 1.2, 1.8, 1.9)]
+
+        def align(rows):
+            with patch.object(fragment, "_align_audio", return_value=([rows], lambda t: t)):
+                return fragment.align_syllables(None, None, [(0, 0, word)], AppConfig())
+
+        updates, skipped = align(frames)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(updates[0][2], [dict(text="Mus", start=1, end=1.75),
+                                         dict(text="ic", start=1.8, end=2)])
+        for invalid in [[], frames[:-1], frames[:3]+[[1.8, 1.82, .001]]+frames[4:],
+                        frames[:3]+[[2.1, 2.12, .9], [2.2, 2.22, .9]]]:
+            self.assertEqual(align(invalid), ([], 1))
+        self.assertEqual(word["syllables"][0]["end"], 1.5)
+
     def test_clip_uses_inverse_maps_and_restores_project_time(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

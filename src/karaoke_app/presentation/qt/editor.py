@@ -1,4 +1,5 @@
 from bisect import bisect_left, bisect_right
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from html import escape
@@ -15,8 +16,8 @@ from PySide6.QtWidgets import (
 
 from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingDraft, TimingEditor, display_time
 from karaoke_app.application.services.timing_quality import timing_issues
-from karaoke_app.infrastructure.media.fragment import align_fragment
-from karaoke_app.core.config import APP_DIR
+from karaoke_app.infrastructure.media.fragment import align_fragment, align_syllables
+from karaoke_app.core.config import APP_DIR, load_config
 from karaoke_app.core.syllables import divide_word
 from karaoke_app.infrastructure.media.player import load_recording_with_markers
 from karaoke_app.infrastructure.media.video import VideoOptions, project_links
@@ -318,6 +319,11 @@ class Editor(QWidget):
         menu = QMenu(self.syllable_button)
         self.split_selection = menu.addAction("Split selection automatically", self.auto_syllables)
         menu.addAction("Split entire song automatically", lambda: self.auto_syllables(True))
+        menu.addSeparator()
+        self.align_parts = menu.addAction("Force align syllables", lambda: self.start_alignment(syllables=True))
+        self.align_song = menu.addAction("Force align syllables in entire song",
+                                         lambda: self.start_alignment(syllables=True, whole_song=True))
+        menu.setToolTipsVisible(True)
         menu.addSeparator()
         self.edit_divisions = menu.addAction("Edit word divisions…", self.edit_syllables)
         self.join_parts = menu.addAction("Join syllables", lambda: self.edit_syllables(True))
@@ -687,6 +693,12 @@ class Editor(QWidget):
         self.reason.setText(message)
         self.reason.setToolTip(message + "\n" + hint)
         self.realign.setEnabled(bool(self.vocals and first <= last and not self.alignment))
+        self.align_parts.setText(f"Force align syllables in {scope}")
+        self.align_parts.setEnabled(self.realign.isEnabled())
+        self.align_song.setEnabled(bool(self.vocals and not self.alignment))
+        for action in (self.align_parts, self.align_song):
+            action.setToolTip("Use vocals to retime existing divisions and suggest missing ones. Keeps word edges."
+                              if self.vocals else "Requires vocals.wav. Recalculate timings in Player first.")
         self.realign.setToolTip("Run Forced Alignment on the selection. Undo with Ctrl+Z." if self.vocals
                                  else "Requires vocals.wav. Recalculate timings in Player with the original song first.")
         if not self.alignment:
@@ -745,29 +757,34 @@ class Editor(QWidget):
         else:
             self.status.setText("Range unchanged. Check available space.")
 
-    def start_alignment(self):
+    def start_alignment(self, *, syllables=False, whole_song=False):
         if self.alignment or not self.vocals:
             return
         first, last = self.selected_range()
-        try:
-            _, words, start, end = self.model.fragment(first, last)
-        except ValueError as exc:
-            self.status.setText(str(exc))
-            return
-        self.cancel_taps()
-        self.player.pause()
-        self.preview_timer.stop()
-        self.until = None
-        self.alignment_target = self.path, self.revision, first, last
-        self.alignment = self.pool.submit(align_fragment, self.path, self.vocals, words, start, end)
-        self.realign.setEnabled(False)
-        self.realign.setText(f"Aligning {len(words)}…")
-        self.status.setText("Forced Alignment in progress")
+        if syllables:
+            batch = [(i, j, deepcopy(word)) for i, line in enumerate(self.model.lines)
+                     for j, word in enumerate(line["words"]) if whole_song or first <= (i, j) <= last]
+            worker, args = align_syllables, (batch, load_config())
+            label = "syllables"
+        else:
+            try:
+                _, words, start, end = self.model.fragment(first, last)
+            except ValueError as exc:
+                self.status.setText(str(exc))
+                return
+            worker, args = align_fragment, (words, start, end)
+            label = str(len(words))
+        self.pause_range()
+        self.alignment_target = self.path, self.revision, first, last, syllables
+        self.alignment = self.pool.submit(worker, self.path, self.vocals, *args)
+        self.selection_info()
+        self.realign.setText(f"Aligning {label}…")
+        self.status.setText("Aligning syllables to vocals…" if syllables else "Forced Alignment in progress")
         self.timer.start(100)
 
     def finish_alignment(self):
         job, self.alignment = self.alignment, None
-        path, revision, first, last = self.alignment_target
+        path, revision, first, last, syllables = self.alignment_target
         self.selection_info()
         if (self.path != path or self.revision != revision or self.selected_range() != (first, last)
                 or self.marks is not None or self.timeline.drag):
@@ -775,6 +792,16 @@ class Editor(QWidget):
             return
         before = len(self.model.history)
         try:
+            if syllables:
+                changes, skipped = job.result()
+                count = self.model.set_syllables(changes)
+                if count:
+                    self.edited()
+                    self.selection_info()
+                    self.show_parts.setChecked(True)
+                message = f"Updated {count} words. Skipped {skipped} with weak or invalid timings."
+                self.status.setText(message + (" Ctrl+Z to undo." if count else ""))
+                return
             self.model.apply_alignment(first, last, job.result())
         except Exception as exc:
             self.status.setText(f"Alignment failed: {str(exc)[:100]}")

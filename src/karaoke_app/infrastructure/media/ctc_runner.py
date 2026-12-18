@@ -46,7 +46,7 @@ def emissions(model, audio, device):
     return torch.cat(chunks).log_softmax(-1)
 
 
-def align(path, words, language, device):
+def align(path, words, language, device, *, characters=False):
     if language == "ru":
         model, vocab = russian_model()
     elif language == "en":
@@ -78,6 +78,23 @@ def align(path, words, language, device):
     if len(matches) != len(tokens):
         raise ValueError("Incomplete CTC alignment")
 
+    if characters:
+        # Preserve the CTC word separators. Syllables must not introduce extra silence tokens.
+        result = []
+        for word, span in zip(words, spans):
+            if not span or span[1]-span[0] != sum(c.isalpha() for c in word.lower()):
+                result.append([])
+                continue
+            row = []
+            for match in matches[span[0]:span[1]]:
+                start, end = match.start * 320, match.end * 320
+                # Normalizing nearly silent clips can make noise look like a confident letter.
+                window = signal[max(0, start-640):end+640]
+                score = match.score if window.abs().max().item() >= .001 else 0.
+                row.append([match.start * .02, match.end * .02, score])
+            result.append(row)
+        return result
+
     # Split the preceding interval for punctuation, numbers and out-of-vocabulary words.
     duration = len(signal) / 16000
     starts = [matches[s[0]].start * .02 if s else None for s in spans]
@@ -106,6 +123,7 @@ def align(path, words, language, device):
 
 
 if __name__ == "__main__":
-    audio_path, request, output, lang, device = sys.argv[1:]
-    times = align(audio_path, json.loads(Path(request).read_bytes()), lang, device)
+    audio_path, request, output, lang, device, *options = sys.argv[1:]
+    times = align(audio_path, json.loads(Path(request).read_bytes()), lang, device,
+                  characters="--characters" in options)
     Path(output).write_text(json.dumps(times), encoding="utf-8")
