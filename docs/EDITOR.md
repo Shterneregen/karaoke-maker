@@ -6,6 +6,16 @@ Open a project card or choose **Edit timings** in Player to start at the current
 
 The preview uses the [layout and highlighting](DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting) selected in Design. With **Alternating**, each phrase stays in the same row as it fills with color. The editor keeps the lyrics at the bottom of the preview and updates them as you edit. **Tap sync** temporarily shows the word to mark instead.
 
+## Section markers
+
+1. Move the playhead to the start of a section, including any passage without lyrics.
+2. Open **Markers** and choose **Mark Verse here**, **Mark Chorus here** or **Mark Instrumental here**. The editor numbers each type in playback order.
+3. Click a colored flag on the timeline or pick a section from the list. Use **Alt+Left** and **Alt+Right** or the arrow buttons to jump to the nearest earlier or later marker.
+
+To change a marker's type, jump to it while paused and mark the same position again. To delete it, open **Markers** and choose **Remove** followed by the section name and time.
+
+Markers follow the backing track. Moving or copying lyrics leaves them in place. Marker edits support **Ctrl+Z**, **Ctrl+Y** and draft recovery. **Ctrl+S** saves them in the new version's `transcript/karaoke.words.json`. They appear only in the editor.
+
 ## Edit lyrics
 
 - Select a line in the lyrics list or a word on the timeline. Press **F2** or click **Edit line** / **Edit word**. Spaces separate words. Use **Lyrics → Edit entire line** to replace a line while a word is selected.

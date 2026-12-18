@@ -1,4 +1,4 @@
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from html import escape
@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (
     QListWidget, QMessageBox, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor, display_time
+from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingDraft, TimingEditor, display_time
 from karaoke_app.application.services.timing_quality import timing_issues
 from karaoke_app.infrastructure.media.fragment import align_fragment
 from karaoke_app.core.config import APP_DIR
-from karaoke_app.infrastructure.media.player import load_recording
+from karaoke_app.infrastructure.media.player import load_recording_with_markers
 from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from .timeline import Timeline, aligned_vocals, envelope
 from .forms import button
@@ -70,9 +70,9 @@ class Editor(QWidget):
     def __init__(self, path, output, open_export, back, options=VideoOptions()):
         super().__init__()
         self.path, self.output, self.open_export = path, output, open_export
-        lines, self.audio = load_recording(path)
+        lines, self.audio, markers = load_recording_with_markers(path)
         with wave.open(str(self.audio)) as f:
-            self.model = TimingEditor(lines, f.getnframes()/f.getframerate())
+            self.model = TimingEditor(lines, f.getnframes()/f.getframerate(), markers)
         self.draft = TimingDraft(path)
         self.draft_available = True
         self.draft_timer = QTimer(self)
@@ -106,6 +106,32 @@ class Editor(QWidget):
         self.title = QLabel(path.parent.parent.name)
         self.title.setMinimumWidth(1)
         header.addWidget(self.title, 1)
+        self.marker_menu = button("Markers", lambda: None)
+        menu = QMenu(self.marker_menu)
+        for kind in MARKER_KINDS:
+            menu.addAction(f"Mark {kind} here", lambda section=kind: self.mark_section(section))
+        menu.addSeparator()
+        self.remove_marker = menu.addAction("Remove current marker", self.delete_marker)
+        self.marker_menu.setMenu(menu)
+        self.marker_menu.setToolTip("Set a section at the playhead. Marking the same time changes its type.")
+        header.addWidget(self.marker_menu)
+        self.prev_marker = button("‹", lambda: self.step_marker(-1))
+        self.prev_marker_key = QShortcut("Alt+Left", self)
+        self.prev_marker_key.activated.connect(self.prev_marker.click)
+        self.prev_marker.setToolTip("Previous marker (Alt+Left)")
+        header.addWidget(self.prev_marker)
+        self.marker_list = QComboBox()
+        self.marker_list.setPlaceholderText("Jump to section")
+        self.marker_list.setMinimumWidth(150)
+        self.marker_list.setMaximumWidth(240)
+        self.marker_list.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.marker_list.activated.connect(self.jump_marker)
+        header.addWidget(self.marker_list, 1)
+        self.next_marker = button("›", lambda: self.step_marker(1))
+        self.next_marker_key = QShortcut("Alt+Right", self)
+        self.next_marker_key.activated.connect(self.next_marker.click)
+        self.next_marker.setToolTip("Next marker (Alt+Right)")
+        header.addWidget(self.next_marker)
         self.draft_status = QLabel(objectName="detail")
         header.addWidget(self.draft_status)
         self.undo = button("↶  Undo", self.revert)
@@ -256,6 +282,7 @@ class Editor(QWidget):
         self.timeline.selected.connect(self.select)
         self.timeline.extended.connect(self.extend)
         self.timeline.seek.connect(self.seek)
+        self.timeline.marker_clicked.connect(self.jump_marker)
         self.timeline.changed.connect(self.change)
         self.timeline.range_started.connect(self.pause_range)
         self.timeline.shift_preview.connect(self.show_shift)
@@ -391,6 +418,57 @@ class Editor(QWidget):
         index = max(0, min(len(self.model.lines)-1, self.lyrics.currentRow() + direction))
         self.select(index)
 
+    def refresh_markers(self):
+        self.marker_times = [marker["time"] for marker in self.model.markers]
+        self.marker_list.clear()
+        for at, label in zip(self.marker_times, self.model.marker_labels()):
+            self.marker_list.addItem(f"{label}   {display_time(at)}")
+        self.marker_list.setEnabled(bool(self.marker_times))
+        self.track_marker(self.timeline.time)
+        self.timeline.update()
+
+    def track_marker(self, at):
+        following = bisect_right(self.marker_times, at)
+        self.marker_list.setCurrentIndex(following-1)
+        self.prev_marker.setEnabled(bisect_left(self.marker_times, at) > 0)
+        self.next_marker.setEnabled(following < len(self.marker_times))
+        self.remove_marker.setEnabled(following > 0)
+        if following:
+            self.remove_marker.setText("Remove " + self.marker_list.currentText())
+        else:
+            self.remove_marker.setText("Remove current marker")
+
+    def mark_section(self, kind):
+        try:
+            if self.model.set_marker(self.timeline.time, kind):
+                self.edited(markers_only=True)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.status.setText(f"{kind} at {display_time(self.timeline.time)}")
+
+    def delete_marker(self):
+        index = self.marker_list.currentIndex()
+        if index >= 0 and self.model.set_marker(self.marker_times[index], None):
+            self.edited(markers_only=True)
+            self.status.setText("Marker removed. Ctrl+Z to undo.")
+
+    def step_marker(self, direction):
+        at = self.timeline.time
+        index = (bisect_left(self.marker_times, at)-1 if direction < 0
+                 else bisect_right(self.marker_times, at))
+        self.jump_marker(index)
+
+    def jump_marker(self, index):
+        if self.timeline.drag or not 0 <= index < len(self.marker_times):
+            return
+        at = self.marker_times[index]
+        if not self.play.isEnabled():
+            self.initial_position = at
+        self.seek(at)
+        self.timeline.pan(at - self.timeline.span * .25)
+        self.status.setText(self.marker_list.currentText())
+
     def set_speed(self):
         rate = self.speed.currentData()
         self.player.setPlaybackRate(rate)
@@ -470,6 +548,7 @@ class Editor(QWidget):
         t = ms/1000
         self.clock.setText(display_time(t) + " / " + display_time(self.model.duration)[:-4])
         self.timeline.follow(t)
+        self.track_marker(t)
         if self.marks is not None:
             if ms >= round(self.model.duration*1000):
                 self.cancel_taps()
@@ -484,15 +563,18 @@ class Editor(QWidget):
         self.caption.time = t
         self.caption.update()
 
-    def refresh(self):
+    def refresh(self, markers_only=False):
+        self.refresh_markers()
+        self.undo.setEnabled(bool(self.model.history))
+        self.redo.setEnabled(bool(self.model.redo_history))
+        self.save_button.setEnabled(bool(self.model.history))
+        if markers_only:
+            return
         self.caption.set_lines(self.model.lines, self.model.duration)
         self.caption.time = self.timeline.time
         count = len(self.model.lines)
         self.line_count.setText(f"{count} line" if count == 1 else f"{count} lines")
         self.check_quality()
-        self.undo.setEnabled(bool(self.model.history))
-        self.redo.setEnabled(bool(self.model.redo_history))
-        self.save_button.setEnabled(bool(self.model.history))
 
     def check_quality(self):
         vocals = self.timeline.tracks.get("Vocals")
@@ -766,9 +848,10 @@ class Editor(QWidget):
             self.draft_status.setText("Autosave off · incompatible draft")
             self.draft_status.setToolTip(str(exc))
 
-    def edited(self):
-        self.revision += 1
-        self.refresh()
+    def edited(self, markers_only=False):
+        if not markers_only:
+            self.revision += 1
+        self.refresh(markers_only)
         if not self.draft_available:
             return
         if not self.model.history:
@@ -914,13 +997,19 @@ class Editor(QWidget):
 
     def revert(self):
         selection = self.model.undo()
-        self.edited()
-        self.select(*selection)
+        self.edited(markers_only=selection is None)
+        if selection is not None:
+            self.select(*selection)
+        else:
+            self.status.setText("Marker change undone.")
 
     def repeat_edit(self):
         selection = self.model.redo()
-        self.edited()
-        self.select(*selection)
+        self.edited(markers_only=selection is None)
+        if selection is not None:
+            self.select(*selection)
+        else:
+            self.status.setText("Marker change redone.")
 
     def save(self):
         self.cancel_taps()

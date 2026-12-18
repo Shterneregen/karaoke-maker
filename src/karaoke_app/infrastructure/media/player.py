@@ -156,6 +156,11 @@ class KaraokePlayer:
 
 def load_recording(path: Path, prefer_instrumental=True):
     """Read project data independently of the playback backend."""
+    lines, audio, _ = load_recording_with_markers(path, prefer_instrumental)
+    return lines, audio
+
+
+def load_recording_with_markers(path: Path, prefer_instrumental=True):
     with path.open(encoding="utf-8") as f:
         data = json.load(f)
     lines = []
@@ -175,4 +180,4 @@ def load_recording(path: Path, prefer_instrumental=True):
     audio = _find_audio(path.resolve().parent.parent, data.get("audio", {}), prefer_instrumental)
     if audio is None:
         raise FileNotFoundError("No audio file found in the stems folder.")
-    return lines, audio
+    return lines, audio, data.get("markers", [])

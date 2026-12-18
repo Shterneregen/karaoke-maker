@@ -54,6 +54,7 @@ def envelope(path):
 
 
 class Timeline(QWidget):
+    marker_clicked = Signal(int)
     selected = Signal(int, object)
     extended = Signal(int, int)
     seek = Signal(float)
@@ -128,13 +129,30 @@ class Timeline(QWidget):
                 y = self.height() - (76 if j is None else 38)
                 yield (i, j), item, QRectF(x, y, max(2, self.x(item["end"]) - x - 1), 33)
 
+    def marker_flags(self):
+        labels = list(self.model.marker_labels())
+        for i, marker in enumerate(self.model.markers):
+            x = self.x(marker["time"])
+            right = self.width()
+            if i+1 < len(labels):
+                right = min(right, self.x(self.model.markers[i+1]["time"])-2)
+            if x < self.width() and x >= 90:
+                yield i, labels[i], QRectF(x, 24, max(2, min(132, right-x)), 22)
+
+    def marker_at(self, pos):
+        if 24 <= pos.y() <= 46:
+            return next((i for i, _, rect in self.marker_flags() if rect.contains(pos)), None)
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#13151e"))
         p.setPen(QColor("#c5c6da"))
-        h = (self.height() - 106) / max(1, len(self.tracks))
+        top = 52 if self.model.markers else 27
+        h = (self.height() - top - 79) / max(1, len(self.tracks))
+        if self.model.markers:
+            p.drawText(8, 41, "Sections")
         for k, label in enumerate(self.tracks):
-            p.drawText(8, int(35 + h * (k + .5)), label)
+            p.drawText(8, int(top + 8 + h * (k + .5)), label)
         p.drawText(8, self.height()-54, "Lines")
         p.drawText(8, self.height()-16, "Words")
         p.setClipRect(90, 0, self.width()-90, self.height())
@@ -157,7 +175,7 @@ class Timeline(QWidget):
             b = self.preview_lines.get(k, self.model.lines[k])["words"][m]["end"]
         p.fillRect(QRectF(self.x(a), 23, (b-a)*self.scale, self.height()-101), QColor(255, 207, 70, 24))
         for k, (label, samples) in enumerate(self.tracks.items()):
-            mid = int(27 + (k + .5)*h)
+            mid = int(top + (k + .5)*h)
             p.setPen(QColor("#a77cfb" if label == "Vocals" else "#5ac4fc"))
             for x in range(90, self.width(), 2):
                 i = int((self.left + (x-90)/self.scale)*100)
@@ -182,6 +200,16 @@ class Timeline(QWidget):
             visible = rect.intersected(QRectF(90, 0, self.width()-90, self.height()))
             text = p.fontMetrics().elidedText(label, Qt.ElideRight, max(0, int(visible.width())-10))
             p.drawText(visible, Qt.AlignCenter, text)
+        colors = {"Verse": "#79caff", "Chorus": "#c6a4ff", "Instrumental": "#65dec0"}
+        for i, label, rect in self.marker_flags():
+            color = QColor(colors[self.model.markers[i]["kind"]])
+            p.setPen(color)
+            x = round(rect.x())
+            p.drawLine(x, 46, x, self.height()-78)
+            p.fillRect(rect, color)
+            p.setPen(QColor("#101116"))
+            text = p.fontMetrics().elidedText(label, Qt.ElideRight, max(0, int(rect.width())-8))
+            p.drawText(rect, Qt.AlignCenter, text)
         p.setPen(QColor("#ffdb38"))
         x = round(self.x(self.time))
         p.drawLine(x, 20, x, self.height())
@@ -208,6 +236,10 @@ class Timeline(QWidget):
     def mousePressEvent(self, event):
         pos = event.position()
         if pos.x() < 90 or event.button() != Qt.LeftButton:
+            return
+        marker = self.marker_at(pos)
+        if marker is not None:
+            self.marker_clicked.emit(marker)
             return
         for key, item, rect in self.blocks():
             if rect.contains(pos):
@@ -262,6 +294,9 @@ class Timeline(QWidget):
                 if 0 <= target <= self.model.duration and (target < b if edge == 0 else target > a):
                     self.drag[edge] = target
             self.update()
+            return
+        if self.marker_at(event.position()) is not None:
+            self.setCursor(Qt.PointingHandCursor)
             return
         for key, _, rect in self.blocks():
             if x >= 90 and rect.contains(event.position()):

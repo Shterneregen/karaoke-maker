@@ -89,6 +89,41 @@ class TimingEditorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.editor.edit_text(0, 0, "delete")
 
+    def test_markers_are_absolute_sorted_and_replay_with_lyric_changes(self):
+        markers = [{"time": 3.5, "kind": "Verse"}]
+        model = TimingEditor(self.lines, 5, markers)
+        model.set_marker(0, "Verse")
+        model.edit_text(0, 1, "split")
+        model.set_marker(2.125, "Chorus")
+        self.assertFalse(model.set_marker(2.125, "Chorus"))
+        self.assertEqual(list(model.marker_labels()), ["Verse 1", "Chorus 1", "Verse 2"])
+        model.set_marker(2.125, "Instrumental")
+        model.set_marker(3.5, None)
+        self.assertEqual(len(model.history), 5)
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "karaoke.words.json"
+            write_json(path, {"lines": self.lines, "markers": markers})
+            draft = TimingDraft(path)
+            draft.write(model)
+            restored = draft.restore(TimingEditor(self.lines, 5, markers))
+            self.assertEqual(restored.markers, model.markers)
+            self.assertEqual(restored.lines, model.lines)
+            for _ in range(5):
+                restored.undo()
+            self.assertEqual(restored.markers, markers)
+            self.assertEqual(restored.lines, self.lines)
+            for _ in range(5):
+                restored.redo()
+            self.assertEqual(restored.markers, model.markers)
+            self.assertEqual(restored.lines, model.lines)
+
+    def test_marker_validation_is_atomic(self):
+        for at, kind in [(-1, "Verse"), (5, "Verse"), (float("nan"), "Verse"), (2, "Other")]:
+            with self.assertRaises(ValueError):
+                self.editor.set_marker(at, kind)
+        self.assertFalse(self.editor.markers)
+        self.assertFalse(self.editor.history)
+
     def test_minutes_seconds_and_decimal_comma(self):
         self.assertEqual(parse_time("01:02.345"), 62.345)
         self.assertEqual(parse_time("62,345"), 62.345)

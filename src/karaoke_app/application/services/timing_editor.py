@@ -96,12 +96,53 @@ def _with_words(line, words):
     return dict(line, words=words, text=" ".join(w["word"] for w in words))
 
 
+MARKER_KINDS = ("Verse", "Chorus", "Instrumental")
+
+
 class TimingEditor:
-    def __init__(self, lines, duration):
+    def __init__(self, lines, duration, markers=()):
         self.lines = deepcopy(lines)
         self.duration = duration
         self.history = []
         self.redo_history = []
+        self.markers = []
+        if not isinstance(markers, (list, tuple)):
+            raise ValueError("Invalid project markers.")
+        for marker in markers:
+            if not isinstance(marker, dict) or marker.get("kind") not in MARKER_KINDS:
+                raise ValueError("Unknown section marker.")
+            self.markers.append(dict(marker, time=self._marker_time(marker.get("time"))))
+        self.markers.sort(key=lambda item: item["time"])
+        if len({m["time"] for m in self.markers}) != len(self.markers):
+            raise ValueError("Two section markers share the same position.")
+
+    def _marker_time(self, at):
+        if type(at) not in (int, float) or not 0 <= at < self.duration or round(at, 3) >= self.duration:
+            raise ValueError("Place the marker before the end of the recording.")
+        return round(at, 3)
+
+    def set_marker(self, at, kind):
+        """Set or remove a section at an absolute time on the backing track."""
+        at = self._marker_time(at)
+        after = [m for m in self.markers if m["time"] != at]
+        if kind is not None:
+            if kind not in MARKER_KINDS:
+                raise ValueError("Unknown section marker.")
+            after.append({"time": at, "kind": kind})
+            after.sort(key=lambda item: item["time"])
+        if after == self.markers:
+            return False
+        self.history.append((None, self.markers, after, (None, None, "marker", at, kind)))
+        self.markers = after
+        self.redo_history.clear()
+        return True
+
+    def marker_labels(self):
+        counts = dict.fromkeys(MARKER_KINDS, 0)
+        for marker in self.markers:
+            kind = marker["kind"]
+            counts[kind] += 1
+            yield f"{kind} {counts[kind]}"
 
     def edit_text(self, index, word, action, text=""):
         if not 0 <= index < len(self.lines) or not isinstance(text, str):
@@ -408,9 +449,12 @@ class TimingEditor:
     def undo(self):
         edit = self.history.pop()
         first, before, after, command = edit
+        self.redo_history.append(edit)
+        if command[2] == "marker":
+            self.markers = before
+            return None
         index, word_index = command[:2]
         self.lines[first:first + len(after)] = before
-        self.redo_history.append(edit)
         if command[2] == "paste":
             return min(first, len(self.lines)-1), None
         if command[2] == "shift":
@@ -420,8 +464,11 @@ class TimingEditor:
     def redo(self):
         edit = self.redo_history.pop()
         first, before, after, command = edit
-        self.lines[first:first + len(before)] = after
         self.history.append(edit)
+        if command[2] == "marker":
+            self.markers = after
+            return None
+        self.lines[first:first + len(before)] = after
         return self._selection_after(command, after)
 
     def save(self, source: Path, audio: Path, output: Path) -> Path:
@@ -444,7 +491,11 @@ class TimingEditor:
                 tracks["instrumental"] = "stems/instrumental.wav"
             copy_maps(original / "alignment", project / "alignment")
             data.pop("segments", None)
-            data.update(lines=self.lines, audio=tracks, alignment_method="Manual")
+            if self.markers or any(edit[-1][2] == "marker" for edit in self.history):
+                data["markers"] = self.markers
+            data.update(lines=self.lines, audio=tracks)
+            if any(edit[-1][2] != "marker" for edit in self.history):
+                data["alignment_method"] = "Manual"
             write_json(transcript / "karaoke.words.json", data)
             lines = transcript_to_lines({"segments": self.lines})
             (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")
@@ -477,9 +528,12 @@ class TimingDraft:
         data = read_json(self.path)
         if not isinstance(data, dict) or data.get("source") != self.digest:
             raise ValueError("The original transcript has changed.")
-        restored = TimingEditor(original.lines, original.duration)
+        restored = TimingEditor(original.lines, original.duration, original.markers)
         try:
             for command in data["edits"]:
+                if len(command) == 5 and command[2] == "marker":
+                    restored.set_marker(command[3], command[4])
+                    continue
                 if len(command) == 5 and command[2] == "paste":
                     restored.paste_fragment(command[3], command[4])
                     continue

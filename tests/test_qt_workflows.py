@@ -123,6 +123,54 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_marker_menu_navigation_and_reopen(self):
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtTest import QTest
+        from karaoke_app.core.helpers import read_json
+
+        self.make_recording()
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.window.activateWindow()
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        try:
+            self.assertFalse(editor.next_marker.isEnabled())
+            actions = editor.marker_menu.menu().actions()
+            for at, action in [(1.52, 2), (.12, 0), (.8, 1)]:
+                editor.seek(at)
+                actions[action].trigger()
+            self.assertEqual(editor.marker_times, [.12, .8, 1.52])
+            self.assertTrue(editor.draft_timer.isActive())
+            self.assertEqual(editor.marker_list.currentIndex(), 1)
+            QTest.keyClick(editor, Qt.Key_Right, Qt.AltModifier)
+            self.assertEqual(editor.scrub.value(), 1520)
+            self.assertFalse(editor.next_marker.isEnabled())
+            QTest.keyClick(editor, Qt.Key_Left, Qt.AltModifier)
+            self.assertEqual(editor.scrub.value(), 800)
+            editor.marker_list.activated.emit(0)
+            self.assertEqual(editor.scrub.value(), 120)
+            timeline = editor.timeline
+            timeline.zoom(2)
+            QTest.mouseClick(timeline, Qt.LeftButton, pos=QPoint(round(timeline.x(1.52))+4, 33))
+            self.assertEqual(editor.scrub.value(), 1520)
+            editor.remove_marker.trigger()
+            self.assertEqual(editor.marker_times, [.12, .8])
+            editor.undo.click()
+            self.assertEqual(editor.marker_times, [.12, .8, 1.52])
+            self.assertEqual(editor.scrub.value(), 1520)
+            self.assertTrue(editor.save())
+            saved = editor.path
+            self.assertNotIn("markers", read_json(self.path))
+            self.assertEqual(read_json(saved)["alignment_method"], "Forced Alignment")
+            self.assertNotIn("Chorus", saved.with_name("karaoke.lrc").read_text())
+            self.window.close_editor()
+            self.window.open_project(saved)
+            self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
+            self.assertEqual(self.window.editor.marker_times, [.12, .8, 1.52])
+        finally:
+            if self.window.editor:
+                self.window.editor.model.history.clear()
+
     def test_copy_and_paste_timed_chorus_at_pending_seek(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

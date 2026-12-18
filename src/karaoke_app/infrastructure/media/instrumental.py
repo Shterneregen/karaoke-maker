@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import wave
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from typing import Callable
@@ -146,7 +147,7 @@ def copy_maps(source: Path, target: Path) -> None:
         target = target / "previous"
 
 
-def remap(lines: list[dict], points: list[list[float]], duration: float) -> None:
+def remap(lines: list[dict], points: list[list[float]], duration: float, markers=()) -> None:
     source, target = zip(*points)
 
     def convert(t):
@@ -164,6 +165,8 @@ def remap(lines: list[dict], points: list[list[float]], duration: float) -> None
             item["start"], item["end"] = convert(item["start"]), convert(item["end"])
             if item["start"] >= item["end"]:
                 raise PipelineError("A lyric falls outside the new recording. Check both versions.")
+    for marker in markers:
+        marker["time"] = round(convert(marker["time"]), 3)
 
 
 @dataclass(frozen=True)
@@ -271,7 +274,15 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
             _run([python, Path(__file__).with_name("align_runner.py"), backing, audio, alignment], log)
             points = json.loads((alignment / "time_mapping.json").read_text(encoding="utf-8"))
             report = read_json(alignment / "alignment_report.json")
-            remap(data["lines"], points, report["instrumental_seconds"])
+            remap(data["lines"], points, report["instrumental_seconds"], data.get("markers", ()))
+        if data.get("markers"):
+            with wave.open(str(audio), "rb") as track:
+                duration = track.getnframes() / track.getframerate()
+            # A shorter intro can collapse several markers onto the same millisecond.
+            kept = {m["time"]: m for m in data["markers"] if 0 <= m["time"] < duration}
+            if len(kept) != len(data["markers"]):
+                log("Skipped duplicate or out-of-range section markers on the new backing track.")
+            data["markers"] = list(kept.values())
         stage(95, "Saving lyrics and audio")
         alignment = project / "alignment"
         copy_maps(original / "alignment", alignment / "previous" if synchronize else alignment)

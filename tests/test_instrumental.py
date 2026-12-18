@@ -20,7 +20,9 @@ class InstrumentalTests(unittest.TestCase):
     def test_interpolate_words_and_extrapolate_outro(self):
         lines = [{"text": "Test", "start": 2, "end": 11,
                   "words": [{"word": "Test", "start": 6, "end": 8}]}]
-        remap(lines, [[2, 5], [6, 9], [10, 15]], 17)
+        markers = [{"kind": "Chorus", "time": 8}]
+        remap(lines, [[2, 5], [6, 9], [10, 15]], 17, markers)
+        self.assertEqual(markers, [{"kind": "Chorus", "time": 12}])
         self.assertEqual((lines[0]["start"], lines[0]["end"]), (5, 16))
         self.assertEqual(lines[0]["words"], [{"word": "Test", "start": 9, "end": 12}])
 
