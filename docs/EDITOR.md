@@ -1,0 +1,47 @@
+# Editor 3.0
+
+[← All guides](../README.md#documentation)
+
+Open a project card or choose **Edit timings** in Player to start at the current line. **Ctrl+S** saves a new [project version](PROJECTS.md#manage-versions).
+
+## Edit lyrics
+
+- Select a line in the lyrics list or a word on the timeline. Press **F2** or click **Edit line** / **Edit word**. Spaces separate words. Use **Lyrics → Edit entire line** to replace a line while a word is selected.
+- Select a word and open **Lyrics** to insert words before or after it, delete it, or split the line immediately before it. Deleting the only word removes that line. The project must retain at least one word.
+- **Lyrics → Merge with next line** combines two lines. Splitting and merging keep valid word timings and pauses. A spelling correction keeps valid timings. When the word count changes, the editor divides the changed interval evenly, borrowing or returning time to a neighboring word as needed. Overlapping legacy words may require redistribution across the line. Use **Force align** for vocal-based adjustments.
+- If an imported line disagrees with its timed words, review and confirm **Edit entire line** first. Fix out-of-track line timings before editing. Each confirmed operation is one undo step and is included in draft recovery. **Save copy** writes the updated JSON and LRC to a new project version.
+
+## Adjust timings
+
+- Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.
+- Scroll over the timeline to zoom around the pointer. Hold **Shift** while scrolling to pan. **Reset** restores the 12-second view.
+- Use **Prev** and **Next** to step through lines. Set playback speed from 0.5× to 2× and click **Preview selection** to audition the timing fields before applying them. Enable **Loop preview** to repeat. **Space** pauses playback or resumes normal playback at the selected speed. Preview speed does not affect the exported song.
+- **Ctrl+Z** undoes an edit and **Ctrl+Y** redoes it. **Ctrl+S** saves a separate edited project and clears the edit history.
+
+## Review and realign a fragment
+
+**Sync checks** shows the percentage of words that pass the editor's checks. The score is a heuristic. A word can pass even if the singer performed a different lyric at that time. The editor flags overlaps, invalid intervals, words outside their line, durations below 65 ms or above 2.5 seconds, and unusually quiet or late vocals. **Timing only** means the editor has no vocal waveform to compare yet.
+
+1. Click **Next issue** to zoom to a flagged word and see the reason. Pink timeline blocks and `!` markers in the lyrics and word list identify items to review. Listen before changing a sustained note or quiet syllable.
+2. Select a line or word. To select a range, click its first word on the timeline and **Shift+click** its last word, including across lines. Use **Preview selection** to listen.
+3. Click **Force align line**, **Force align word** or **Force align range**. The editor runs Wav2Vec2 in the background on the isolated vocals. It uses up to 350 ms of free space on either side, respects neighboring words and applies saved instrumental timing maps. Leave the selection and timings unchanged until processing finishes.
+4. Preview the result. **Ctrl+Z** undoes the entire alignment. Applied changes participate in draft recovery and **Save copy**.
+
+Fragment alignment supports English and Russian vocals and clips up to 60 seconds. If a short word gives poor results, include nearby words. Without `vocals.wav`, use **Player → Recalculate timings** with the original recording first.
+
+## Vocal snapping and tap sync
+
+- Enable **Snap to vocals** after the vocal waveform loads. Drag the beginning or end of a word to snap to an attack or release within 120 ms. Hold **Alt** while dragging for free movement. Snapping uses local changes in vocal intensity, so connected syllables may have no clear boundary. Projects without an isolated `vocals.wav` still support manual timing. When a project has an alignment map, the editor maps the vocal waveform to the backing track.
+- Select a line and click **Tap sync**. Playback starts up to two seconds before the line. Press **Space** or click **Mark** at the start of each highlighted word, then once at the end of the last word. Use a slower preview speed for fast passages. **Esc** cancels the unfinished line. A completed line is one undoable edit and respects **Adjust neighbors**.
+
+## Draft recovery
+
+The editor automatically writes applied edits to `.karaoke.words.json.draft` beside the transcript within about one second. On reopening the project after an interruption, choose whether to restore or discard the draft. The editor checks the source transcript before replaying edits. An incompatible draft is preserved and autosave is disabled for that project. Saving a copy, explicitly discarding edits, or undoing all changes removes the current compatible draft. Unapplied field values and unfinished tap sequences are excluded.
+
+## Recalculate an existing project
+
+1. In **Player**, open the project and click **Recalculate timings**.
+2. The app reuses the saved vocals or a linked original recording. If an older project has neither, choose the original song with vocals, an isolated vocals.wav, or the original recording's audio.wav under `downloads/youtube/`. Use the same performance that supplied the original timings.
+3. The app applies saved instrumental timing maps to the new vocal timings. It saves a separate **- Retimed** project in the configured output folder and loads it if the original project is still selected.
+
+New external instrumental projects retain the isolated vocal track for recalculation. This uses additional disk space and avoids another download or separation pass. Recalculating timings preserves the lyrics and backing track. It does not repair an incorrect instrumental timing map.
