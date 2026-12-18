@@ -23,6 +23,14 @@ Markers follow the backing track. Moving or copying lyrics leaves them in place.
 - **Lyrics → Merge with next line** combines two lines. Splitting and merging keep valid word timings and pauses. A spelling correction keeps valid timings. When the word count changes, the editor divides the changed interval evenly, borrowing or returning time to a neighboring word as needed. Overlapping legacy words may require redistribution across the line. Use **Force align** for vocal-based adjustments.
 - If an imported line disagrees with its timed words, review and confirm **Edit entire line** first. Fix out-of-track line timings before editing. Each confirmed operation is one undo step and is included in draft recovery. **Save copy** writes the updated JSON and LRC to a new project version.
 
+## Find and replace
+
+1. Press **Ctrl+H** or choose **Lyrics → Find and replace**. Enter a word or phrase. Search treats punctuation literally and stays within each line. Enable **Match case** or **Whole words** to narrow the results.
+2. Enter the replacement. Each result shows the line number, start time, match count, original text and proposed text. Leave the replacement blank to remove matches. If a line would become empty, uncheck it or enter new text.
+3. Uncheck lines to keep, or click **Clear** and check only the lines you want to change. **Replace checked lines** updates every occurrence in those lines and selects the first changed line. **Cancel** leaves the lyrics untouched.
+
+Spelling changes keep word timings. Longer phrases share the affected interval, and deleting a whole word leaves a pause. Review the result on the timeline. **Ctrl+Z** undoes the entire batch and **Ctrl+Y** restores it. Applied replacements are included in draft recovery and **Save copy**.
+
 ## Adjust timings
 
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.

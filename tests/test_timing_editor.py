@@ -19,6 +19,48 @@ class TimingEditorTests(unittest.TestCase):
         ]
         self.editor = TimingEditor(self.lines, duration=5)
 
+    def test_literal_search_filters_and_repeated_timing_anchors(self):
+        words = ["До", "дома", "до", "до!"]
+        line = dict(text=" ".join(words), start=0, end=4, words=[
+            dict(word=w, start=i, end=i+.8) for i, w in enumerate(words)])
+        model = TimingEditor([line], 5)
+        self.assertEqual(model.find_lyrics("до", "X")[0].count, 4)
+        self.assertEqual(model.find_lyrics("до", "X", True, True)[0].count, 2)
+        self.assertFalse(model.find_lyrics(".", "X"))
+        self.assertEqual(model.find_lyrics("!", r"\1")[0].after, r"До дома до до\1")
+        preview = model.find_lyrics("до", "two words", False, True)[0]
+        self.assertEqual(model.lines, [line])
+        model.replace_lyrics("до", "two words", False, True, [0])
+        self.assertEqual(model.lines[0]["text"], preview.after)
+        self.assertEqual(model.lines[0]["words"][2], line["words"][1])
+        self.assertEqual([w["start"] for w in model.lines[0]["words"]], [0, .4, 1, 2, 2.4, 3, 3.4])
+        model.undo()
+        model.replace_lyrics("до", "", False, True, [0])
+        self.assertEqual(model.lines[0]["words"][0], line["words"][1])
+        self.assertFalse(model.redo_history)
+
+    def test_batch_replace_atomic_history_and_draft(self):
+        model = self.editor
+        model.lines[1]["words"][0]["word"] = "Conflict"
+        with self.assertRaisesRegex(ValueError, "Line 2"):
+            model.replace_lyrics("e", "x", False, False, [0, 1])
+        model.lines[1]["words"][0]["word"] = "Three"
+        self.assertEqual(model.lines, self.lines)
+        self.assertFalse(model.history)
+        model.replace_lyrics("e", "x", False, False, [0, 1])
+        self.assertEqual([l["text"] for l in model.lines], ["Onx two", "Thrxx"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "karaoke.words.json"
+            write_json(path, {"lines": self.lines})
+            draft = TimingDraft(path)
+            draft.write(model)
+            restored = draft.restore(TimingEditor(self.lines, 5))
+            self.assertEqual(restored.lines, model.lines)
+            self.assertEqual(restored.undo(), (0, None))
+            self.assertEqual(restored.lines, self.lines)
+            self.assertEqual(restored.redo(), (0, None))
+            self.assertEqual(restored.lines, model.lines)
+
     def test_replace_insert_delete_and_preserve_anchors(self):
         model = self.editor
         model.edit_text(0, None, "line", "  Hello,   world! ")

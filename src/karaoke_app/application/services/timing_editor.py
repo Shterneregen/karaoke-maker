@@ -1,5 +1,6 @@
 """Editable timing snapshots and non-destructive project export."""
 from copy import deepcopy
+from dataclasses import dataclass
 from hashlib import sha256
 from math import ceil, floor
 from pathlib import Path
@@ -99,6 +100,51 @@ def _with_words(line, words):
 MARKER_KINDS = ("Verse", "Chorus", "Instrumental")
 
 
+@dataclass(frozen=True)
+class LyricMatch:
+    index: int
+    before: str
+    after: str
+    count: int
+
+
+def _search_pattern(query, match_case, whole_words):
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("Enter text to find.")
+    pattern = re.escape(query)
+    if whole_words:
+        pattern = rf"(?<!\w){pattern}(?!\w)"
+    return re.compile(pattern, 0 if match_case else re.IGNORECASE)
+
+
+def _replace_words(line, pattern, replacement):
+    # Work backwards so earlier character offsets remain valid even for repeated phrases.
+    text = line["text"]
+    words = _timed_words(line)
+    for match in reversed(list(pattern.finditer(text))):
+        prefix = text[:match.start()]
+        suffix = text[match.end():]
+        updated = prefix + replacement + suffix
+        tokens = updated.split()
+        if not tokens:
+            raise ValueError("A replacement cannot leave a line empty.")
+        if len(tokens) == len(words):
+            words = _rewrite(words, tokens)
+        else:
+            # Only complete tokens outside the matched span are safe timing anchors.
+            left = len(prefix.split()) - int(bool(prefix) and not prefix[-1].isspace())
+            right = len(suffix.split()) - int(bool(suffix) and not suffix[0].isspace())
+            span = words[left:len(words)-right]
+            changed = tokens[left:len(tokens)-right]
+            if not changed:
+                # Deleting a word leaves a pause instead of stretching its neighbor.
+                words = words[:left] + words[len(words)-right:]
+            else:
+                words = words[:left] + _rewrite(span, changed) + words[len(words)-right:]
+        text = updated
+    return _with_words(line, words)
+
+
 class TimingEditor:
     def __init__(self, lines, duration, markers=()):
         self.lines = deepcopy(lines)
@@ -143,6 +189,46 @@ class TimingEditor:
             kind = marker["kind"]
             counts[kind] += 1
             yield f"{kind} {counts[kind]}"
+
+    def find_lyrics(self, query, replacement, match_case=False, whole_words=False):
+        pattern = _search_pattern(query, match_case, whole_words)
+        results = []
+        for index, line in enumerate(self.lines):
+            text = line["text"]
+            updated, count = pattern.subn(lambda _: replacement, text)
+            if count:
+                results.append(LyricMatch(index, text, " ".join(updated.split()), count))
+        return results
+
+    def replace_lyrics(self, query, replacement, match_case, whole_words, indices):
+        pattern = _search_pattern(query, match_case, whole_words)
+        if not isinstance(replacement, str) or any(
+                type(i) is not int or not 0 <= i < len(self.lines) for i in indices):
+            raise ValueError("Invalid replacement.")
+        changes = {}
+        for i in sorted(set(indices)):
+            line = self.lines[i]
+            updated_text = pattern.sub(lambda _: replacement, line["text"])
+            if updated_text.split() == line["text"].split():
+                continue
+            try:
+                if not 0 <= line["start"] < line["end"] <= self.duration:
+                    raise ValueError("Fix the line timing first.")
+                updated = _replace_words(line, pattern, replacement)
+            except ValueError as exc:
+                raise ValueError(f"Line {i+1}: {exc}") from exc
+            if updated != line:
+                changes[i] = updated
+        if not changes:
+            return None
+        first, stop = min(changes), max(changes)+1
+        before = self.lines[first:stop]
+        after = [changes.get(i, self.lines[i]) for i in range(first, stop)]
+        command = (first, None, "replace", query, replacement, match_case, whole_words, list(changes))
+        self.history.append((first, before, after, command))
+        self.redo_history.clear()
+        self.lines[first:stop] = after
+        return first, None
 
     def edit_text(self, index, word, action, text=""):
         if not 0 <= index < len(self.lines) or not isinstance(text, str):
@@ -531,6 +617,9 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration, original.markers)
         try:
             for command in data["edits"]:
+                if len(command) == 8 and command[2] == "replace":
+                    restored.replace_lyrics(*command[3:])
+                    continue
                 if len(command) == 5 and command[2] == "marker":
                     restored.set_marker(command[3], command[4])
                     continue

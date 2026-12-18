@@ -21,6 +21,7 @@ from karaoke_app.infrastructure.media.player import load_recording_with_markers
 from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from .timeline import Timeline, aligned_vocals, envelope
 from .forms import button
+from .find_replace import FindReplaceDialog
 from .design_canvas import DesignCanvas
 
 
@@ -163,6 +164,10 @@ class Editor(QWidget):
         menu = QMenu(self.text_tools)
         self.text_actions = {}
         self.copied_fragment = None
+        menu.addAction("Find and replace…\tCtrl+H", self.find_replace)
+        self.find_shortcut = QShortcut("Ctrl+H", self)
+        self.find_shortcut.activated.connect(self.find_replace)
+        menu.addSeparator()
         self.copy_action = menu.addAction("Copy timed fragment\tCtrl+C", self.copy_fragment)
         self.paste_action = menu.addAction("Paste at playhead\tCtrl+V", self.paste_fragment)
         self.paste_action.setEnabled(False)
@@ -958,6 +963,21 @@ class Editor(QWidget):
         self.edited()
         self.select(*selection)
         self.status.setText(f"Pasted at {display_time(at)}. Ctrl+Z to undo.")
+
+    def find_replace(self):
+        if self.timeline.drag:
+            return
+        self.cancel_taps()
+        self.player.pause()
+        self.preview_timer.stop()
+        self.until = None
+        dialog = FindReplaceDialog(self, self.model)
+        if dialog.exec():
+            self.edited()
+            self.select(*dialog.selection)
+            count = len(dialog.checked)
+            self.status.setText(f"Updated {count} {'line' if count == 1 else 'lines'}. Ctrl+Z to undo.")
+        dialog.deleteLater()
 
     def edit_text(self, action):
         self.cancel_taps()

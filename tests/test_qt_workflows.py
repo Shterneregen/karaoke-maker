@@ -123,6 +123,55 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_find_replace_preview_selection_and_save(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from karaoke_app.core.helpers import read_json
+        from karaoke_app.presentation.qt.find_replace import FindReplaceDialog
+
+        self.make_recording()
+        data = read_json(self.path)
+        data["lines"].append(dict(text="A&B", start=1, end=2,
+                                  words=[dict(word="A&B", start=1, end=2)]))
+        write_json(self.path, data)
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.window.activateWindow()
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        try:
+            def review(dialog):
+                dialog.query.setText("a&b")
+                self.assertEqual(dialog.results.count(), 2)
+                self.assertFalse(dialog.apply_button.isEnabled())
+                dialog.results.item(0).setCheckState(Qt.Unchecked)
+                dialog.replacement.setText("New words")
+                self.assertEqual(dialog.checked, [1])
+                self.assertIn("New words", dialog.results.item(1).text())
+                self.assertEqual(editor.model.lines[1]["text"], "A&B")
+                dialog.apply_button.click()
+                return dialog.result()
+
+            with patch.object(FindReplaceDialog, "exec", review):
+                QTest.keyClick(editor, Qt.Key_H, Qt.ControlModifier)
+            self.assertEqual(editor.index, 1)
+            self.assertEqual(editor.model.lines[0]["text"], "A&B")
+            self.assertEqual(editor.model.lines[1]["text"], "New words")
+            editor.undo.click()
+            self.assertEqual(editor.model.lines[1]["text"], "A&B")
+            editor.redo.click()
+            self.assertTrue(editor.save())
+            saved = editor.path
+            self.assertEqual(read_json(self.path), data)
+            self.assertIn("New words", saved.with_name("karaoke.lrc").read_text())
+            self.assertEqual(read_json(saved)["lines"][1]["words"][1]["start"], 1.5)
+            self.window.close_editor()
+            self.window.open_project(saved)
+            self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
+            self.assertEqual(self.window.editor.model.lines[1]["text"], "New words")
+        finally:
+            if self.window.editor:
+                self.window.editor.model.history.clear()
+
     def test_marker_menu_navigation_and_reopen(self):
         from PySide6.QtCore import Qt, QPoint
         from PySide6.QtTest import QTest
