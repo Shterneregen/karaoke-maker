@@ -1,0 +1,109 @@
+# KaraokeMaker roadmap
+
+This checklist covers the Windows desktop app through commit `c6a94c4`.
+Checked items are implemented. Open items are proposed work in priority order.
+Version labels describe planning milestones, not published releases.
+See the [README](../README.md) for setup and usage.
+
+## Current capabilities
+
+### Projects and generation
+
+- [x] Create projects from local recordings and YouTube links, with a local download cache.
+- [x] Separate vocals with Demucs or synchronize an external instrumental.
+- [x] Use supplied lyrics from a text file or clipboard, or transcribe with Whisper.
+- [x] Align lyrics to vocals and recalculate timings for existing projects.
+- [x] Support CPU and CUDA processing environments.
+- [x] Share the active project across Editor, Design, Player and Export in PySide6.
+- [x] Search, import, rename, duplicate and group project versions. Restore deleted projects from Trash.
+
+### Editor 3.0 — first phase
+
+- [x] Display vocal and backing waveforms when both tracks are available.
+- [x] Move and resize lines and words, zoom the timeline and loop selections at variable speeds.
+- [x] Snap word boundaries to vocals and tap along to mark word starts.
+- [x] Flag timing issues and rerun Forced Alignment on a word, line or selected range.
+- [x] Edit lines and words, insert and delete words, and redistribute affected timings.
+- [x] Split and merge lines while preserving valid word boundaries and pauses.
+- [x] Undo and redo edits, recover autosaved drafts and save a new version with JSON and LRC.
+
+### Design, playback and export
+
+- [x] Preview styles live and save custom templates.
+- [x] Use generated backgrounds, images, local videos or cached YouTube clips.
+- [x] Show full-screen karaoke on a selected display and keep controls on the main screen.
+- [x] Mix vocals and backing independently during playback with separate 16-bit PCM WAV tracks.
+- [x] Render a 12-second preview, export ASS subtitles and create MP4 videos up to 1080p.
+
+## Next milestone — v0.8 · Complete Editor 3.0
+
+### 1. Move a selected range
+
+- [ ] Reuse Shift+click range selection for dragging and precise time offsets across lines.
+- [ ] Preserve word durations and internal pauses. Prevent overlaps and moves outside the recording.
+- [ ] Update line boundaries, preview and sync checks after each move.
+- [ ] Verify a move is one undo step and survives draft recovery, save and reopen.
+
+### 2. Reuse and review lyrics
+
+- [ ] Copy and paste timed fragments at the playhead for repeated choruses.
+- [ ] Add verse, chorus and instrumental markers with jump controls.
+- [ ] Add find and replace with a preview of affected lines.
+- [ ] Compare lyrics and timings between two project versions.
+
+### 3. Add syllable timing
+
+- [ ] Define optional syllable intervals within words and support older word-only projects.
+- [ ] Suggest syllable boundaries and allow manual corrections with undo and draft recovery.
+- [ ] Match syllable highlighting across Editor, Player, Design, ASS and MP4.
+
+## v0.9 · Improve automatic synchronization
+
+- [ ] Build a regression set covering quiet vocals, repeated lyrics, long notes and alternate arrangements.
+- [ ] Measure word boundary errors against manually reviewed timings.
+- [ ] Show model confidence separately from the existing heuristic sync checks.
+- [ ] Detect missing or repeated words and preview suggested fixes without overwriting supplied lyrics.
+- [ ] Retry flagged regions in a batch and compare alignment results before applying them.
+- [ ] Evaluate beat detection, additional languages and alignment across different arrangements.
+
+## v1.0 · Prepare a stable Windows release
+
+- [ ] Verify feature parity with the classic UI and make PySide6 the default in `run_app.bat` and the EXE.
+- [ ] Test migration and recovery of older projects before retiring Tkinter.
+- [ ] Add generation cancellation and clean up interrupted jobs.
+- [ ] Diagnose FFmpeg, processing environments, CUDA and model availability from Settings.
+- [ ] Add cache and model storage controls, persistent UI preferences and diagnostic logs.
+- [ ] Test full-screen output on two physical monitors, including unplugging the selected display.
+- [ ] Compare Design previews with rendered clips for font sizing, fades and timing.
+- [ ] Run automated tests and EXE smoke tests in CI. Verify the installer on a clean Windows machine.
+- [ ] Package a Windows installer and add an update check.
+
+## Later milestones
+
+### v1.1 · Player
+
+- [ ] Add playlists, a playback queue and automatic transitions.
+- [ ] Adjust pitch and tempo independently.
+- [ ] Add microphone monitoring, effects, EQ and performance recording.
+- [ ] Support duet parts with separate lyric colors.
+
+### v1.2 · Video design
+
+- [ ] Add animated backgrounds, lyric transitions, intro and outro cards, logos and watermarks.
+- [ ] Support vertical 9:16 layouts, 4K rendering and video thumbnails.
+- [ ] Import and export custom templates.
+
+### v1.3 · Batch processing
+
+- [ ] Queue local files and YouTube links, match lyrics and apply a shared export template.
+- [ ] Limit CPU and GPU concurrency, resume interrupted queues and report quality per song.
+
+### v1.4 · Party mode
+
+- [ ] Join a local session by QR code and search or queue songs from a phone.
+- [ ] Manage singers, voting, remote playback controls and the next-singer display.
+
+### v2.0 · Vocal training
+
+- [ ] Extract the reference melody and track microphone pitch in real time.
+- [ ] Visualize notes, score pitch and rhythm, and practice selected passages.
