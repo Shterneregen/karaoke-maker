@@ -1,26 +1,21 @@
 """Live karaoke styling. The controls are shared with the Export page."""
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import wave
 from time import monotonic
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QFont, QImage
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+from PySide6.QtGui import QFont
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QHBoxLayout, QInputDialog, QLabel, QMessageBox, QScrollArea, QSlider,
     QVBoxLayout, QWidget,
 )
 
 from karaoke_app.application.services.timing_editor import display_time
-from karaoke_app.core.config import APP_DIR
 from karaoke_app.core.design import TemplateStore, VideoStyle
-from karaoke_app.infrastructure.media.fragment import convert_time, timing_maps
-from karaoke_app.infrastructure.media.instrumental import youtube_url
 from karaoke_app.infrastructure.media.player import load_recording
-from .design_canvas import DesignCanvas
+from .stage import KaraokeStage
 from .forms import button, combo, row
-from .timeline import envelope
 
 
 def sample_lines():
@@ -42,22 +37,13 @@ class DesignPage(QWidget):
         self.path = None
         self.demo_playing = False
         self.position_stamp = monotonic()
-        self.video_pending = self.audio_pending = False
+        self.audio_pending = False
         self.audio_path = None
-        self.maps = []
-        self.wave_job = None
-        self.wave_pool = ThreadPoolExecutor(max_workers=1)
         self.player = QMediaPlayer(self)
         self.sound = QAudioOutput(self)
         self.player.setAudioOutput(self.sound)
-        self.video = QMediaPlayer(self)
-        self.sink = QVideoSink(self)
-        self.video.setVideoSink(self.sink)
-        self.sink.videoFrameChanged.connect(self.frame, Qt.QueuedConnection)
-        self.video.mediaStatusChanged.connect(self.video_ready, Qt.QueuedConnection)
         self.player.mediaStatusChanged.connect(self.audio_ready)
         self.player.errorOccurred.connect(lambda: self.note.setText(self.player.errorString()))
-        self.video.errorOccurred.connect(lambda: self.note.setText(self.video.errorString()))
         self.player.positionChanged.connect(self.audio_position)
         self.player.playbackStateChanged.connect(self.playback)
         self.tick = QTimer(self)
@@ -89,7 +75,8 @@ class DesignPage(QWidget):
         layout.addLayout(body, 1)
         left = QVBoxLayout()
         body.addLayout(left, 1)
-        self.canvas = DesignCanvas()
+        self.canvas = KaraokeStage(self.playing)
+        self.video = self.canvas.video
         self.canvas.moved.connect(self.drag_text)
         left.addWidget(self.canvas, 1)
         self.seek = QSlider(Qt.Horizontal)
@@ -113,6 +100,7 @@ class DesignPage(QWidget):
         self.note = QLabel(objectName="detail", wordWrap=True)
         self.note.setTextFormat(Qt.PlainText)
         left.addWidget(self.note)
+        self.canvas.message.connect(self.note.setText)
         self.media_slot = QVBoxLayout()
         left.addLayout(self.media_slot)
         scroll = QScrollArea()
@@ -153,7 +141,6 @@ class DesignPage(QWidget):
         self.title.setText(self.path.parent.parent.name if self.path else "Sample lyrics")
         self.audio_path = None
         self.track = None
-        self.maps = []
         try:
             if self.path:
                 lines, audio = load_recording(self.path)
@@ -180,19 +167,13 @@ class DesignPage(QWidget):
         super().hideEvent(event)
 
     def release(self):
-        self.video_pending = self.audio_pending = False
+        self.audio_pending = False
         for timer in (self.tick, self.reload, self.audio_delay):
             timer.stop()
         self.demo_playing = False
         self.player.stop()
-        self.video.stop()
         self.player.setSource(QUrl())
-        self.video.setSource(QUrl())
-        self.canvas.frame = None
-        self.canvas.samples = []
-        if self.wave_job:
-            self.wave_job.cancel()
-            self.wave_job = None
+        self.canvas.release()
         self.play.setText("▶  Play")
 
     def audio_changed(self):
@@ -208,8 +189,6 @@ class DesignPage(QWidget):
             return
         self.audio_path = path
         self.audio_pending = True
-        self.canvas.samples = []
-        self.wave_job = None
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         self.background_changed()
 
@@ -218,58 +197,16 @@ class DesignPage(QWidget):
             self.audio_pending = False
             self.player.setPosition(self.seek.value())
 
-    def video_ready(self, status):
-        if status == QMediaPlayer.LoadedMedia and self.isVisible() and self.video_pending:
-            self.video_pending = False
-            if not self.playing():
-                self.video.pause()
-            self.sync_video(True)
-
     def background_changed(self):
         if self.isVisible():
             self.reload.start(150)
 
     def load_background(self):
         self.reload.stop()
-        self.video_pending = False
-        self.video.setSource(QUrl())
-        self.canvas.frame = None
-        self.maps = []
         self.repaint_style()
-        opts = self.canvas.options
         if self.track:
             self.note.clear()
-        try:
-            if opts.source == "Visualizer":
-                self.note.setText("Waveform approximation. Export renders the frequency spectrum.")
-                if self.audio_path and not self.wave_job and not self.canvas.samples:
-                    self.wave_job = self.wave_pool.submit(envelope, self.audio_path)
-            elif opts.source == "Image":
-                image = QImage(opts.location)
-                if image.isNull():
-                    raise ValueError("Choose a background image.")
-                self.canvas.frame = image
-            elif opts.source == "Local video" or "YouTube" in opts.source:
-                clip = Path(opts.location)
-                if "YouTube" in opts.source:
-                    video_id = youtube_url(opts.location).split("v=")[-1]
-                    clip = APP_DIR / "downloads/youtube" / video_id / "video.mp4"
-                    if not clip.is_file():
-                        raise ValueError("Video not cached. Run Preview 12 s in Export to download it. Showing a gradient.")
-                if not clip.is_file():
-                    raise ValueError("Choose a local video.")
-                if opts.synchronize and self.path:
-                    self.maps = timing_maps(self.path.parent.parent / "alignment")
-                self.video_pending = True
-                self.video.setSource(QUrl.fromLocalFile(str(clip.resolve())))
-        except (OSError, ValueError, RuntimeError, TypeError) as exc:
-            self.note.setText(str(exc))
-        self.canvas.update()
-
-    def frame(self, frame):
-        if self.isVisible() and not self.video.source().isEmpty() and frame.isValid():
-            self.canvas.frame = frame.toImage()
-            self.canvas.update()
+        self.canvas.load_background(self.path, self.audio_path)
 
     def repaint_style(self):
         if self.isVisible():
@@ -290,7 +227,7 @@ class DesignPage(QWidget):
         self.position(ms)
         if self.audio_path:
             self.player.setPosition(ms)
-        self.sync_video(True)
+        self.canvas.sync_video(True)
 
     def position(self, ms):
         self.canvas.time = ms/1000
@@ -319,29 +256,9 @@ class DesignPage(QWidget):
     def playback(self):
         self.position_stamp = monotonic()
         self.play.setText("Ⅱ  Pause" if self.playing() else "▶  Play")
-        self.sync_video(True)
-
-    def sync_video(self, force=False):
-        if self.video_pending or self.video.source().isEmpty():
-            return
-        ms = max(0, round(convert_time(self.canvas.time, self.maps)*1000))
-        if self.video.duration() and ms >= self.video.duration():
-            if self.video.isPlaying():
-                self.video.pause()
-            return
-        if force or abs(ms-self.video.position()) > 120:
-            self.video.setPosition(ms)
-        if self.playing() and not self.video.isPlaying():
-            self.video.play()
-        elif not self.playing() and self.video.isPlaying():
-            self.video.pause()
+        self.canvas.sync_video(True)
 
     def animate(self):
-        if self.wave_job and self.wave_job.done():
-            job, self.wave_job = self.wave_job, None
-            if not job.exception():
-                self.canvas.samples = job.result()
-                self.canvas.update()
         if self.playing():
             if not self.audio_path:
                 self.position((self.seek.value()+33) % self.seek.maximum())
@@ -349,7 +266,7 @@ class DesignPage(QWidget):
                 # Interpolate between sparse backend updates without running ahead during a stall.
                 elapsed = min(100, round((monotonic()-self.position_stamp)*1000))
                 self.position(min(self.seek.maximum(), self.player.position()+elapsed))
-            self.sync_video()
+        self.canvas.animate()
 
     def refresh_templates(self, current=""):
         self.templates.clear()

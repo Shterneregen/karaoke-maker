@@ -175,8 +175,8 @@ class Library(QWidget):
         QVBoxLayout(self.editor_page).setContentsMargins(0, 0, 0, 0)
         self.jobs = GenerationJobs(cfg, self.completed)
         self.generate = NewProjectPage(self.jobs, self.open_project)
-        self.player = PlayerPage(self.jobs, self.open_project, self.refresh)
         self.export = ExportPage(cfg.output_dir, self.open_project)
+        self.player = PlayerPage(self.jobs, self.open_project, self.refresh, self.export.options)
         self.design = DesignPage(self.export, lambda: self.navigate(self.export))
         self.export.design_button.clicked.connect(lambda: self.navigate(self.design))
         self.settings = SettingsPage(cfg, self.saved)
@@ -667,7 +667,8 @@ class Window(QWidget):
             return
         self.library.player.clear_project()
         self.library.design.release()
-        self.library.design.wave_pool.shutdown(wait=False, cancel_futures=True)
+        self.library.design.canvas.shutdown()
+        self.library.player.audience.stage.shutdown()
         self.library.pool.shutdown(wait=False, cancel_futures=True)
 
 

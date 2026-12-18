@@ -201,6 +201,77 @@ class WorkflowTests(unittest.TestCase):
         self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
         self.assertEqual(self.window.editor.scrub.value(), 500)
 
+    def test_fullscreen_display_selection_and_disconnect(self):
+        from PySide6.QtCore import Qt, QRect
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from unittest.mock import Mock
+
+        vocals = self.make_recording()
+        vocals.with_name("instrumental.wav").write_bytes(vocals.read_bytes())
+        page = self.lib.player
+        screen = page.audience
+        screen.setAttribute(Qt.WA_DontShowOnScreen)
+        self.lib.activate(self.path)
+        self.lib.navigate(page)
+        self.lib.export.preset("Ice")
+        page.fullscreen.click()
+        self.assertTrue(screen.isFullScreen())
+        self.assertEqual(screen.stage.options.appearance.highlight, "#64EEFF")
+        page.resume_at(500)
+        self.assertEqual(screen.stage.time, .5)
+        QTest.keyClick(screen, Qt.Key_Escape)
+        self.assertFalse(screen.isVisible())
+        self.assertEqual(page.media.position(), 500)
+        extra = Mock()
+        extra.name.return_value = "Projector"
+        extra.geometry.return_value = QRect(-1920, 0, 1920, 1080)
+        extra.size.return_value = extra.geometry().size()
+        with (patch.object(QApplication, "screens", return_value=[self.app.primaryScreen(), extra]),
+              patch.object(screen, "setScreen") as set_screen,
+              patch.object(screen, "setGeometry") as set_geometry):
+            page.refresh_displays()
+            page.displays.setCurrentIndex(1)
+            page.fullscreen.click()
+            set_screen.assert_called_once_with(extra)
+            set_geometry.assert_called_once_with(extra.geometry())
+        page.screen_removed(extra)
+        self.assertFalse(screen.isVisible())
+        self.assertFalse(screen.timer.isActive())
+        self.assertIsNone(screen.target)
+
+    def test_stem_mixer_transport_uses_one_device_and_drains(self):
+        vocals = self.make_recording()
+        vocals.with_name("instrumental.wav").write_bytes(vocals.read_bytes())
+        page = self.lib.player
+        self.lib.activate(self.path)
+        self.lib.navigate(page)
+        mix = page.mixer
+        self.assertTrue(mix.vocals.isEnabled())
+        self.assertEqual(mix.vocals.gain(), 0)
+        mix.vocals.level.setValue(60)
+        mix.backing.level.setValue(35)
+        mix.backing.mute.click()
+        self.assertEqual((mix.backing.gain(), mix.vocals.gain()), (0, .6))
+        mix.backing.mute.click()
+        self.assertEqual(mix.backing.gain(), .35)
+        with patch("karaoke_app.presentation.qt.mixer.QAudioSink") as sink:
+            audio = sink.return_value
+            audio.start.return_value.write.side_effect = len
+            audio.processedUSecs.return_value = 0
+            audio.bytesFree.return_value = 3200
+            page.toggle()
+            page.resume_at(1900)
+            page.media.feed()
+            self.assertEqual(sink.call_count, 1)
+            audio.processedUSecs.return_value = 200000
+            page.media.feed()
+            self.assertFalse(page.media.isPlaying())
+            self.assertEqual(page.media.position(), 2000)
+            self.assertIsNone(page.media.mix)
+            page.stop.click()
+            self.assertEqual(page.media.position(), 0)
+
     def test_player_selection_lyrics_and_retiming(self):
         from PySide6.QtCore import QUrl
 
@@ -212,6 +283,7 @@ class WorkflowTests(unittest.TestCase):
             page.projects.activated.emit(0)
             self.wait(lambda: not page.media.duration())
             self.assertEqual(page.path, self.path)
+            self.assertFalse(page.mixer.vocals.isEnabled())
             page.position(500)
             self.assertIn('color="#ffdb30">A&amp;B', page.caption.text())
             with patch("karaoke_app.application.services.generation_service.recalculate",

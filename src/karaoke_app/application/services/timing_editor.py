@@ -173,12 +173,16 @@ class TimingEditor:
             project = Path(work) / "project"
             stems = ensure_dir(project / "stems")
             transcript = ensure_dir(project / "transcript")
-            shutil.copyfile(audio, stems / "instrumental.wav")
-            tracks = {"instrumental": "stems/instrumental.wav"}
             vocals = next((original / "stems").rglob("vocals.wav"), None)
+            tracks = {}
             if vocals:
                 shutil.copyfile(vocals, stems / "vocals.wav")
                 tracks["vocals"] = "stems/vocals.wav"
+            if vocals and vocals.samefile(audio):
+                tracks["instrumental"] = tracks["vocals"]
+            else:
+                shutil.copyfile(audio, stems / "instrumental.wav")
+                tracks["instrumental"] = "stems/instrumental.wav"
             copy_maps(original / "alignment", project / "alignment")
             data.pop("segments", None)
             data.update(lines=self.lines, audio=tracks, alignment_method="Manual")
