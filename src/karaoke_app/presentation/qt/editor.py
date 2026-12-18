@@ -136,12 +136,21 @@ class Editor(QWidget):
         self.text_tools = button("Lyrics", lambda: None)
         menu = QMenu(self.text_tools)
         self.text_actions = {}
+        self.copied_fragment = None
+        self.copy_action = menu.addAction("Copy timed fragment\tCtrl+C", self.copy_fragment)
+        self.paste_action = menu.addAction("Paste at playhead\tCtrl+V", self.paste_fragment)
+        self.paste_action.setEnabled(False)
+        self.copy_shortcut = QShortcut("Ctrl+C", self)
+        self.copy_shortcut.activated.connect(self.copy_fragment)
+        self.paste_shortcut = QShortcut("Ctrl+V", self)
+        self.paste_shortcut.setAutoRepeat(False)
+        self.paste_shortcut.activated.connect(self.paste_fragment)
         for key, label in (("line", "Edit entire line…"), ("before", "Insert before word…"),
                            ("after", "Insert after word…"), ("delete", "Delete word"),
                            ("split", "Split before word"), ("merge", "Merge with next line")):
             self.text_actions[key] = menu.addAction(label, lambda op=key: self.edit_text(op))
         self.text_tools.setMenu(menu)
-        self.text_tools.setToolTip("Select a word on the timeline to insert, delete or split.")
+        self.text_tools.setToolTip("Copy timed lyrics (Ctrl+C), paste at the playhead (Ctrl+V) or edit words.")
         lyric_tools.addWidget(self.text_tools)
         self.lyrics = QListWidget()
         self.lyrics.setWordWrap(True)
@@ -527,12 +536,13 @@ class Editor(QWidget):
         first, last = self.selected_range()
         range_selected = bool(self.timeline.interval)
         self.edit_button.setEnabled(not range_selected)
-        self.text_tools.setEnabled(not range_selected)
+        self.copy_action.setEnabled(first <= last)
+        self.text_actions["line"].setEnabled(not range_selected)
         self.edit_button.setText("Edit line" if self.word is None else "Edit word")
         for key in ("before", "after", "delete"):
-            self.text_actions[key].setEnabled(self.word is not None)
-        self.text_actions["split"].setEnabled(bool(self.word))
-        self.text_actions["merge"].setEnabled(self.index+1 < len(self.model.lines))
+            self.text_actions[key].setEnabled(not range_selected and self.word is not None)
+        self.text_actions["split"].setEnabled(not range_selected and bool(self.word))
+        self.text_actions["merge"].setEnabled(not range_selected and self.index+1 < len(self.model.lines))
         only_word = len(self.model.lines[self.index]["words"]) == 1
         self.text_actions["delete"].setText("Delete line" if only_word else "Delete word")
         if only_word and len(self.model.lines) == 1:
@@ -833,6 +843,38 @@ class Editor(QWidget):
         else:
             self.player.pause()
             self.seek(self.until / 1000)
+
+    def copy_fragment(self):
+        if self.timeline.drag or self.marks is not None:
+            self.status.setText("Finish dragging or tap sync before copying.")
+            return
+        try:
+            fragment = self.model.copy_fragment(*self.selected_range())
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.copied_fragment = fragment
+        self.paste_action.setEnabled(True)
+        length = fragment[-1][-1][2]
+        self.status.setText(f"Copied {length:.3f} s. Move the playhead to a gap and press Ctrl+V.")
+
+    def paste_fragment(self):
+        if not self.copied_fragment:
+            self.status.setText("Copy a line, word or range with Ctrl+C first.")
+            return
+        if self.timeline.drag or self.marks is not None:
+            self.status.setText("Finish dragging or tap sync before pasting.")
+            return
+        at = self.timeline.time
+        self.pause_range()
+        try:
+            selection = self.model.paste_fragment(at, self.copied_fragment)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.edited()
+        self.select(*selection)
+        self.status.setText(f"Pasted at {display_time(at)}. Ctrl+Z to undo.")
 
     def edit_text(self, action):
         self.cancel_taps()

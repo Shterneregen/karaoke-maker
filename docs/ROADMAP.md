@@ -1,6 +1,6 @@
 # KaraokeMaker roadmap
 
-This checklist covers the Windows desktop app, including [word range moves](EDITOR.md#move-a-word-range).
+This checklist covers the Windows desktop app, including [timed lyric fragments](EDITOR.md#copy-a-timed-fragment).
 Checked items are implemented. Open items are proposed work in priority order.
 Version labels describe planning milestones, not published releases.
 See the [README](../README.md) for setup and usage.
@@ -47,7 +47,7 @@ See the [README](../README.md) for setup and usage.
 
 ### 2. Reuse and review lyrics
 
-- [ ] Copy and paste timed fragments at the playhead for repeated choruses.
+- [x] Copy and paste timed fragments at the playhead for repeated choruses.
 - [ ] Add verse, chorus and instrumental markers with jump controls.
 - [ ] Add find and replace with a preview of affected lines.
 - [ ] Compare lyrics and timings between two project versions.

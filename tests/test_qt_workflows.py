@@ -123,6 +123,48 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_copy_and_paste_timed_chorus_at_pending_seek(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from karaoke_app.infrastructure.media.player import load_recording
+
+        self.make_recording()
+        lines = [dict(text=t, start=a, end=b, words=[dict(word=t, start=a, end=b)])
+                 for t, a, b in [("Hello", .1, .3), ("again!", .45, .8)]]
+        write_json(self.path, {"lines": lines})
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.window.activateWindow()
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        try:
+            editor.select(1, 0)
+            editor.extend(0, 0)
+            self.assertTrue(editor.text_tools.isEnabled())
+            self.assertFalse(editor.text_actions["delete"].isEnabled())
+            QTest.keyClick(editor, Qt.Key_C, Qt.ControlModifier)
+            self.assertTrue(editor.paste_action.isEnabled())
+            editor.seek(1.125)
+            QTest.keyClick(editor, Qt.Key_V, Qt.ControlModifier)
+            self.assertEqual(editor.timeline.interval, ((2, 0), (3, 0)))
+            self.assertEqual(editor.caption.ends, [.3, .8, 1.325, 1.825])
+            self.assertEqual(editor.scrub.value(), 1125)
+            self.assertTrue(editor.draft_timer.isActive())
+            editor.paste_action.trigger()
+            self.assertIn("gap", editor.status.text())
+            self.assertEqual(len(editor.model.history), 1)
+            editor.undo.click()
+            self.assertEqual(editor.model.lines, lines)
+            editor.redo.click()
+            self.assertEqual(editor.timeline.interval, ((2, 0), (3, 0)))
+            self.assertTrue(editor.save())
+            self.assertEqual(load_recording(editor.path)[0], editor.model.lines)
+            self.assertEqual(load_recording(self.path)[0], lines)
+            lrc = editor.path.with_name("karaoke.lrc").read_text(encoding="utf-8")
+            self.assertEqual(lrc.count("Hello"), 2)
+            self.assertEqual(lrc.count("again!"), 2)
+        finally:
+            editor.model.history.clear()
+
     def test_editor_reviews_range_and_discards_stale_alignment(self):
         from threading import Event
         from PySide6.QtCore import Qt, QPoint

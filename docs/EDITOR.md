@@ -29,6 +29,15 @@ The preview uses the [layout and highlighting](DESIGN_AND_EXPORT.md#lyrics-layou
 
 Word durations, pauses and line padding move together. Dragging stops at neighboring words or the recording boundaries. A typed offset outside the available space is rejected. If there is no gap, include more words in the selection. Fix any overlaps inside the selection before moving it.
 
+## Copy a timed fragment
+
+1. Select a line in the lyrics panel or click a word on the timeline. For a chorus, click its first word and **Shift+click** its last word, even across lines.
+2. Press **Ctrl+C** or choose **Lyrics → Copy timed fragment**. The status shows the duration. The editor keeps a snapshot for repeated pastes until you copy again or close the editor. Your system clipboard stays unchanged.
+3. Click the waveform at the start of the repeat. Press **Ctrl+V** or choose **Lyrics → Paste at playhead**. The first copied word starts at the playhead. Word durations, pauses and line breaks stay intact.
+4. Click **Preview selection** to listen. The copy stays selected so you can [shift the range](#move-a-word-range) or [realign it](#review-and-realign-a-fragment) if the repeat differs from the original.
+
+The entire fragment must fit before the next word and the end of the recording. A paste inside a long pause splits the destination line around the new lyrics. Existing words keep their timings. **Ctrl+Z** undoes the entire paste, including any split. Applied pastes are included in draft recovery and **Save copy**.
+
 ## Review and realign a fragment
 
 **Sync checks** shows the percentage of words that pass the editor's checks. The score is a heuristic. A word can pass even if the singer performed a different lyric at that time. The editor flags overlaps, invalid intervals, words outside their line, durations below 65 ms or above 2.5 seconds, and unusually quiet or late vocals. **Timing only** means the editor has no vocal waveform to compare yet.

@@ -20,6 +20,69 @@ class FragmentTests(unittest.TestCase):
                 {"word": "four", "start": 3.5, "end": 4}]}]
         self.model = TimingEditor(self.lines, 5)
 
+    def test_paste_partial_lines_as_an_independent_snapshot(self):
+        model = TimingEditor(self.lines, 10)
+        clip = model.copy_fragment((0, 1), (1, 0))
+        self.assertFalse(model.history)
+        model.edit_text(0, 1, "word", "changed")
+        self.assertEqual(model.paste_fragment(4.125, clip), (2, 0, (3, 0)))
+        self.assertEqual(model.lines[2:], [
+            dict(text="two", start=4.125, end=4.625, words=[dict(word="two", start=4.125, end=4.625)]),
+            dict(text="Three", start=5.625, end=6.125, words=[dict(word="Three", start=5.625, end=6.125)])])
+        model.paste_fragment(8, clip)
+        self.assertEqual(model.lines[-1]["end"], 10)
+        self.assertEqual(model.undo(), (3, None))
+        self.assertEqual(len(model.lines), 4)
+        self.assertEqual(model.redo(), (4, 0, (5, 0)))
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "karaoke.words.json"
+            write_json(path, {"lines": self.lines})
+            draft = TimingDraft(path)
+            draft.write(model)
+            restored = draft.restore(TimingEditor(self.lines, 10))
+            self.assertEqual(restored.lines, model.lines)
+            for _ in range(3):
+                restored.undo()
+            self.assertEqual(restored.lines, self.lines)
+
+    def test_paste_in_a_rest_splits_destination_atomically(self):
+        model = self.model
+        model.edit_text(0, None, "merge")
+        original = model.lines[0]
+        clip = model.copy_fragment((0, 0), (0, 1))
+        self.assertEqual(model.paste_fragment(2, clip), (1, 0, (1, 1)))
+        self.assertEqual([line["text"] for line in model.lines], ["One two", "One two", "Three four"])
+        self.assertEqual(model.lines[::2], self.lines)
+        self.assertEqual(model.lines[1]["words"][1]["start"], 2.5)
+        model.undo()
+        self.assertEqual(model.lines, [original])
+        self.assertEqual(model.redo(), (1, 0, (1, 1)))
+
+    def test_paste_uses_silence_in_adjacent_line_padding(self):
+        clip = self.model.copy_fragment((0, 0), (0, 1))
+        self.model.lines[0]["end"] = 2.2
+        self.model.lines[1]["start"] = 2.8
+        self.model.paste_fragment(2, clip)
+        self.assertEqual(self.model.lines[::2], self.lines)
+        self.model.undo()
+        self.assertEqual(self.model.lines[0]["end"], 2.2)
+        self.assertEqual(self.model.lines[1]["start"], 2.8)
+
+    def test_paste_rejects_collisions_and_invalid_input_without_losing_redo(self):
+        model = self.model
+        clip = model.copy_fragment((0, 0), (0, 1))
+        model.paste_fragment(0, clip)
+        model.undo()
+        for at in (-.001, .001, 1, 2.001, 4.001):
+            with self.assertRaises(ValueError):
+                model.paste_fragment(at, clip)
+        for invalid in [[], [[]], [[("one", 0, 0)]], [[("one", 0, .3), ("two", .2, .5)]]]:
+            with self.assertRaises(ValueError):
+                model.paste_fragment(0, invalid)
+        self.assertEqual(model.lines, self.lines)
+        self.assertFalse(model.history)
+        self.assertEqual(model.redo(), (0, 0, (0, 1)))
+
     def test_range_shift_preserves_pauses_and_replays_in_one_step(self):
         self.lines[0]["words"][0]["end"] = 1.25
         self.lines[1]["words"][1]["start"] = 3.75

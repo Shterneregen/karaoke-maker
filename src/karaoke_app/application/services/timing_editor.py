@@ -157,6 +157,9 @@ class TimingEditor:
 
     def _selection_after(self, command, after):
         index, word = command[:2]
+        if command[2] == "paste":
+            fragment = command[4]
+            return index, 0, (index + len(fragment)-1, len(fragment[-1])-1)
         if command[2] == "shift":
             return index, word, command[3]
         if command[2] != "text":
@@ -301,6 +304,74 @@ class TimingEditor:
         self.redo_history.clear()
         self.lines[i:stop] = after
 
+    def copy_fragment(self, first, last):
+        """Snapshot selected words relative to the first onset, grouped by source line."""
+        keys, words, _, _ = self._range(first, last)
+        origin = previous = words[0]["start"]
+        rows = []
+        for (row, col), word in zip(keys, words):
+            line = self.lines[row]
+            if not rows or col == 0:
+                if line["text"].split() != [w["word"] for w in line["words"]]:
+                    raise ValueError("Confirm the lyrics in Edit entire line before copying.")
+                rows.append([])
+            if not previous <= word["start"] < word["end"]:
+                raise ValueError("Fix overlapping or invalid word timings before copying.")
+            rows[-1].append((word["word"], round(word["start"]-origin, 12),
+                             round(word["end"]-origin, 12)))
+            previous = word["end"]
+        return tuple(tuple(row) for row in rows)
+
+    def paste_fragment(self, at, fragment):
+        """Insert at the playhead without shifting or replacing existing words."""
+        if not fragment or not 0 <= at < self.duration:
+            raise ValueError("Choose a position within the recording.")
+        inserted = []
+        previous = at
+        for row in fragment:
+            if not row:
+                raise ValueError("Empty lyric line in fragment.")
+            words = []
+            for token, start, end in row:
+                a, b = round(at+start, 12), round(at+end, 12)
+                if not isinstance(token, str) or token.split() != [token] or not previous <= a < b:
+                    raise ValueError("Invalid timed word in fragment.")
+                if b > self.duration:
+                    raise ValueError("The fragment would extend past the end of the recording.")
+                words.append(dict(word=token, start=a, end=b))
+                previous = b
+            inserted.append(_with_words(dict(start=words[0]["start"], end=previous), words))
+        if inserted[0]["start"] != at:
+            raise ValueError("The first word must start at the playhead.")
+
+        # A rest can sit inside a line or span the padding of two adjacent lines.
+        index = next((i for i, line in enumerate(self.lines) if line["end"] > at), len(self.lines))
+        stop = index
+        prefix, suffix = [], []
+        while stop < len(self.lines) and self.lines[stop]["start"] < previous:
+            line = self.lines[stop]
+            words = line["words"]
+            if not words or any(w["start"] < previous and w["end"] > at for w in words):
+                raise ValueError(f"Choose a gap of at least {previous-at:.3f} s without lyrics.")
+            if line["text"].split() != [w["word"] for w in words]:
+                raise ValueError("Confirm the destination lyrics in Edit entire line first.")
+            left = [w for w in words if w["end"] <= at]
+            right = [w for w in words if w["start"] >= previous]
+            if words != left + right or (left and suffix):
+                raise ValueError("Fix the destination line timings before pasting.")
+            if left:
+                prefix.append(_with_words(dict(line, end=left[-1]["end"]), left))
+            if right:
+                suffix.append(_with_words(dict(line, start=right[0]["start"]), right))
+            stop += 1
+
+        after = prefix + inserted + suffix
+        command = (index+len(prefix), None, "paste", at, fragment)
+        self.history.append((index, self.lines[index:stop], after, command))
+        self.redo_history.clear()
+        self.lines[index:stop] = after
+        return self._selection_after(command, after)
+
     def fragment(self, first, last):
         """Bound the search by unselected neighbors and a little context in gaps."""
         keys, words, left, right = self._range(first, last)
@@ -340,6 +411,8 @@ class TimingEditor:
         index, word_index = command[:2]
         self.lines[first:first + len(after)] = before
         self.redo_history.append(edit)
+        if command[2] == "paste":
+            return min(first, len(self.lines)-1), None
         if command[2] == "shift":
             return index, word_index, command[3]
         return index, word_index
@@ -407,6 +480,9 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration)
         try:
             for command in data["edits"]:
+                if len(command) == 5 and command[2] == "paste":
+                    restored.paste_fragment(command[3], command[4])
+                    continue
                 if len(command) == 5 and command[2] == "shift":
                     index, word, _, last, offset_ms = command
                     restored.shift_range((index, word), tuple(last), offset_ms)
