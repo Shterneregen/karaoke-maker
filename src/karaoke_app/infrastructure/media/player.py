@@ -160,9 +160,7 @@ def load_recording(path: Path, prefer_instrumental=True):
     return lines, audio
 
 
-def load_recording_with_markers(path: Path, prefer_instrumental=True):
-    with path.open(encoding="utf-8") as f:
-        data = json.load(f)
+def recording_lines(data):
     lines = []
     for line in data.get("lines", data.get("segments", [])):
         words = [
@@ -177,6 +175,13 @@ def load_recording_with_markers(path: Path, prefer_instrumental=True):
         })
     if not lines:
         raise ValueError("The project contains no timed lyrics.")
+    return lines
+
+
+def load_recording_with_markers(path: Path, prefer_instrumental=True):
+    with path.open(encoding="utf-8") as f:
+        data = json.load(f)
+    lines = recording_lines(data)
     audio = _find_audio(path.resolve().parent.parent, data.get("audio", {}), prefer_instrumental)
     if audio is None:
         raise FileNotFoundError("No audio file found in the stems folder.")

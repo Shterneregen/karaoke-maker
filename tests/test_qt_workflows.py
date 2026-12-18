@@ -123,6 +123,45 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_compare_versions_and_unsaved_changes_without_switching_projects(self):
+        from karaoke_app.core.helpers import read_json
+        from karaoke_app.presentation.qt.compare_versions import CompareVersionsDialog
+
+        self.make_recording()
+        other = self.lib.store.copy(self.path, "Earlier", version=True)
+        self.lib.store.copy(self.path, "Unrelated")
+        data = read_json(other)
+        data["lines"][0]["words"][0]["start"] = .125
+        write_json(other, data)
+        self.lib.refresh()
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        try:
+            editor.model.edit_text(0, None, "line", "Different")
+            editor.edited()
+            dialog = CompareVersionsDialog(editor, editor.versions(editor.path))
+            self.addCleanup(dialog.reject)
+            self.assertEqual(dialog.left.count(), 3)
+            self.wait(lambda: dialog.timer.isActive())
+            self.assertEqual(dialog.lines.item(0, 0).text(), "Text")
+            dialog.left.setCurrentIndex(2)
+            dialog.right.setCurrentIndex(1)
+            self.wait(lambda: dialog.timer.isActive())
+            self.assertEqual(dialog.lines.item(0, 0).text(), "Timing")
+            self.assertEqual(dialog.words.item(0, 3).text(), "-125 / 0")
+            dialog.left.setCurrentIndex(1)
+            self.assertEqual(dialog.lines.rowCount(), 0)
+            self.assertEqual(dialog.words.rowCount(), 0)
+            dialog.reject()
+            self.assertEqual(editor.path, self.path)
+            self.assertEqual(self.lib.active_path, self.path)
+            self.assertEqual(editor.model.lines[0]["text"], "Different")
+            self.assertEqual(read_json(self.path)["lines"][0]["text"], "A&B")
+            self.assertEqual(read_json(other), data)
+        finally:
+            editor.undo.click()
+
     def test_find_replace_preview_selection_and_save(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

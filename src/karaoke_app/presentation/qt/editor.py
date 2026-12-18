@@ -22,6 +22,7 @@ from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from .timeline import Timeline, aligned_vocals, envelope
 from .forms import button
 from .find_replace import FindReplaceDialog
+from .compare_versions import CompareVersionsDialog
 from .design_canvas import DesignCanvas
 
 
@@ -68,8 +69,9 @@ class EditorCaptions(DesignCanvas):
 class Editor(QWidget):
     saved = Signal(object)
 
-    def __init__(self, path, output, open_export, back, options=VideoOptions()):
+    def __init__(self, path, output, open_export, back, options=VideoOptions(), versions=None):
         super().__init__()
+        self.versions = versions
         self.path, self.output, self.open_export = path, output, open_export
         lines, self.audio, markers = load_recording_with_markers(path)
         with wave.open(str(self.audio)) as f:
@@ -165,6 +167,7 @@ class Editor(QWidget):
         self.text_actions = {}
         self.copied_fragment = None
         menu.addAction("Find and replace…\tCtrl+H", self.find_replace)
+        menu.addAction("Compare versions…", self.compare_versions)
         self.find_shortcut = QShortcut("Ctrl+H", self)
         self.find_shortcut.activated.connect(self.find_replace)
         menu.addSeparator()
@@ -963,6 +966,17 @@ class Editor(QWidget):
         self.edited()
         self.select(*selection)
         self.status.setText(f"Pasted at {display_time(at)}. Ctrl+Z to undo.")
+
+    def compare_versions(self):
+        if self.timeline.drag or self.marks is not None:
+            self.status.setText("Finish the current edit before comparing versions.")
+            return
+        self.player.pause()
+        self.preview_timer.stop()
+        self.until = None
+        dialog = CompareVersionsDialog(self, self.versions(self.path) if self.versions else [])
+        dialog.exec()
+        dialog.deleteLater()
 
     def find_replace(self):
         if self.timeline.drag:

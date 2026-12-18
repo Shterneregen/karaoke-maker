@@ -31,6 +31,14 @@ Markers follow the backing track. Moving or copying lyrics leaves them in place.
 
 Spelling changes keep word timings. Longer phrases share the affected interval, and deleting a whole word leaves a pause. Review the result on the timeline. **Ctrl+Z** undoes the entire batch and **Ctrl+Y** restores it. Applied replacements are included in draft recovery and **Save copy**.
 
+## Compare versions
+
+1. Open **Lyrics → Compare versions**. Choose the reference under **From** and the version to review under **To**. Both lists include saved versions from the same project card. When you have unsaved edits, the dialog starts by comparing the saved project with a snapshot of those edits.
+2. Review the counts of modified, added and removed lines. Clear **Changed lines only** to see matching lines in context. The editor pairs lines in song order, using lyrics and start times to distinguish repeated phrases. Splits and merges can appear as a modified line plus an addition or removal.
+3. Select a line to inspect its words. **Δ start / end (ms)** shows the difference between the right and left timestamps. For example, `+120 / −30` means the line or word starts 120 ms later and ends 30 ms earlier. A line marked **Timing** with `0 / 0` has changes inside the line. A dash means there is no corresponding item on the other side.
+
+Comparison pauses playback and leaves both versions, edit history and the active project unchanged. Times are compared to the millisecond on each version's own audio timeline. A different backing track can account for a shift.
+
 ## Adjust timings
 
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.

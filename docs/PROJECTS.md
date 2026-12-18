@@ -12,6 +12,8 @@ Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original cli
 
 The **Projects** page groups versions on one card. Use the version count to select a version by folder name and modification date. The selection becomes active in Editor, Design, Player and Export. Click the card to open it. Search also matches older versions.
 
+In Editor, use [Lyrics → Compare versions](EDITOR.md#compare-versions) to review changes to lines and words without switching projects.
+
 Open the **•••** menu for the version shown on the card.
 
 - **New version** copies the saved project into the same group. **Save copy** in the editor and **Recalculate timings** in the player also create linked versions.

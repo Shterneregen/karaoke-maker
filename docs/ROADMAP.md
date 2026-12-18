@@ -1,6 +1,6 @@
 # KaraokeMaker roadmap
 
-This checklist covers the Windows desktop app, including [find and replace](EDITOR.md#find-and-replace).
+This checklist covers the Windows desktop app, including [version comparison](EDITOR.md#compare-versions).
 Checked items are implemented. Open items are proposed work in priority order.
 Version labels describe planning milestones, not published releases.
 See the [README](../README.md) for setup and usage.
@@ -50,7 +50,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Copy and paste timed fragments at the playhead for repeated choruses.
 - [x] Add verse, chorus and instrumental markers with jump controls.
 - [x] Add find and replace with a preview of affected lines.
-- [ ] Compare lyrics and timings between two project versions.
+- [x] Compare lyrics and timings between two project versions.
 
 ### 3. Add syllable timing
 
