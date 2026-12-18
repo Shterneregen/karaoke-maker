@@ -40,6 +40,17 @@ Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original cli
 - Use **Prev** and **Next** to step through lines. Set playback speed from 0.5× to 2× and click **Preview selection** to audition the timing fields before applying them. Enable **Loop preview** to repeat. **Space** pauses playback or resumes normal playback at the selected speed. Preview speed does not affect the exported song.
 - **Ctrl+Z** undoes an edit and **Ctrl+Y** redoes it. **Ctrl+S** saves a separate edited project and clears the edit history.
 
+#### Review and realign a fragment
+
+**Sync checks** shows the percentage of words that pass the editor's checks. The score is a heuristic. A word can pass even if the singer performed a different lyric at that time. The editor flags overlaps, invalid intervals, words outside their line, durations below 65 ms or above 2.5 seconds, and unusually quiet or late vocals. **Timing only** means the editor has no vocal waveform to compare yet.
+
+1. Click **Next issue** to zoom to a flagged word and see the reason. Pink timeline blocks and `!` markers in the lyrics and word list identify items to review. Listen before changing a sustained note or quiet syllable.
+2. Select a line or word. To select a range, click its first word on the timeline and **Shift+click** its last word, including across lines. Use **Preview selection** to listen.
+3. Click **Force align line**, **Force align word** or **Force align range**. The editor runs Wav2Vec2 in the background on the isolated vocals. It uses up to 350 ms of free space on either side, respects neighboring words and applies saved instrumental timing maps. Leave the selection and timings unchanged until processing finishes.
+4. Preview the result. **Ctrl+Z** undoes the entire alignment. Applied changes participate in draft recovery and **Save copy**.
+
+Fragment alignment supports English and Russian vocals and clips up to 60 seconds. If a short word gives poor results, include nearby words. Without `vocals.wav`, use **Player → Recalculate timings** with the original recording first.
+
 #### Vocal snapping and tap sync
 
 - Enable **Snap to vocals** after the vocal waveform loads. Drag the beginning or end of a word to snap to an attack or release within 120 ms. Hold **Alt** while dragging for free movement. Snapping uses local changes in vocal intensity, so connected syllables may have no clear boundary. Projects without an isolated `vocals.wav` still support manual timing. When a project has an alignment map, the editor maps the vocal waveform to the backing track.

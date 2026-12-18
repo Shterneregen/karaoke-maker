@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
 )
 
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor, display_time
+from karaoke_app.application.services.timing_quality import timing_issues
+from karaoke_app.infrastructure.media.fragment import align_fragment
 from karaoke_app.core.config import APP_DIR
 from karaoke_app.infrastructure.media.player import load_recording
 from karaoke_app.infrastructure.media.video import project_links
@@ -45,6 +47,9 @@ class Editor(QWidget):
         self.draft_timer.setSingleShot(True)
         self.draft_timer.timeout.connect(self.autosave)
         self.marks = None
+        self.alignment = None
+        self.revision = 0
+        self.vocals = next((path.parent.parent / "stems").rglob("vocals.wav"), None)
         self.player = QMediaPlayer(self)
         self.sound = QAudioOutput(self)
         self.player.setAudioOutput(self.sound)
@@ -173,11 +178,24 @@ class Editor(QWidget):
         self.preview_button = button("▶  Preview selection", self.preview)
         self.preview_button.setEnabled(False)
         actions.addWidget(self.preview_button)
-        actions.addWidget(button("Apply timing", lambda: self.change(self.start.value(), self.end.value()), True))
+        self.apply_button = button("Apply timing", lambda: self.change(self.start.value(), self.end.value()), True)
+        actions.addWidget(self.apply_button)
         self.timeline = Timeline(self.model)
         self.timeline.selected.connect(self.select)
+        self.timeline.extended.connect(self.extend)
         self.timeline.seek.connect(self.seek)
         self.timeline.changed.connect(self.change)
+        review = QHBoxLayout()
+        layout.addLayout(review)
+        self.quality = QLabel()
+        review.addWidget(self.quality)
+        self.next_issue = button("Next issue", self.review_next)
+        review.addWidget(self.next_issue)
+        self.reason = QLabel(objectName="detail")
+        self.reason.setMinimumWidth(1)
+        review.addWidget(self.reason, 1)
+        self.realign = button("Force align", self.start_alignment)
+        review.addWidget(self.realign)
         tools = QHBoxLayout()
         layout.addLayout(tools)
         self.status = QLabel("Timeline")
@@ -223,7 +241,7 @@ class Editor(QWidget):
         self.video_start.timeout.connect(self.start_video)
         self.video_start.start(350)
         self.pool = ThreadPoolExecutor(max_workers=2)
-        vocals = next((path.parent.parent / "stems").rglob("vocals.wav"), None)
+        vocals = self.vocals
         self.jobs = {}
         if vocals:
             self.jobs["Vocals"] = self.pool.submit(aligned_vocals, vocals, self.model.duration,
@@ -257,10 +275,14 @@ class Editor(QWidget):
                     if label == "Vocals" and job.result():
                         self.snap.setEnabled(True)
                         self.snap.setToolTip("Snap word edges within 120 ms of a vocal transition. Hold Alt to bypass.")
+                        self.check_quality()
+                        self.populate_words()
+                        self.selection_info()
                     self.timeline.update()
-        if not self.jobs:
+        if self.alignment and self.alignment.done():
+            self.finish_alignment()
+        if not self.jobs and not self.alignment:
             self.timer.stop()
-            self.pool.shutdown(wait=False)
 
     def frame(self, frame):
         if not frame.isValid():
@@ -368,12 +390,129 @@ class Editor(QWidget):
         self.caption.setText(caption)
 
     def refresh(self):
-        self.lyrics.clear()
-        for line in self.model.lines:
-            self.lyrics.addItem(display_time(line["start"])[:-4] + "    " + line["text"])
+        self.check_quality()
         self.undo.setEnabled(bool(self.model.history))
         self.redo.setEnabled(bool(self.model.redo_history))
         self.save_button.setEnabled(bool(self.model.history))
+
+    def check_quality(self):
+        vocals = self.timeline.tracks.get("Vocals")
+        issues = timing_issues(self.model.lines, self.model.duration, vocals)
+        self.timeline.issues = issues
+        flagged_lines = {i for i, _ in issues}
+        current = self.lyrics.currentRow()
+        self.lyrics.clear()
+        for i, line in enumerate(self.model.lines):
+            marker = "  !  " if i in flagged_lines else "    "
+            self.lyrics.addItem(display_time(line["start"])[:-4] + marker + line["text"])
+        if current >= 0:
+            self.lyrics.setCurrentRow(current)
+        count = sum(len(line["words"]) for line in self.model.lines)
+        score = f"{(count-len(issues))/count:.0%}" if count else "—"
+        mode = "Sync checks" if vocals else "Timing only"
+        self.quality.setText(f"{mode}  {score}   ·   {len(issues)} of {count} flagged")
+        self.quality.setToolTip("Share of words passing timing checks. Vocal activity is checked when available. "
+                                "This is a review aid, not a measured alignment accuracy.")
+        self.next_issue.setEnabled(bool(issues))
+        self.timeline.update()
+
+    def review_next(self):
+        issues = self.timeline.issues
+        if not issues:
+            return
+        current = (self.index, -1 if self.word is None else self.word)
+        self.select(*next((key for key in issues if key > current), next(iter(issues))))
+        if self.timeline.span > 5:
+            self.timeline.zoom(5, self.start.value())
+        self.timeline.pan(self.start.value() - self.timeline.span * .25)
+
+    def selected_range(self):
+        if self.timeline.interval:
+            return self.timeline.interval
+        if self.word is not None:
+            return (self.index, self.word), (self.index, self.word)
+        return (self.index, 0), (self.index, len(self.model.lines[self.index]["words"])-1)
+
+    def selection_info(self):
+        first, last = self.selected_range()
+        range_selected = bool(self.timeline.interval)
+        for control in (self.start, self.end, self.apply_button):
+            control.setEnabled(not range_selected)
+        issues = [reason for key, reason in self.timeline.issues.items() if first <= key <= last]
+        hint = "Shift+click another word to select a range"
+        message = issues[0] if issues else hint
+        if len(issues) > 1:
+            message += f" (+{len(issues)-1})"
+        self.reason.setText(message)
+        self.reason.setToolTip(message + "\n" + hint)
+        self.realign.setEnabled(bool(self.vocals and first <= last and not self.alignment))
+        self.realign.setToolTip("Run Forced Alignment on the selection. Undo with Ctrl+Z." if self.vocals
+                                 else "Requires vocals.wav. Recalculate timings in Player with the original song first.")
+        if not self.alignment:
+            scope = "range" if range_selected else "line" if self.word is None else "word"
+            self.realign.setText(f"Force align {scope}")
+
+    def extend(self, row, col):
+        self.cancel_taps()
+        self.player.pause()
+        anchor = (self.index, self.word if self.word is not None else 0)
+        first, last = sorted((anchor, (row, col)))
+        try:
+            keys, _, _, _ = self.model.fragment(first, last)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.timeline.interval = first, last
+        self.start.setValue(self.model.lines[first[0]]["words"][first[1]]["start"])
+        self.end.setValue(self.model.lines[last[0]]["words"][last[1]]["end"])
+        self.selection_label.setText(f"{len(keys)} WORDS" if len(keys) > 1 else "1 WORD")
+        self.selection_info()
+        self.timeline.update()
+
+    def start_alignment(self):
+        if self.alignment or not self.vocals:
+            return
+        first, last = self.selected_range()
+        try:
+            _, words, start, end = self.model.fragment(first, last)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.cancel_taps()
+        self.player.pause()
+        self.preview_timer.stop()
+        self.until = None
+        self.alignment_target = self.path, self.revision, first, last
+        self.alignment = self.pool.submit(align_fragment, self.path, self.vocals, words, start, end)
+        self.realign.setEnabled(False)
+        self.realign.setText(f"Aligning {len(words)}…")
+        self.status.setText("Forced Alignment in progress")
+        self.timer.start(100)
+
+    def finish_alignment(self):
+        job, self.alignment = self.alignment, None
+        path, revision, first, last = self.alignment_target
+        self.selection_info()
+        if (self.path != path or self.revision != revision or self.selected_range() != (first, last)
+                or self.marks is not None or self.timeline.drag):
+            self.status.setText("Selection or project changed. Alignment discarded.")
+            return
+        before = len(self.model.history)
+        try:
+            self.model.apply_alignment(first, last, job.result())
+        except Exception as exc:
+            self.status.setText(f"Alignment failed: {str(exc)[:100]}")
+            self.status.setToolTip(str(exc))
+            return
+        if len(self.model.history) == before:
+            self.status.setText("Timings unchanged.")
+            return
+        self.edited()
+        was_range = self.timeline.interval
+        self.select(first[0], first[1] if was_range else self.word)
+        if was_range:
+            self.extend(*last)
+        self.status.setText("Aligned selection. Ctrl+Z to undo.")
 
     def set_snap(self, enabled):
         self.timeline.snap = enabled
@@ -465,6 +604,7 @@ class Editor(QWidget):
             self.draft_status.setToolTip(str(exc))
 
     def edited(self):
+        self.revision += 1
         self.refresh()
         if not self.draft_available:
             return
@@ -499,15 +639,21 @@ class Editor(QWidget):
         self.index, self.word = index, word
         self.selection_label.setText(f"LINE {index+1:02}")
         self.timeline.selection = index, word
+        self.timeline.interval = None
         line = self.model.lines[index]
-        self.choice.clear()
-        self.choice.addItem("Entire line")
-        self.choice.addItems([w["word"] for w in line["words"]])
-        self.choice.setCurrentIndex(0 if word is None else word+1)
+        self.populate_words()
         item = line if word is None else line["words"][word]
         self.start.setValue(item["start"])
         self.end.setValue(item["end"])
+        self.selection_info()
         self.seek(item["start"])
+
+    def populate_words(self):
+        self.choice.clear()
+        self.choice.addItem("Entire line")
+        self.choice.addItems([("!  " if (self.index, j) in self.timeline.issues else "") + w["word"]
+                              for j, w in enumerate(self.model.lines[self.index]["words"])])
+        self.choice.setCurrentIndex(0 if self.word is None else self.word+1)
 
     def preview(self):
         if self.start.value() >= self.end.value():
@@ -561,6 +707,7 @@ class Editor(QWidget):
             return False
         self.clear_draft()
         self.path = project / "transcript/karaoke.words.json"
+        self.vocals = next((project / "stems").rglob("vocals.wav"), None)
         self.draft = TimingDraft(self.path)
         if not self.draft_available:
             self.draft_status.clear()

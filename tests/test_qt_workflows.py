@@ -74,6 +74,52 @@ class WorkflowTests(unittest.TestCase):
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
         return audio
 
+    def test_editor_reviews_range_and_discards_stale_alignment(self):
+        from threading import Event
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtTest import QTest
+
+        self.make_recording()
+        line = {"start": .1, "end": 1.5, "text": "First second third", "words": [
+            {"word": "First", "start": .1, "end": .15},
+            {"word": "second", "start": .2, "end": .7},
+            {"word": "third", "start": .8, "end": 1.5}]}
+        write_json(self.path, {"lines": [line]})
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        self.assertIn((0, 0), editor.timeline.issues)
+        editor.next_issue.click()
+        self.assertEqual(editor.word, 0)
+        self.assertIn("65 ms", editor.reason.text())
+        timeline = editor.timeline
+        point = QPoint(round(timeline.x(.4)), timeline.height()-20)
+        QTest.mouseClick(timeline, Qt.LeftButton, Qt.ShiftModifier, point)
+        self.assertEqual(timeline.interval, ((0, 0), (0, 1)))
+        self.assertFalse(editor.apply_button.isEnabled())
+        worker = "karaoke_app.presentation.qt.editor.align_fragment"
+        with patch(worker, return_value=[(.1, .3), (.35, .76)]) as align:
+            editor.realign.click()
+            self.wait(lambda: editor.alignment is not None)
+            self.assertEqual(align.call_args.args[2], ["First", "second"])
+        self.assertEqual(editor.model.lines[0]["words"][1]["end"], .76)
+        self.assertEqual(editor.model.lines[0]["words"][2], line["words"][2])
+        editor.undo.click()
+        self.assertEqual(editor.model.lines, [line])
+        ready = Event()
+
+        def delayed(*args):
+            ready.wait(2)
+            return [(.1, .18)]
+
+        with patch(worker, side_effect=delayed):
+            editor.realign.click()
+            editor.select(0, 2)
+            ready.set()
+            self.wait(lambda: editor.alignment is not None)
+        self.assertIn("discarded", editor.status.text())
+        self.assertEqual(editor.model.lines, [line])
+
     def test_project_follows_editor_save_and_cancelled_navigation(self):
         from PySide6.QtWidgets import QMessageBox
 

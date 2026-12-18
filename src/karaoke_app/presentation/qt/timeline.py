@@ -1,41 +1,23 @@
 """Paint only the visible interval of the song."""
-from bisect import bisect_right
-import json
 import math
-
 
 from PySide6.QtCore import Qt, QRectF, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
 from karaoke_app.application.services.timing_editor import display_time
+from karaoke_app.infrastructure.media.fragment import convert_time, timing_maps
 
 
 def aligned_vocals(path, duration, folder):
     """Sample the original vocal envelope at backing-track timestamps, newest map first."""
     samples = envelope(path)
-    maps = []
-    while (folder / "time_mapping.json").is_file():
-        src, dst = zip(*json.loads((folder / "time_mapping.json").read_bytes()))
-        if (len(src) < 2 or not all(map(math.isfinite, (*src, *dst)))
-                or any(a >= b for a, b in zip(src, src[1:]))
-                or any(a > b for a, b in zip(dst, dst[1:]))):
-            raise ValueError("Invalid timing map.")
-        maps.append((src, dst))
-        folder = folder / "previous"
+    maps = timing_maps(folder)
     if not maps:
         return samples
     result = []
     for frame in range(math.ceil(duration * 100)):
-        t = frame / 100
-        for src, dst in maps:
-            i = bisect_right(dst, t)
-            if i == 0 or i == len(dst):
-                edge = 0 if i == 0 else -1
-                t += src[edge] - dst[edge]
-            else:
-                ratio = (t - dst[i-1]) / (dst[i] - dst[i-1])
-                t = src[i-1] + ratio * (src[i] - src[i-1])
+        t = convert_time(frame / 100, maps)
         index = round(t * 100)
         result.append(samples[index] if 0 <= index < len(samples) else 0)
     return result
@@ -73,6 +55,7 @@ def envelope(path):
 
 class Timeline(QWidget):
     selected = Signal(int, object)
+    extended = Signal(int, int)
     seek = Signal(float)
     changed = Signal(float, float)
     zoomed = Signal(int)
@@ -84,6 +67,8 @@ class Timeline(QWidget):
         self.time = self.left = 0
         self.tracks = {}
         self.selection = (0, None)
+        self.issues = {}
+        self.interval = None
         self.drag = None
         self.snap = False
         self.setMinimumHeight(180)
@@ -159,6 +144,10 @@ class Timeline(QWidget):
         line = self.model.lines[selected_line]
         item = line if selected_word is None else line["words"][selected_word]
         a, b = self.drag[:2] if self.drag else (item["start"], item["end"])
+        if self.interval:
+            (i, j), (k, m) = self.interval
+            a = self.model.lines[i]["words"][j]["start"]
+            b = self.model.lines[k]["words"][m]["end"]
         p.fillRect(QRectF(self.x(a), 23, (b-a)*self.scale, self.height()-101), QColor(255, 207, 70, 24))
         for k, (label, samples) in enumerate(self.tracks.items()):
             mid = int(27 + (k + .5)*h)
@@ -172,9 +161,15 @@ class Timeline(QWidget):
             if active and self.drag:
                 rect.setLeft(self.x(self.drag[0]))
                 rect.setRight(self.x(self.drag[1]))
-            p.setBrush(QColor("#60491b" if active else "#463262"))
-            p.setPen(QColor("#ffcf46" if active else "#9669c9"))
+            in_range = key[1] is not None and self.interval and self.interval[0] <= key <= self.interval[1]
+            flagged = key in self.issues
+            fill = "#803345" if flagged else "#60491b" if active or in_range else "#463262"
+            border = "#ffcf46" if active or in_range else "#ff879b" if flagged else "#9669c9"
+            p.setBrush(QColor(fill))
+            p.setPen(QColor(border))
             p.drawRoundedRect(rect, 4, 4)
+            if flagged:
+                p.fillRect(QRectF(rect.x(), rect.y()+2, rect.width(), 3), QColor("#ff879b"))
             p.setPen(Qt.white)
             label = item.get("word", item.get("text", ""))
             visible = rect.intersected(QRectF(90, 0, self.width()-90, self.height()))
@@ -200,6 +195,9 @@ class Timeline(QWidget):
             return
         for key, item, rect in self.blocks():
             if rect.contains(pos):
+                if key[1] is not None and event.modifiers() & Qt.ShiftModifier:
+                    self.extended.emit(*key)
+                    return
                 self.edge_index = self.edge(rect, pos.x())
                 self.origin = pos.x()
                 self.original = item["start"], item["end"]

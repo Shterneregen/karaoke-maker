@@ -101,11 +101,58 @@ class TimingEditor:
             self.history.append((first, before, after, command))
             self.lines[first:index + 2] = after
 
+    def fragment(self, first, last):
+        """Bound the search by unselected neighbors and a little context in gaps."""
+        i, j = first
+        k, m = last
+        if not (0 <= i <= k < len(self.lines) and first <= last
+                and 0 <= j < len(self.lines[i]["words"]) and 0 <= m < len(self.lines[k]["words"])):
+            raise ValueError("Select timed words first.")
+        if any(not line["words"] for line in self.lines[i:k+1]):
+            raise ValueError("The selection includes a line without timed words.")
+        keys = [(row, col) for row in range(i, k+1) for col in range(len(self.lines[row]["words"]))
+                if first <= (row, col) <= last]
+        words = [self.lines[row]["words"][col] for row, col in keys]
+        left = self.lines[i]["words"][j-1]["end"] if j else (self.lines[i-1]["end"] if i else 0)
+        if m+1 < len(self.lines[k]["words"]):
+            right = self.lines[k]["words"][m+1]["start"]
+        else:
+            right = self.lines[k+1]["start"] if k+1 < len(self.lines) else self.duration
+        start = max(0, left, words[0]["start"] - .35)
+        end = min(self.duration, right, words[-1]["end"] + .35)
+        if start >= end:
+            raise ValueError("Include overlapping neighbors in the selection.")
+        return keys, [word["word"] for word in words], start, end
+
+    def apply_alignment(self, first, last, times):
+        keys, _, start, end = self.fragment(first, last)
+        if len(keys) != len(times):
+            raise ValueError("Incomplete alignment.")
+        i, k = first[0], last[0]
+        before = self.lines[i:k+1]
+        after = deepcopy(before)
+        previous = start
+        for (row, col), (a, b) in zip(keys, times):
+            if not previous <= a < b <= end:
+                raise ValueError("Alignment overlaps another word or exceeds the selection.")
+            line = after[row-i]
+            line["words"][col].update(start=a, end=b)
+            if col == 0:
+                line["start"] = a
+            if col == len(line["words"])-1:
+                line["end"] = b
+            previous = b
+        if before != after:
+            command = (i, first[1], "align", last, times)
+            self.history.append((i, before, after, command))
+            self.redo_history.clear()
+            self.lines[i:k+1] = after
+
     def undo(self):
         edit = self.history.pop()
         first, before, _, command = edit
         index, word_index = command[:2]
-        self.lines[first:index + 2] = before
+        self.lines[first:first + len(before)] = before
         self.redo_history.append(edit)
         return index, word_index
 
@@ -113,7 +160,7 @@ class TimingEditor:
         edit = self.redo_history.pop()
         first, _, after, command = edit
         index, word_index = command[:2]
-        self.lines[first:index + 2] = after
+        self.lines[first:first + len(after)] = after
         self.history.append(edit)
         return index, word_index
 
@@ -168,6 +215,10 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration)
         try:
             for command in data["edits"]:
+                if len(command) == 5 and command[2] == "align":
+                    index, word, _, last, times = command
+                    restored.apply_alignment((index, word), tuple(last), times)
+                    continue
                 index, word, start, end, adjust, marks = command
                 if not 0 <= index < len(original.lines) or (word is not None and word < 0):
                     raise ValueError("Invalid selection.")
