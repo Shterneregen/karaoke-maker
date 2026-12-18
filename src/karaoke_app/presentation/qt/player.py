@@ -1,8 +1,11 @@
 """Karaoke playback in the main Qt window."""
+from bisect import bisect_right
+from dataclasses import replace
 from html import escape
 from pathlib import Path
+from time import monotonic
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -14,6 +17,7 @@ from karaoke_app.infrastructure.media.player import load_recording
 from karaoke_app.infrastructure.media.retiming import find_reference
 from karaoke_app.infrastructure.media.video import VideoOptions
 from .audience import AudienceWindow
+from .design_canvas import DesignCanvas
 from .forms import AUDIO, PROJECT, button, row
 from .mixer import Mixer
 
@@ -49,6 +53,10 @@ class PlayerPage(QWidget):
         self.audio = QAudioOutput(self)
         self.media.setAudioOutput(self.audio)
         self.single = self.media
+        self.animation = QTimer(self)
+        self.animation.setTimerType(Qt.PreciseTimer)
+        self.animation.setInterval(16)
+        self.animation.timeout.connect(self.animate)
         self.mixer = Mixer(self.audio)
         layout = QVBoxLayout(self)
         layout.setSpacing(14)
@@ -70,10 +78,12 @@ class PlayerPage(QWidget):
         header = row(self.projects, button("Open project…", self.browse), self.edit, self.retime)
         header.setStretch(0, 1)
         layout.addLayout(header)
-        self.caption = QLabel("Choose a project to start", objectName="stage")
-        self.caption.setAlignment(Qt.AlignCenter)
-        self.caption.setWordWrap(True)
-        self.caption.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+        self.placeholder = QLabel("Choose a project to start", objectName="stage")
+        self.placeholder.setAlignment(Qt.AlignCenter)
+        self.placeholder.setWordWrap(True)
+        self.placeholder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+        layout.addWidget(self.placeholder, 1)
+        self.caption = DesignCanvas(monitor=True)
         layout.addWidget(self.caption, 1)
         self.seek = QSlider(Qt.Horizontal)
         self.seek.setRange(0, 0)
@@ -109,6 +119,8 @@ class PlayerPage(QWidget):
         self.set_loaded(False)
 
     def set_loaded(self, loaded):
+        self.caption.setVisible(loaded)
+        self.placeholder.setVisible(not loaded)
         self.retime.setEnabled(loaded and not self.jobs.retiming)
         for control in (self.play, self.stop, self.seek, self.edit, self.fullscreen):
             control.setEnabled(loaded)
@@ -183,7 +195,8 @@ class PlayerPage(QWidget):
         self.seek.setValue(0)
         self.select_path()
         self.set_loaded(False)
-        self.caption.setText("Choose a project to start" if removed else "Recording unavailable")
+        self.caption.set_lines([], 1)
+        self.placeholder.setText("Choose a project to start" if removed else "Recording unavailable")
         if removed:
             self.status.clear()
 
@@ -198,6 +211,8 @@ class PlayerPage(QWidget):
         self.media.stop()
         self.pending_position = None
         self.path, self.lines = path, lines
+        self.refresh_style()
+        self.caption.set_lines(lines, lines[-1]["end"])
         paired = self.mixer.configure(path, audio)
         self.select_path()
         self.status.setText(str(path))
@@ -235,6 +250,11 @@ class PlayerPage(QWidget):
             self.media.play()
 
     def state_changed(self, state):
+        if self.media is self.single and state == QMediaPlayer.PlayingState:
+            self.position(self.single.position())
+            self.animation.start()
+        else:
+            self.animation.stop()
         self.play.setText("Ⅱ  Pause" if state == QMediaPlayer.PlayingState else "▶  Play")
         if self.audience.target:
             self.audience.sync(self.media.position(), True)
@@ -251,11 +271,26 @@ class PlayerPage(QWidget):
         if not self.seek.isSliderDown():
             self.seek.setValue(ms)
         self.clock.setText(display_time(ms/1000)[:-4] + " / " + display_time(self.seek.maximum()/1000)[:-4])
-        self.index, caption = caption_at(self.lines, ms/1000)
+        self.position_ms, self.position_stamp = ms, monotonic()
+        self.display_lyrics(ms)
+
+    def animate(self):
+        # Interpolate sparse single-track player updates. The mixer already ticks every 12 ms.
+        if self.lines and self.single.mediaStatus() == QMediaPlayer.BufferedMedia:
+            elapsed = min(100, round((monotonic() - self.position_stamp)*1000))
+            self.display_lyrics(min(self.single.duration(), self.position_ms + elapsed))
+
+    def display_lyrics(self, ms):
+        self.caption.time = ms / 1000
+        self.index = min(len(self.lines)-1, bisect_right(self.caption.ends, self.caption.time))
+        self.caption.update()
         if self.audience.target:
             self.audience.sync(ms)
-        if self.caption.text() != caption:
-            self.caption.setText(caption)
+
+    def refresh_style(self):
+        options = self.video_options()
+        self.caption.options = replace(options, appearance=replace(options.appearance, position="Center"))
+        self.caption.update()
 
     def prepare_audio(self):
         if self.audio_path and self.media is self.single and self.single.source().isEmpty():
@@ -263,6 +298,7 @@ class PlayerPage(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.refresh_style()
         self.refresh_displays()
         self.prepare_audio()
 

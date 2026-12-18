@@ -12,13 +12,21 @@ Open **Design** from the sidebar or choose **Open Design** in Export. With no ac
 - Templates live in `video_templates.json` beside `config.json`. They preserve lyric styling, overlay choices, colors, darkening and generated background types. A template saved with a file or YouTube clip leaves the destination project's background source unchanged. Audio, file paths, URLs and encoding options are excluded.
 - Click **Export** to use the current settings without saving a template. The live preview uses Qt drawing, and the final video uses FFmpeg and libass. Font metrics, fades and timing can differ slightly. The live visualizer shows a waveform approximation of the exported spectrum. Use **Preview 12 s** for a rendered check before exporting the full video.
 
+## Lyrics layout and highlighting
+
+The default **Alternating** layout keeps each phrase in the same row and font size from its first appearance through its last word. After a phrase ends, it fades out over 120 ms and the next phrase in that row fades in over 120 ms. Fast passages shorten the fades to leave the vocal timing intact.
+
+Choose **Current + Next** under **Lyrics layout** to keep the current phrase on top with a smaller preview below. Clear **Next line** for a single row. Older templates preserve their layout. The former **Classic** mode loads as **Alternating** with **Progressive** highlighting.
+
+Choose **Highlight** independently. **Progressive** fills each word from left to right over its timed interval. **Word** colors only the current word. **Line** highlights the entire phrase.
+
 ## Export an MP4 with highlighted lyrics
 
 1. In Editor, click **Export MP4** to save applied edits to a copy and open **Export**. Alternatively, select a saved version in **Projects** and open **Export**.
 2. Choose a background. **Original YouTube** uses the original song's video ID when available. Paste the video URL if the project does not store it. **Instrumental YouTube** uses the backing track's video. **Custom YouTube**, **Local video**, **Image**, **Gradient**, **Solid color** and **Visualizer** are also available. Use clips you have permission to download and use.
 3. Enable **Synchronize the clip to the instrumental using the timing map** for the original performance when rendering an alternative backing track. This option approximates the project's DTW path with a continuous speed curve. Disable it for a clip already synchronized to the instrumental. Projects without a map use the clip's original timeline. Short clips hold the last frame.
 4. The video soundtrack is discarded. The player instrumental supplies the audio by default. **Audio track > Browse** selects an alternative recording with the same timing. **Reset** restores the project instrumental.
-5. Choose the font, colors, background darkness, lyric position and overlays. **Progressive** fills words as they are sung, **Word** colors the current word, **Line** highlights the current line and **Classic** alternates the rows when the next line is enabled. Countdown also marks long instrumental breaks.
+5. Choose the font, colors, background darkness, lyric position and overlays. Countdown also marks long instrumental breaks.
 6. Click **Preview 12 s** for a 720p preview near the first line. **Export ASS** saves a standalone timed subtitle file. **Export MP4** renders the lyrics into an H.264/AAC video. The **Auto** encoder tries NVIDIA NVENC and falls back to CPU encoding.
 
 Use **Cancel** to request cancellation of a video render.

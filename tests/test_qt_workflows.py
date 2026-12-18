@@ -285,7 +285,13 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(page.path, self.path)
             self.assertFalse(page.mixer.vocals.isEnabled())
             page.position(500)
-            self.assertIn('color="#ffdb30">A&amp;B', page.caption.text())
+            self.assertEqual(page.caption.lines[0]["text"], "A&B")
+            self.assertEqual(page.caption.time, .5)
+            self.assertTrue(page.caption.options.appearance.alternating)
+            self.assertEqual(page.caption.options.appearance.mode, "Progressive")
+            half = page.caption.grab().toImage()
+            page.position(850)
+            self.assertNotEqual(half, page.caption.grab().toImage())
             with patch("karaoke_app.application.services.generation_service.recalculate",
                        return_value=self.project) as recalculate:
                 page.retime.click()
@@ -444,9 +450,10 @@ class WorkflowTests(unittest.TestCase):
         with patch.object(QInputDialog, "getText", return_value=("Night", True)):
             page.save_template()
         self.assertEqual(TemplateStore().load("Night").appearance, style)
-        export.mode.setCurrentText("Classic")
+        export.lyrics_layout.setCurrentText("Current + Next")
         page.update_button.click()
-        self.assertEqual(TemplateStore().load("Night").appearance.mode, "Classic")
+        self.assertEqual(TemplateStore().load("Night").appearance.layout, "Current + Next")
+        export.lyrics_layout.setCurrentText("Alternating")
         export.preset("Gold")
         export.size_box.setValue(44)
         export.source.setCurrentText("Image")

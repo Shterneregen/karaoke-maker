@@ -77,7 +77,8 @@ class ExportPage(Page):
         self.vertical = QSpinBox(minimum=80, maximum=855, value=480, suffix=" px")
         self.stroke = QSpinBox(minimum=0, maximum=12, value=3)
         self.shadow = QSpinBox(minimum=0, maximum=16, value=2)
-        self.mode = combo(["Progressive", "Word", "Line", "Classic"])
+        self.lyrics_layout = combo(["Alternating", "Current + Next"])
+        self.mode = combo(["Progressive", "Word", "Line"])
         style.addRow("Font", self.font_box)
         style.addRow("Size at 1080p", self.size_box)
         style.addRow("Position", self.position)
@@ -89,8 +90,10 @@ class ExportPage(Page):
         self.position.currentTextChanged.connect(self.update_position)
         self.update_position(self.position.currentText())
         style.addRow("Outline", row(self.stroke, QLabel("Shadow"), self.shadow))
+        style.addRow("Lyrics layout", self.lyrics_layout)
         style.addRow("Highlight", self.mode)
         self.next_line = check("Next line")
+        self.next_line.toggled.connect(self.lyrics_layout.setEnabled)
         self.countdown = check("Countdown")
         self.show_progress = check("Progress bar")
         style.addRow(row(self.next_line, self.countdown, self.show_progress))
@@ -119,7 +122,7 @@ class ExportPage(Page):
         self.appearance_slot.addStretch()
         for box in (self.size_box, self.horizontal, self.vertical, self.stroke, self.shadow, self.dark):
             box.valueChanged.connect(lambda _: self.appearance_changed.emit())
-        for box in (self.position, self.mode):
+        for box in (self.position, self.lyrics_layout, self.mode):
             box.currentTextChanged.connect(lambda _: self.appearance_changed.emit())
         for box in (self.next_line, self.countdown, self.show_progress):
             box.toggled.connect(lambda _: self.appearance_changed.emit())
@@ -226,6 +229,7 @@ class ExportPage(Page):
             font=self.font_box.currentFont().family(), size=self.size_box.value(),
             text=self.colors["Text"], highlight=self.colors["Highlight"], outline=self.colors["Outline"],
             position=self.position.currentText(), mode=self.mode.currentText(),
+            layout=self.lyrics_layout.currentText(),
             next_line=self.next_line.isChecked(), countdown=self.countdown.isChecked(),
             progress=self.show_progress.isChecked(),
             horizontal=self.horizontal.value(), vertical=self.vertical.value(),

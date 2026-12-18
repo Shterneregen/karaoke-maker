@@ -30,7 +30,7 @@ Use `.\run_qt.bat` for subsequent launches. The PySide6 desktop preview supports
 | [Projects and versions](docs/PROJECTS.md) | Import, duplicate, rename or restore projects and locate output files. |
 | [Editor 3.0](docs/EDITOR.md) | Edit lyrics, [shift a word range](docs/EDITOR.md#move-a-word-range), realign a passage and recover drafts. |
 | [Player and mixer](docs/PLAYER.md) | Mix vocals and backing, enter full screen and send lyrics to another display. |
-| [Design and export](docs/DESIGN_AND_EXPORT.md) | Save templates, add a video background and render MP4 or ASS. |
+| [Design and export](docs/DESIGN_AND_EXPORT.md) | Choose [lyrics layout and highlighting](docs/DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting), save templates and export MP4 or ASS. |
 | [Classic interface](docs/CLASSIC.md) | Follow the Tkinter workflow for generation, playback and editing. |
 | [Development and builds](docs/DEVELOPMENT.md) | Explore the source, run tests and build `KaraokeMaker.exe`. |
 | [Contributor guide](AGENTS.md) | Review shared rules for contributors and coding assistants. |

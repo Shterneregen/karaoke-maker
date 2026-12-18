@@ -26,6 +26,7 @@ class VideoStyle:
             color(value)
         if (self.source not in ("", "Gradient", "Solid color", "Visualizer")
                 or a.mode not in ("Progressive", "Classic", "Line", "Word")
+                or a.layout not in ("Alternating", "Current + Next")
                 or a.position not in ("Top", "Center", "Bottom", "Custom")
                 or not isinstance(a.font, str) or not a.font.strip() or any(c in a.font for c in ",{}\r\n")
                 or not all(type(v) is bool for v in (a.progress, a.next_line, a.countdown))):
@@ -52,7 +53,13 @@ class TemplateStore:
     def load(self, name):
         try:
             values = self.read()[name]
-            appearance = Appearance(**values.pop("appearance"))
+            fields = values.pop("appearance")
+            if fields.get("mode") == "Classic":
+                fields.update(layout="Alternating", mode="Progressive")
+            else:
+                # Templates saved before layouts were independent kept the active line on top.
+                fields.setdefault("layout", "Current + Next")
+            appearance = Appearance(**fields)
             style = VideoStyle(appearance, **values)
             style.validate()
             return style

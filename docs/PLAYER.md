@@ -4,6 +4,8 @@
 
 **Player** opens inside the Qt window. Select a library project or open a separate transcript, then press **Space** to play or pause. Switching pages pauses playback. **Edit timings** opens the current line in the editor. **Recalculate timings** uses the original vocals or prompts for a reference recording.
 
+The default **Alternating** layout keeps upcoming lyrics in place when singing starts. Each word fills progressively. Change [layout and highlighting](DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting) in Design or Export. The main player centers the lyrics on a gradient. Full screen uses the selected background and lyric position.
+
 ## Full-screen player and mixer
 
 1. Select a project in **Player**. Set **Backing** and **Vocals** independently. The backing track starts at 100% and the vocal at 0%. Click either channel name to mute it without losing its level. These settings affect live playback only.

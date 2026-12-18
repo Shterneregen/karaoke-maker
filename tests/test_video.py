@@ -7,7 +7,7 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from karaoke_app.core.subtitles import Appearance, make_ass, timestamp
+from karaoke_app.core.subtitles import Appearance, alternating_cues, make_ass, timestamp
 from karaoke_app.infrastructure.media import video
 
 
@@ -19,6 +19,51 @@ def lyrics():
 
 
 class SubtitleTests(unittest.TestCase):
+    def test_templates_saved_before_layout_selection(self):
+        from karaoke_app.core.design import TemplateStore
+
+        with tempfile.TemporaryDirectory() as folder:
+            store = TemplateStore()
+            store.path = Path(folder) / "templates.json"
+            store.path.write_text(json.dumps({
+                mode: dict(appearance=dict(mode=mode), background="#101620", darken=35)
+                for mode in ("Classic", "Progressive")
+            }))
+            classic = store.load("Classic").appearance
+            self.assertTrue(classic.alternating)
+            self.assertEqual(classic.mode, "Progressive")
+            self.assertEqual(store.load("Progressive").appearance.layout, "Current + Next")
+
+    def test_alternating_rows_keep_size_and_fade_only_between_phrases(self):
+        lines = lyrics() + [dict(text="Third", start=7, end=8)]
+        style = Appearance()
+        self.assertTrue(style.alternating)
+        first, second, third = alternating_cues(lines)
+        self.assertEqual([first.slot, second.slot, third.slot], [0, 1, 0])
+        self.assertEqual(first.opacity(606), .5)
+        self.assertEqual(third.opacity(606), 0)
+        self.assertEqual(third.opacity(618), .5)
+        self.assertEqual([second.opacity(t) for t in (550, 600, 610, 650)], [1]*4)
+        ass = make_ass(lines, 9, style)
+        self.assertIn(r"\fad(0,120)}Hello world", ass)
+        self.assertIn(r"\fad(120,0)}Third", ass)
+        second_events = [s for s in ass.splitlines() if "Next line" in s]
+        self.assertEqual(len(second_events), 3)
+        self.assertTrue(all(r"\pos(960,949)\fs72" in s for s in second_events))
+        self.assertIn("0:00:04.00,0:00:06.10,Read", second_events[0])
+
+    def test_short_turnaround_and_instrumental_break(self):
+        lines = [dict(text=str(i), start=a, end=b) for i, (a, b) in
+                 enumerate([(0, 1), (1, 1.1), (1.1, 2), (12, 14)])]
+        first, second, third, fourth = alternating_cues(lines)
+        self.assertEqual((first.fade_out, third.show, third.fade_in), (5, 105, 5))
+        self.assertEqual(third.opacity(110), 1)
+        self.assertEqual(fourth.show, 900)
+        self.assertEqual(second.opacity(800), 0)
+        for style in (Appearance(next_line=False), Appearance(layout="Current + Next")):
+            self.assertFalse(style.alternating)
+            self.assertNotIn(r"\fad(0,120)", make_ass(lines, 15, style))
+
     def test_progressive_and_gap(self):
         ass = make_ass(lyrics(), 8, Appearance())
         self.assertIn(r"{\kf50}Hello", ass)

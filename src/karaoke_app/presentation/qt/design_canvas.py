@@ -6,12 +6,15 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from karaoke_app.core.subtitles import alternating_cues, lyric_text
+
 
 class DesignCanvas(QWidget):
     moved = Signal(int, int)
 
-    def __init__(self):
+    def __init__(self, *, monitor=False):
         super().__init__()
+        self.monitor = monitor
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.options = None
@@ -19,11 +22,13 @@ class DesignCanvas(QWidget):
         self.samples = []
         self.set_lines([], 1)
         self.drag_offset = None
-        self.setCursor(Qt.SizeAllCursor)
+        if not monitor:
+            self.setCursor(Qt.SizeAllCursor)
 
     def set_lines(self, lines, duration):
         self.lines = lines
         self.ends = [line["end"] for line in lines]
+        self.cues = alternating_cues(lines)
         self.duration = max(.001, duration)
         self.time = 0
         self.update()
@@ -34,7 +39,7 @@ class DesignCanvas(QWidget):
 
     def mousePressEvent(self, event):
         rect = self.viewport()
-        if event.button() == Qt.LeftButton and self.options and rect.contains(event.position()):
+        if not self.monitor and event.button() == Qt.LeftButton and self.options and rect.contains(event.position()):
             y = (event.position().y()-rect.top())*1080/rect.height()
             x = (event.position().x()-rect.left())*1920/rect.width()
             style = self.options.appearance
@@ -53,6 +58,19 @@ class DesignCanvas(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         try:
+            if self.monitor:
+                # The operator keeps a centered, readable view without a second video decoder.
+                gradient = QLinearGradient(0, 0, self.width(), self.height())
+                gradient.setColorAt(0, QColor("#372461"))
+                gradient.setColorAt(1, QColor("#0c1930"))
+                p.fillRect(self.rect(), gradient)
+                scale = min(self.width()/1920, self.height()/540)
+                p.translate(self.width()/2, self.height()/2)
+                p.scale(scale, scale)
+                p.translate(-960, -540)
+                p.setRenderHint(QPainter.Antialiasing)
+                self.lyrics(p)
+                return
             p.fillRect(self.rect(), QColor("#090a10"))
             if not self.options:
                 return
@@ -97,32 +115,43 @@ class DesignCanvas(QWidget):
     def lyrics(self, p):
         t = self.time
         i = bisect_right(self.ends, t)
+        a = self.options.appearance
+        if a.alternating:
+            cs = t*100
+            for index in range(max(0, i-2), min(len(self.lines), i+2)):
+                cue = self.cues[index]
+                opacity = cue.opacity(cs)
+                if opacity:
+                    self.draw_row(p, self.lines[index], cue.slot, singing=cs >= cue.start,
+                                  opacity=opacity)
         if i >= len(self.lines):
             return
-        a = self.options.appearance
         line = self.lines[i]
-        slot = i % 2 if a.mode == "Classic" and a.next_line else 0
+        slot = self.cues[i].slot if a.alternating else 0
         start = line["start"]
         if t < start:
             last = self.ends[i-1] if i else 0
             if start-t <= 3:
-                self.draw_row(p, line, slot)
+                if not a.alternating:
+                    self.draw_row(p, line, slot)
                 if a.countdown and start-last >= 3:
                     self.draw_text(p, str(ceil(start-t)), a.countdown_y, 104, True)
             elif i and a.countdown and start-last >= 8 and t >= last+.5:
                 self.draw_row(p, {"text": "Instrumental"}, slot, dim=True)
             return
+        if a.alternating:
+            return
         self.draw_row(p, line, slot, singing=True)
         if a.next_line and i+1 < len(self.lines) and self.lines[i+1]["start"]-line["end"] < 5:
             self.draw_row(p, self.lines[i+1], 1-slot, dim=True)
 
-    def draw_row(self, p, line, slot, singing=False, dim=False):
+    def draw_row(self, p, line, slot, singing=False, dim=False, opacity=1.):
         a = self.options.appearance
         words = line.get("words", []) if singing and a.mode != "Line" else []
-        text = " ".join(w["word"] for w in words) if words else line["text"]
+        text = lyric_text(line, a.mode) if singing or a.alternating else line["text"]
         y, size = a.row_geometry(line["text"], slot, dim)
         p.save()
-        p.setOpacity(.73 if dim else 1)
+        p.setOpacity(.73 if dim else opacity)
         self.draw_text(p, text, y, size, singing, words, a.center_x)
         p.restore()
 

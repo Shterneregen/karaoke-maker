@@ -317,6 +317,7 @@ class DesignPage(QWidget):
         export.horizontal.setValue(a.horizontal)
         export.vertical.setValue(a.vertical)
         export.mode.setCurrentText(a.mode)
+        export.lyrics_layout.setCurrentText(a.layout)
         export.stroke.setValue(a.stroke)
         export.shadow.setValue(a.shadow)
         export.next_line.setChecked(a.next_line)

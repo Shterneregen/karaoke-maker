@@ -19,6 +19,11 @@ class Appearance:
     horizontal: int = 960
     stroke: int = 3
     shadow: int = 2
+    layout: str = "Alternating"
+
+    @property
+    def alternating(self):
+        return self.next_line and (self.layout == "Alternating" or self.mode == "Classic")
 
     @property
     def center_x(self):
@@ -37,6 +42,53 @@ class Appearance:
         available = 1710 - 2*abs(self.center_x - 960)
         size = min(int(self.size * (.75 if dim else 1)), int(available / max(1, width)))
         return y, max(1, size)
+
+
+@dataclass(frozen=True)
+class RowCue:
+    """Centiseconds shared by the Qt preview and libass, including the silent lead-in."""
+    slot: int
+    show: int
+    start: int
+    end: int
+    fade_in: int
+    fade_out: int
+
+    def opacity(self, cs):
+        if cs < self.show or cs >= self.end + self.fade_out:
+            return 0.
+        if cs >= self.end:
+            return 1 - (cs-self.end) / self.fade_out
+        if cs < self.show + self.fade_in:
+            return (cs-self.show) / self.fade_in
+        return 1.
+
+
+def alternating_cues(lines):
+    """Keep each phrase in its own row. Shorten fades before fast entrances."""
+    cues = []
+    for i, line in enumerate(lines):
+        start, end = (round(line[key]*100) for key in ("start", "end"))
+        show = max(0, start-300)
+        if i and start - cues[-1].end < 500:
+            show = cues[-1].start
+        if i >= 2:
+            previous = cues[-2]
+            show = max(show, previous.end + previous.fade_out)
+        fade_out = 12
+        if i+2 < len(lines):
+            next_start = round(lines[i+2]["start"]*100)
+            end = min(end, next_start)
+            fade_out = max(0, min(12, (next_start-end)//2))
+        cues.append(RowCue(i % 2, min(start, show), start, end,
+                           max(0, min(12, start-show)), fade_out))
+    return cues
+
+
+def lyric_text(line, mode):
+    if mode != "Line" and line.get("words"):
+        return " ".join(w["word"] for w in line["words"])
+    return line["text"]
 
 
 def color(hex_value: str) -> str:
@@ -108,11 +160,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
         alpha = r"\alpha&H44&" if dim else ""
         return r"{\pos(%d,%d)\fs%d%s}" % (style.center_x, y, size, alpha) + content
 
+    cues = alternating_cues(lines) if style.alternating else []
     last = 0
     for i, line in enumerate(lines):
         start, end = (round(line[key] * 100) for key in ("start", "end"))
-        slot = i % 2 if style.mode == "Classic" and style.next_line else 0
-        if start > last:
+        slot = 0
+        if cues:
+            cue = cues[i]
+            slot, end = cue.slot, cue.end
+            text = escape(lyric_text(line, style.mode))
+            event(cue.show, start, "Read", row(line, slot, r"{\fad(%d,0)}" % (cue.fade_in*10) + text))
+            tail = "Read" if style.mode == "Word" and line.get("words") else "Sing"
+            event(end, end+cue.fade_out, tail, row(line, slot, r"{\fad(0,%d)}" % (cue.fade_out*10) + text))
+        elif start > last:
             event(max(last, start - 300), start, "Read", row(line, slot, escape(line["text"])))
         if style.countdown and start - last >= 300:
             if i and start - last >= 800:
@@ -135,7 +195,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
             event(cursor, end, "Read", row(line, slot, " ".join(tokens)))
         else:
             event(start, end, "Sing", row(line, slot, timed_text(line, style.mode)))
-        if style.next_line and i + 1 < len(lines):
+        if not cues and style.next_line and i + 1 < len(lines):
             following = lines[i + 1]
             if following["start"] - line["end"] < 5:
                 event(start, end, "Read", row(following, 1 - slot, escape(following["text"]), True))
