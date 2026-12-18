@@ -251,6 +251,10 @@ If the automatic download fails, download [the htdemucs checkpoint](https://dl.f
 
 ## Project structure
 
+Read the [shared contributor and coding assistant instructions](AGENTS.md) before
+making changes. If your tool does not load `AGENTS.md` automatically, include it
+in the task context. See the [roadmap](docs/ROADMAP.md) for current and planned work.
+
 The package lives in `src/karaoke_app`. The entry point is `__main__.py`, and `app.py` connects the following components.
 
 - `presentation/ui/` contains Tkinter tabs, event bindings and controllers.
