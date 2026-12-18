@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel,
     QListWidget, QMessageBox, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
@@ -45,6 +45,14 @@ class Editor(QWidget):
         self.sink = QVideoSink(self)
         self.video.setVideoSink(self.sink)
         self.until = None
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setTimerType(Qt.PreciseTimer)
+        self.preview_timer.timeout.connect(self.finish_preview)
+        # Coalesce rapid scrubbing and consecutive edits before seeking the decoders.
+        self.seek_timer = QTimer(self)
+        self.seek_timer.setSingleShot(True)
+        self.seek_timer.timeout.connect(self.apply_seek)
 
         layout = QVBoxLayout(self)
         header = QHBoxLayout()
@@ -57,6 +65,9 @@ class Editor(QWidget):
         self.undo = button("↶  Undo", self.revert)
         self.undo.setShortcut("Ctrl+Z")
         header.addWidget(self.undo)
+        self.redo = button("↷  Redo", self.repeat_edit)
+        self.redo.setShortcut("Ctrl+Y")
+        header.addWidget(self.redo)
         self.save_button = button("Save copy", self.save)
         self.save_button.setShortcut("Ctrl+S")
         header.addWidget(self.save_button)
@@ -64,13 +75,16 @@ class Editor(QWidget):
 
         body = QHBoxLayout()
         layout.addLayout(body, 3)
+        center = QVBoxLayout()
+        body.addLayout(center, 7)
+        side = QVBoxLayout()
+        body.addLayout(side, 4)
+        side.addWidget(QLabel(f"LYRICS    ·    {len(lines)} lines", objectName="detail"))
         self.lyrics = QListWidget()
         self.lyrics.setWordWrap(True)
         self.lyrics.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.lyrics.itemClicked.connect(lambda item: self.select(self.lyrics.row(item)))
-        body.addWidget(self.lyrics, 3)
-        center = QVBoxLayout()
-        body.addLayout(center, 7)
+        side.addWidget(self.lyrics, 1)
         self.screen = QLabel()
         self.screen.setMinimumSize(300, 160)
         self.screen.setAlignment(Qt.AlignCenter)
@@ -95,32 +109,58 @@ class Editor(QWidget):
         self.play = button("▶", self.toggle, True)
         self.play.setShortcut("Space")
         controls.addWidget(self.play)
+        self.next_line = button("Next", lambda: self.step(1))
+        self.previous_line = button("Prev", lambda: self.step(-1))
+        controls.addWidget(self.previous_line)
+        controls.addWidget(self.next_line)
         self.clock = QLabel()
         controls.addWidget(self.clock)
+        self.speed = QComboBox()
+        for rate in (.5, .75, .9, 1, 1.25, 1.5, 2):
+            self.speed.addItem(f"{rate:g}×", rate)
+        self.speed.setCurrentIndex(3)
+        self.speed.setToolTip("Preview speed")
+        self.speed.currentIndexChanged.connect(self.set_speed)
+        controls.addWidget(self.speed)
         volume = QSlider(Qt.Horizontal)
+        volume.setToolTip("Volume")
         volume.setRange(0, 100)
         volume.setValue(100)
         volume.valueChanged.connect(lambda v: self.sound.setVolume(v/100))
         controls.addWidget(volume)
 
-        inspector = QFormLayout()
-        body.addLayout(inspector, 3)
-        inspector.addRow(QLabel("Timing"))
+        inspector = QHBoxLayout()
+        side.addLayout(inspector)
+        self.selection_label = QLabel(objectName="detail")
+        inspector.addWidget(self.selection_label)
         self.choice = QComboBox()
+        self.choice.setMinimumWidth(90)
+        self.choice.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.choice.activated.connect(lambda j: self.select(self.index, j-1 if j else None))
-        inspector.addRow(self.choice)
+        inspector.addWidget(self.choice, 1)
+        times = QHBoxLayout()
+        side.addLayout(times)
         self.start, self.end = QDoubleSpinBox(), QDoubleSpinBox()
         for label, box in (("Start", self.start), ("End", self.end)):
             box.setDecimals(3)
             box.setRange(0, self.model.duration)
             box.setSingleStep(.01)
             box.setSuffix(" s")
-            inspector.addRow(label, box)
+            times.addWidget(QLabel(label, objectName="detail"))
+            times.addWidget(box, 1)
         self.adjust = QCheckBox("Adjust neighbors")
         self.adjust.setChecked(True)
-        inspector.addRow(self.adjust)
-        inspector.addRow(button("Apply timing", lambda: self.change(self.start.value(), self.end.value()), True))
-        inspector.addRow(button("▶  Preview selection", self.preview))
+        options = QHBoxLayout()
+        side.addLayout(options)
+        options.addWidget(self.adjust)
+        self.loop = QCheckBox("Loop preview")
+        options.addWidget(self.loop)
+        actions = QHBoxLayout()
+        side.addLayout(actions)
+        self.preview_button = button("▶  Preview selection", self.preview)
+        self.preview_button.setEnabled(False)
+        actions.addWidget(self.preview_button)
+        actions.addWidget(button("Apply timing", lambda: self.change(self.start.value(), self.end.value()), True))
         self.timeline = Timeline(self.model)
         self.timeline.selected.connect(self.select)
         self.timeline.seek.connect(self.seek)
@@ -128,14 +168,19 @@ class Editor(QWidget):
         tools = QHBoxLayout()
         layout.addLayout(tools)
         self.status = QLabel("Timeline")
+        self.status.setMinimumWidth(1)
         tools.addWidget(self.status, 1)
-        tools.addWidget(QLabel("Zoom"))
-        zoom = QSlider(Qt.Horizontal)
-        zoom.setRange(2, 60)
-        zoom.setValue(50)
-        zoom.setMaximumWidth(185)
-        zoom.valueChanged.connect(lambda value: self.timeline.zoom(62-value))
-        tools.addWidget(zoom)
+        tools.addWidget(QLabel("Scroll to zoom   ·   Shift + scroll to pan", objectName="detail"))
+        self.span_label = QLabel("12 s")
+        tools.addWidget(self.span_label)
+        self.zoom = QSlider(Qt.Horizontal)
+        self.zoom.setRange(2, 60)
+        self.zoom.setValue(50)
+        self.zoom.setMaximumWidth(185)
+        self.zoom.valueChanged.connect(lambda value: self.timeline.zoom(62-value))
+        self.timeline.zoomed.connect(self.show_zoom)
+        tools.addWidget(self.zoom)
+        tools.addWidget(button("Reset", lambda: self.timeline.zoom(12)))
         layout.addWidget(self.timeline, 2)
 
         self.refresh()
@@ -204,7 +249,25 @@ class Editor(QWidget):
         if status == QMediaPlayer.LoadedMedia:
             self.player.mediaStatusChanged.disconnect(self.loaded)
             self.play.setEnabled(True)
+            self.preview_button.setEnabled(True)
             self.seek(self.start.value() if self.initial_position is None else self.initial_position)
+
+    def show_zoom(self, span):
+        self.span_label.setText(f"{span} s")
+        self.zoom.blockSignals(True)
+        self.zoom.setValue(62-span)
+        self.zoom.blockSignals(False)
+
+    def step(self, direction):
+        index = max(0, min(len(self.model.lines)-1, self.lyrics.currentRow() + direction))
+        self.select(index)
+
+    def set_speed(self):
+        rate = self.speed.currentData()
+        self.player.setPlaybackRate(rate)
+        self.video.setPlaybackRate(rate)
+        if self.until is not None:
+            self.preview_timer.start(max(0, round((self.until-self.player.position()) / rate)))
 
     def sync(self, state):
         playing = state == QMediaPlayer.PlayingState
@@ -218,24 +281,39 @@ class Editor(QWidget):
                 self.video.pause()
 
     def toggle(self):
+        self.preview_timer.stop()
         self.until = None
         if self.player.isPlaying():
             self.player.pause()
         else:
+            if self.seek_timer.isActive():
+                self.apply_seek()
             self.player.play()
 
     def seek(self, t):
+        self.preview_timer.stop()
         self.until = None
-        ms = round(t*1000)
-        self.player.setPosition(ms)
+        self.target_ms = round(t*1000)
+        self.seek_timer.start(35)
+        self.show_position(self.target_ms)
+
+    def apply_seek(self):
+        self.seek_timer.stop()
+        ms = self.target_ms
+        if self.player.position() != ms:
+            self.player.setPosition(ms)
         if not self.video.source().isEmpty():
             self.video.setPosition(ms)
-        self.update_position(ms)
 
     def update_position(self, ms):
+        if self.seek_timer.isActive():
+            return
         if self.until is not None and ms >= self.until:
-            self.until = None
-            self.player.pause()
+            # Seek outside the decoder callback, including at the end of the track.
+            self.preview_timer.start(0)
+        self.show_position(ms)
+
+    def show_position(self, ms):
         if not self.scrub.isSliderDown():
             self.scrub.setValue(ms)
         t = ms/1000
@@ -243,6 +321,8 @@ class Editor(QWidget):
         self.timeline.follow(t)
         i, caption = caption_at(self.model.lines, t)
         self.lyrics.setCurrentRow(i)
+        self.previous_line.setEnabled(i > 0)
+        self.next_line.setEnabled(i < len(self.model.lines)-1)
         self.caption.setText(caption)
 
     def refresh(self):
@@ -250,11 +330,13 @@ class Editor(QWidget):
         for line in self.model.lines:
             self.lyrics.addItem(display_time(line["start"])[:-4] + "    " + line["text"])
         self.undo.setEnabled(bool(self.model.history))
+        self.redo.setEnabled(bool(self.model.redo_history))
         self.save_button.setEnabled(bool(self.model.history))
 
     def select(self, index, word=None):
         self.player.pause()
         self.index, self.word = index, word
+        self.selection_label.setText(f"LINE {index+1:02}")
         self.timeline.selection = index, word
         line = self.model.lines[index]
         self.choice.clear()
@@ -267,9 +349,27 @@ class Editor(QWidget):
         self.seek(item["start"])
 
     def preview(self):
+        if self.start.value() >= self.end.value():
+            self.preview_timer.stop()
+            self.until = None
+            self.player.pause()
+            self.status.setText("Start must precede end.")
+            return
         self.seek(self.start.value())
+        self.apply_seek()
         self.until = round(self.end.value()*1000)
         self.player.play()
+        duration = self.until - round(self.start.value()*1000)
+        self.preview_timer.start(max(1, round(duration / self.speed.currentData())))
+
+    def finish_preview(self):
+        if self.until is None:
+            return
+        if self.loop.isChecked():
+            self.preview()
+        else:
+            self.player.pause()
+            self.seek(self.until / 1000)
 
     def change(self, start, end):
         try:
@@ -286,6 +386,11 @@ class Editor(QWidget):
         self.refresh()
         self.select(*selection)
 
+    def repeat_edit(self):
+        selection = self.model.redo()
+        self.refresh()
+        self.select(*selection)
+
     def save(self):
         try:
             project = self.model.save(self.path, self.audio, self.output)
@@ -295,6 +400,7 @@ class Editor(QWidget):
         self.path = project / "transcript/karaoke.words.json"
         self.title.setText(project.name)
         self.model.history.clear()
+        self.model.redo_history.clear()
         self.refresh()
         self.status.setText("Saved " + project.name)
         self.saved.emit(self.path)
@@ -313,6 +419,8 @@ class Editor(QWidget):
             if choice == QMessageBox.Cancel or (choice == QMessageBox.Save and not self.save()):
                 return False
         self.timer.stop()
+        self.seek_timer.stop()
+        self.preview_timer.stop()
         self.video_start.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
         # Stop decoder callbacks before tearing down the preview and switching pages.

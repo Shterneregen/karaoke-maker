@@ -33,6 +33,21 @@ class TimingEditorTests(unittest.TestCase):
         self.assertEqual([(w["start"], w["end"]) for w in words], [(0, 1.5), (1.5, 3)])
         self.assertEqual(self.lines[0]["start"], 1)
 
+    def test_redo_restores_neighbors_and_new_edit_discards_future(self):
+        self.editor.change(0, 1, 1.95, 3.05, adjust_neighbors=True)
+        self.editor.change(1, None, 3.1, 4.1)
+        self.editor.undo()
+        self.editor.undo()
+        self.assertEqual(self.editor.lines, self.lines)
+        self.assertEqual(self.editor.redo(), (0, 1))
+        self.assertEqual(self.editor.lines[0]["words"][0]["end"], 1.95)
+        self.assertEqual(self.editor.lines[1]["start"], 3.05)
+        self.assertEqual(self.editor.redo(), (1, None))
+        self.assertEqual(self.editor.lines[1]["start"], 3.1)
+        self.editor.undo()
+        self.editor.change(1, None, 3.2, 4)
+        self.assertFalse(self.editor.redo_history)
+
     def test_word_edit_can_adjust_both_neighbors_and_undo(self):
         self.editor.change(0, 1, 1.95, 3.05, adjust_neighbors=True)
         first, second = self.editor.lines

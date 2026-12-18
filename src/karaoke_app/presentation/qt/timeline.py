@@ -24,6 +24,7 @@ class Timeline(QWidget):
     selected = Signal(int, object)
     seek = Signal(float)
     changed = Signal(float, float)
+    zoomed = Signal(int)
 
     def __init__(self, model):
         super().__init__()
@@ -33,23 +34,43 @@ class Timeline(QWidget):
         self.tracks = {}
         self.selection = (0, None)
         self.drag = None
-        self.setMinimumHeight(155)
+        self.setMinimumHeight(180)
         self.setMouseTracking(True)
+        self.setToolTip("Drag a block to move it or an edge to resize. Scroll to zoom, Shift+scroll to pan.")
+
+    def pan(self, left):
+        self.left = max(0, min(left, self.model.duration - self.span))
+        self.update()
 
     def follow(self, t):
         self.time = t
         if not self.drag and not self.left <= t < self.left + self.span * .93:
-            self.left = max(0, t - self.span * .25)
+            self.pan(t - self.span * .25)
         self.update()
 
-    def zoom(self, span):
-        self.span = span
-        self.left = max(0, self.time - span * .35)
-        self.update()
+    def zoom(self, span, anchor=None):
+        if anchor is None:
+            anchor = max(self.left, min(self.time, self.left + self.span))
+        fraction = (anchor - self.left) / self.span
+        self.span = max(2, min(60, span))
+        self.pan(anchor - fraction * self.span)
+        self.zoomed.emit(self.span)
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y() or event.angleDelta().x()
+        if not delta or self.drag:
+            return
+        direction = 1 if delta > 0 else -1
+        if event.modifiers() & Qt.ShiftModifier:
+            self.pan(self.left - direction * self.span / 6)
+        else:
+            anchor = self.left + max(0, event.position().x() - 90) / self.scale
+            self.zoom(self.span - direction * max(1, round(self.span / 5)), anchor)
+        event.accept()
 
     @property
     def scale(self):
-        return (self.width() - 90) / self.span
+        return max(1, self.width() - 90) / self.span
 
     def x(self, t):
         return 90 + (t - self.left) * self.scale
@@ -73,13 +94,20 @@ class Timeline(QWidget):
         p.drawText(8, self.height()-54, "Lines")
         p.drawText(8, self.height()-16, "Words")
         p.setClipRect(90, 0, self.width()-90, self.height())
-        step = max(1, int(88 / self.scale) + 1)
-        for t in range(int(self.left)//step*step, int(self.left+self.span)+1, step):
+        step = next((s for s in (100, 200, 500, 1000, 2000, 5000, 10000, 30000)
+                     if s * self.scale >= 90000), 60000)
+        for ms in range(int(self.left*1000)//step*step, int((self.left+self.span)*1000)+1, step):
+            t = ms / 1000
             x = round(self.x(t))
             p.setPen(QColor("#343847"))
             p.drawLine(x, 22, x, self.height())
             p.setPen(QColor("#bec2d7"))
-            p.drawText(x+3, 18, display_time(t)[:-4])
+            p.drawText(x+3, 18, display_time(t)[:-2 if step < 1000 else -4])
+        selected_line, selected_word = self.selection
+        line = self.model.lines[selected_line]
+        item = line if selected_word is None else line["words"][selected_word]
+        a, b = self.drag[:2] if self.drag else (item["start"], item["end"])
+        p.fillRect(QRectF(self.x(a), 23, (b-a)*self.scale, self.height()-101), QColor(255, 207, 70, 24))
         for k, (label, samples) in enumerate(self.tracks.items()):
             mid = int(27 + (k + .5)*h)
             p.setPen(QColor("#a77cfb" if label == "Vocals" else "#5ac4fc"))
@@ -96,11 +124,23 @@ class Timeline(QWidget):
             p.setPen(QColor("#ffcf46" if active else "#9669c9"))
             p.drawRoundedRect(rect, 4, 4)
             p.setPen(Qt.white)
-            p.drawText(rect, Qt.AlignCenter, item.get("word", item.get("text", "")))
+            label = item.get("word", item.get("text", ""))
+            visible = rect.intersected(QRectF(90, 0, self.width()-90, self.height()))
+            text = p.fontMetrics().elidedText(label, Qt.ElideRight, max(0, int(visible.width())-10))
+            p.drawText(visible, Qt.AlignCenter, text)
         p.setPen(QColor("#ffdb38"))
         x = round(self.x(self.time))
         p.drawLine(x, 20, x, self.height())
         p.end()
+
+    @staticmethod
+    def edge(rect, x):
+        margin = min(6, rect.width() / 3)
+        if x - rect.left() < margin:
+            return 0
+        if rect.right() - x < margin:
+            return 1
+        return None
 
     def mousePressEvent(self, event):
         pos = event.position()
@@ -108,9 +148,10 @@ class Timeline(QWidget):
             return
         for key, item, rect in self.blocks():
             if rect.contains(pos):
-                edge = 0 if pos.x() < rect.left()+5 else 1 if pos.x() > rect.right()-5 else None
-                if edge is not None:
-                    self.drag = [item["start"], item["end"], edge]
+                self.edge_index = self.edge(rect, pos.x())
+                self.origin = pos.x()
+                self.original = item["start"], item["end"]
+                self.drag = list(self.original)
                 self.selected.emit(*key)
                 return
         self.seek.emit(min(self.model.duration, self.left + (pos.x()-90)/self.scale))
@@ -118,16 +159,27 @@ class Timeline(QWidget):
     def mouseMoveEvent(self, event):
         x = event.position().x()
         if self.drag:
-            self.drag[self.drag[2]] = round(self.left + (x-90)/self.scale, 3)
+            delta = round((x - self.origin) / self.scale, 3)
+            a, b = self.original
+            if self.edge_index is None:
+                delta = max(-a, min(delta, self.model.duration - b))
+                self.drag = [a + delta, b + delta]
+            elif self.edge_index == 0:
+                self.drag[0] = max(0, min(a + delta, b - .001))
+            else:
+                self.drag[1] = min(self.model.duration, max(b + delta, a + .001))
             self.update()
             return
-        edge = any(r.contains(event.position()) and min(x-r.left(), r.right()-x)<5
-                   for _, _, r in self.blocks())
-        self.setCursor(Qt.SizeHorCursor if edge else Qt.ArrowCursor)
+        for _, _, rect in self.blocks():
+            if x >= 90 and rect.contains(event.position()):
+                self.setCursor(Qt.SizeHorCursor if self.edge(rect, x) is not None else Qt.OpenHandCursor)
+                return
+        self.setCursor(Qt.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
-        if self.drag:
-            a, b, _ = self.drag
+        if self.drag and event.button() == Qt.LeftButton:
+            a, b = self.drag
             self.drag = None
-            self.changed.emit(a, b)
+            if (a, b) != self.original:
+                self.changed.emit(a, b)
             self.update()

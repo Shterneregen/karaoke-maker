@@ -33,7 +33,12 @@ In **Projects**, open a card or use **Import project** to choose a project folde
 
 Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original clip, or a generated graphic. The editor previews the cached clip at the audio timestamp without applying video retiming. Projects without a cached clip use a gradient.
 
-Select a line or word, then drag a block edge or edit the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink. **Space** toggles playback, **Ctrl+Z** undoes an applied edit and **Ctrl+S** saves a separate edited project.
+### Editor 2.0
+
+- Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.
+- Scroll over the timeline to zoom around the pointer. Hold **Shift** while scrolling to pan. **Reset** restores the 12-second view.
+- Use **Prev** and **Next** to step through lines. Set playback speed from 0.5× to 2× and click **Preview selection** to audition the timing fields before applying them. Enable **Loop preview** to repeat. **Space** pauses playback or resumes normal playback at the selected speed. Preview speed does not affect the exported song.
+- **Ctrl+Z** undoes an edit and **Ctrl+Y** redoes it. **Ctrl+S** saves a separate edited project and clears the edit history.
 
 - **New Project** accepts a local recording or YouTube link in **Original song**. Choose **Auto transcription**, **Text file** or **Paste lyrics**. A matching local `.txt` file is suggested automatically. Set a project name if desired.
 - Keep **Remove vocals automatically** or select **Use external instrumental** for a separate file or YouTube link. To reuse existing timings, select a project folder or `karaoke.words.json` as the original. Click **Create karaoke**. Stay on the page with **Open in editor when ready** checked to open the result automatically.

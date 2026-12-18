@@ -47,6 +47,7 @@ class TimingEditor:
         self.lines = deepcopy(lines)
         self.duration = duration
         self.history = []
+        self.redo_history = []
 
     def change(self, index, word_index, start, end, adjust_neighbors=False):
         if not 0 <= start < end <= self.duration:
@@ -86,12 +87,22 @@ class TimingEditor:
                 raise ValueError("The selected line overlaps the next line.")
             _resize(after[-1], line["end"], after[-1]["end"])
         if before != after:
-            self.history.append((first, before, index, word_index))
+            self.redo_history.clear()
+            self.history.append((first, before, after, index, word_index))
             self.lines[first:index + 2] = after
 
     def undo(self):
-        first, before, index, word_index = self.history.pop()
+        edit = self.history.pop()
+        first, before, _, index, word_index = edit
         self.lines[first:index + 2] = before
+        self.redo_history.append(edit)
+        return index, word_index
+
+    def redo(self):
+        edit = self.redo_history.pop()
+        first, _, after, index, word_index = edit
+        self.lines[first:index + 2] = after
+        self.history.append(edit)
         return index, word_index
 
     def save(self, source: Path, audio: Path, output: Path) -> Path:
