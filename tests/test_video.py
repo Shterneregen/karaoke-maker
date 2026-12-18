@@ -75,8 +75,11 @@ class VideoTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_render_mp4_and_keep_existing_files(self):
-        opts = video.VideoOptions(height=480, encoder="CPU", source="Solid color")
+        style = Appearance(position="Custom", horizontal=750, vertical=385, stroke=5, shadow=8)
+        opts = video.VideoOptions(height=480, encoder="CPU", source="Solid color", appearance=style)
         script = video.export_video(self.project, opts, "ASS", lambda *_: None)
+        self.assertIn(r"\pos(750,385)", script.read_text(encoding="utf-8-sig"))
+        self.assertIn(",1,5,8,5,50,50,0,1", script.read_text(encoding="utf-8-sig"))
         result = video.export_video(self.project, opts, "MP4", lambda *_: None)
         self.assertNotEqual(script, result.with_suffix(".ass"))
         self.assertEqual(script.read_bytes(), result.with_suffix(".ass").read_bytes())

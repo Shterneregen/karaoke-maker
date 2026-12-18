@@ -339,6 +339,72 @@ class WorkflowTests(unittest.TestCase):
         page.external.click()
         self.assertEqual(page.instrumental.value(), "old.wav")
 
+    def test_design_live_controls_template_and_export(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+        from karaoke_app.core.design import TemplateStore
+
+        lib = self.lib
+        page, export = lib.design, lib.export
+        lib.navigate(page)
+        self.app.processEvents()
+        self.assertIsNone(page.path)
+        page.jump(3500)
+        before = page.canvas.grab().toImage()
+        export.preset("Ice")
+        export.size_box.setValue(95)
+        export.dark.setValue(60)
+        export.stroke.setValue(7)
+        export.shadow.setValue(9)
+        export.mode.setCurrentText("Word")
+        export.source.setCurrentText("Solid color")
+        self.wait(lambda: page.reload.isActive())
+        center = page.canvas.rect().center()
+        QTest.mousePress(page.canvas, Qt.LeftButton, pos=center)
+        QTest.mouseMove(page.canvas, center - QPoint(35, 40))
+        QTest.mouseRelease(page.canvas, Qt.LeftButton, pos=center - QPoint(35, 40))
+        style = page.canvas.options.appearance
+        self.assertEqual(style.position, "Custom")
+        self.assertLess(style.horizontal, 960)
+        self.assertLess(style.vertical, 855)
+        self.assertNotEqual(before, page.canvas.grab().toImage())
+        with patch.object(QInputDialog, "getText", return_value=("Night", True)):
+            page.save_template()
+        self.assertEqual(TemplateStore().load("Night").appearance, style)
+        export.mode.setCurrentText("Classic")
+        page.update_button.click()
+        self.assertEqual(TemplateStore().load("Night").appearance.mode, "Classic")
+        export.preset("Gold")
+        export.size_box.setValue(44)
+        export.source.setCurrentText("Image")
+        page.templates.activated.emit(0)
+        lib.navigate(export)
+        self.assertTrue(export.lyrics.isVisible())
+        self.assertTrue(export.media_controls.isVisible())
+        self.assertEqual(export.options().appearance, TemplateStore().load("Night").appearance)
+        self.assertEqual(export.options().source, "Solid color")
+        self.assertEqual(export.options().darken, 60)
+        export.design_button.click()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            page.delete_button.click()
+        self.assertEqual(TemplateStore().read(), {})
+
+    def test_design_active_project_and_release(self):
+        self.make_recording()
+        self.lib.activate(self.path)
+        page = self.lib.design
+        self.lib.navigate(page)
+        self.wait(lambda: page.audio_pending)
+        self.assertEqual(page.path, self.path)
+        self.assertEqual(page.canvas.lines[0]["text"], "A&B")
+        page.jump(600)
+        self.assertEqual(page.canvas.time, .6)
+        self.lib.navigate(self.lib.projects)
+        self.assertTrue(page.player.source().isEmpty())
+        self.assertTrue(page.video.source().isEmpty())
+        self.assertFalse(page.tick.isActive())
+
     def test_export_mapping_preset_and_cancel(self):
         page = self.lib.export
         (self.project / "alignment").mkdir()

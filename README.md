@@ -29,9 +29,19 @@ Run `run_qt.bat` from the project root. For an existing installation, update the
 
 In **Projects**, open a card or use **Import project** to choose a project folder or `karaoke.words.json`. Imported projects stay in place and appear in the library for this session. Click the KaraokeMaker logo to collapse or expand the sidebar.
 
-**Editor**, **Player** and **Export** share one active project. Switch between them without reopening the file. Saving an edited copy makes it active. Use the recent projects in the sidebar to switch songs.
+**Editor**, **Design**, **Player** and **Export** share one active project. Switch between them without reopening the file. Saving an edited copy makes it active. Use the recent projects in the sidebar to switch songs.
 
 Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original clip, or a generated graphic. The editor previews the cached clip at the audio timestamp without applying video retiming. Projects without a cached clip use a gradient.
+
+### Design and live preview
+
+Open **Design** from the sidebar or choose **Open Design** in Export. With no active project you can try styles on sample lyrics. With a project open, the preview starts inside the first lyric. Press **Space** to play or pause, drag the seek slider to review a section, or click **First lyric** to return.
+
+- Adjust the font, size, outline, shadow, highlighting, colors, background darkness and overlays during playback. Drag on the 16:9 canvas to move both lyric rows, or choose **Custom** and edit X and Y in 1920 × 1080 coordinates. Long lines shrink to fit the available space.
+- Use a generated background, a local image, a local video or a cached YouTube clip. To cache a missing clip, run **Preview 12 s** in Export and return to Design. The preview uses a gradient until the clip is available. The optional timing map synchronizes the video to an external instrumental.
+- Click **Save as…** to create a named template. Select a name under **My templates** to apply it. **Update** replaces that template with the current settings. **Delete** removes it after confirmation.
+- Templates live in `video_templates.json` beside `config.json`. They preserve lyric styling, overlay choices, colors, darkening and generated background types. A template saved with a file or YouTube clip leaves the destination project's background source unchanged. Audio, file paths, URLs and encoding options are excluded.
+- Click **Export** to use the current settings without saving a template. The live preview uses Qt drawing, and the final video uses FFmpeg and libass. Font metrics, fades and timing can differ slightly. The live visualizer shows a waveform approximation of the exported spectrum. Use **Preview 12 s** for a rendered check before exporting the full video.
 
 ### Projects and versions
 

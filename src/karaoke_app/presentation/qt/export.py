@@ -20,6 +20,7 @@ PALETTES = {
 
 
 class ExportPage(Page):
+    appearance_changed = Signal()
     selected = Signal(object)
     progress = Signal(int, str)
     finished = Signal(object, str)
@@ -45,8 +46,7 @@ class ExportPage(Page):
         header = row(button("Open project…", self.browse), self.project, self.edit)
         header.setStretch(1, 1)
         layout.addLayout(header)
-        media, form = section("Video and audio")
-        layout.addWidget(media)
+        self.media_controls, form = section("Video and audio")
         self.source = combo(["Gradient", "Solid color", "Visualizer", "Original YouTube",
                              "Instrumental YouTube", "Custom YouTube", "Local video", "Image"])
         self.location = FileField("Background file or YouTube URL")
@@ -58,17 +58,37 @@ class ExportPage(Page):
         self.source.currentTextChanged.connect(self.change_source)
         self.change_source()
 
-        lyrics, style = section("Lyrics")
+        self.lyrics, style = section("Lyrics")
         encoding, video = section("Encoding")
-        layout.addLayout(row(lyrics, encoding))
+        self.media_slot = QVBoxLayout()
+        self.media_slot.addWidget(self.media_controls)
+        self.appearance_slot = QVBoxLayout()
+        self.appearance_slot.addWidget(self.lyrics)
+        layout.addLayout(self.media_slot)
+        editor = row()
+        editor.addLayout(self.appearance_slot, 1)
+        editor.addWidget(encoding, 1)
+        layout.addLayout(editor)
         self.font_box = QFontComboBox()
         self.font_box.setCurrentFont(QFont("Segoe UI"))
         self.size_box = QSpinBox(minimum=24, maximum=120, value=72)
-        self.position = combo(["Bottom", "Center", "Top"])
+        self.position = combo(["Bottom", "Center", "Top", "Custom"])
+        self.horizontal = QSpinBox(minimum=240, maximum=1680, value=960, suffix=" px")
+        self.vertical = QSpinBox(minimum=80, maximum=855, value=480, suffix=" px")
+        self.stroke = QSpinBox(minimum=0, maximum=12, value=3)
+        self.shadow = QSpinBox(minimum=0, maximum=16, value=2)
         self.mode = combo(["Progressive", "Word", "Line", "Classic"])
         style.addRow("Font", self.font_box)
         style.addRow("Size at 1080p", self.size_box)
         style.addRow("Position", self.position)
+        self.coordinates = QWidget()
+        coords = row(QLabel("X"), self.horizontal, QLabel("Y"), self.vertical)
+        coords.setContentsMargins(0, 0, 0, 0)
+        self.coordinates.setLayout(coords)
+        style.addRow(self.coordinates)
+        self.position.currentTextChanged.connect(self.update_position)
+        self.update_position(self.position.currentText())
+        style.addRow("Outline", row(self.stroke, QLabel("Shadow"), self.shadow))
         style.addRow("Highlight", self.mode)
         self.next_line = check("Next line")
         self.countdown = check("Countdown")
@@ -83,18 +103,27 @@ class ExportPage(Page):
         video.addRow("Frame rate", self.fps)
         video.addRow("Encoder", self.encoder)
         video.addRow("Quality", self.quality)
-        video.addRow("Darken", self.dark)
+        style.addRow("Darken", self.dark)
 
         self.colors = {}
         self.swatches = {name: button(name, lambda key=name: self.pick_color(key))
                          for name in ("Text", "Highlight", "Outline", "Background")}
         self.preset("Gold")
-        palette = row(*self.swatches.values())
-        palette.addStretch()
-        palette.addWidget(QLabel("Presets"))
+        style.addRow(row(*self.swatches.values()))
+        palette = row(QLabel("Palettes"))
         for name in PALETTES:
             palette.addWidget(button(name, lambda key=name: self.preset(key)))
-        layout.addLayout(palette)
+        style.addRow(palette)
+        self.design_button = button("Open Design", lambda: None)
+        video.addRow(self.design_button)
+        self.appearance_slot.addStretch()
+        for box in (self.size_box, self.horizontal, self.vertical, self.stroke, self.shadow, self.dark):
+            box.valueChanged.connect(lambda _: self.appearance_changed.emit())
+        for box in (self.position, self.mode):
+            box.currentTextChanged.connect(lambda _: self.appearance_changed.emit())
+        for box in (self.next_line, self.countdown, self.show_progress):
+            box.toggled.connect(lambda _: self.appearance_changed.emit())
+        self.font_box.currentFontChanged.connect(lambda _: self.appearance_changed.emit())
         layout.addLayout(row(button("Preview 12 s", lambda: self.start("Preview")),
                              button("Export ASS", lambda: self.start("ASS")),
                              button("Export MP4", lambda: self.start("MP4"), True)))
@@ -109,10 +138,17 @@ class ExportPage(Page):
         self.content.setSpacing(8)
         layout.setSpacing(8)
 
+    def update_position(self, text):
+        self.coordinates.setVisible(text == "Custom")
+        if text != "Custom":
+            self.horizontal.setValue(960)
+            self.vertical.setValue(Appearance(position=text).row_geometry("", 0)[0])
+
     def color(self, key, value):
         self.colors[key] = value
         ink = "black" if QColor(value).lightness() > 140 else "white"
         self.swatches[key].setStyleSheet(f"background:{value};color:{ink}")
+        self.appearance_changed.emit()
 
     def pick_color(self, key):
         selected = QColorDialog.getColor(QColor(self.colors[key]), self, key)
@@ -192,6 +228,8 @@ class ExportPage(Page):
             position=self.position.currentText(), mode=self.mode.currentText(),
             next_line=self.next_line.isChecked(), countdown=self.countdown.isChecked(),
             progress=self.show_progress.isChecked(),
+            horizontal=self.horizontal.value(), vertical=self.vertical.value(),
+            stroke=self.stroke.value(), shadow=self.shadow.value(),
         )
         return VideoOptions(
             source=self.source.currentText(), location=self.location.value(),

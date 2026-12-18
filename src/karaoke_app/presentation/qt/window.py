@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from karaoke_app.core.config import load_config
 from karaoke_app.infrastructure.media.player import load_recording
 from karaoke_app.infrastructure.projects import ProjectStore
+from .design import DesignPage
 from .editor import Editor, cached_clip
 from .export import ExportPage
 from .forms import button, open_local
@@ -176,6 +177,8 @@ class Library(QWidget):
         self.generate = NewProjectPage(self.jobs, self.open_project)
         self.player = PlayerPage(self.jobs, self.open_project, self.refresh)
         self.export = ExportPage(cfg.output_dir, self.open_project)
+        self.design = DesignPage(self.export, lambda: self.navigate(self.export))
+        self.export.design_button.clicked.connect(lambda: self.navigate(self.design))
         self.settings = SettingsPage(cfg, self.saved)
         self.player.selected.connect(self.activate)
         self.export.selected.connect(self.activate)
@@ -192,6 +195,7 @@ class Library(QWidget):
             ("M5 12h14M12 5v14", "New Project", self.generate),
             ("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", "Projects", self.projects),
             ("M4 20l1-5L17 3l4 4L9 19zM14 6l4 4", "Editor", self.editor_page),
+            ("M3 5h18v14H3zM7 15l4-5 3 3 2-2 3 4M16 8h1", "Design", self.design),
             ("M6 3l14 9-14 9z", "Player", self.player),
             ("M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6", "Export", self.export),
             ("M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M6 4h4v4H6zM14 10h4v4h-4zM8 16h4v4H8z",
@@ -288,6 +292,9 @@ class Library(QWidget):
             self.player.clear_project()
         if not self.export.busy and self.export.path != path:
             self.export.load_project(path)
+        if self.design.isVisible() and self.design.path != self.export.path:
+            self.design.release()
+            self.design.open_preview()
 
     def export_finished(self, result, message):
         if self.active_path and self.active_path != self.export.path:
@@ -295,6 +302,10 @@ class Library(QWidget):
             self.export.message(f"Saved to {result}" if result else message)
 
     def navigate(self, page):
+        if page is self.design and self.export.busy:
+            QMessageBox.information(self, "Design", "Wait for the current export or cancel it first.")
+            self.check_navigation()
+            return
         if page is self.editor_page:
             if self.active_path:
                 self.open_project(self.active_path)
@@ -655,6 +666,8 @@ class Window(QWidget):
             event.ignore()
             return
         self.library.player.clear_project()
+        self.library.design.release()
+        self.library.design.wave_pool.shutdown(wait=False, cancel_futures=True)
         self.library.pool.shutdown(wait=False, cancel_futures=True)
 
 

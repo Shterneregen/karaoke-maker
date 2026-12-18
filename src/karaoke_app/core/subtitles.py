@@ -15,6 +15,28 @@ class Appearance:
     next_line: bool = True
     countdown: bool = True
     progress: bool = True
+    vertical: int = 480
+    horizontal: int = 960
+    stroke: int = 3
+    shadow: int = 2
+
+    @property
+    def center_x(self):
+        return self.horizontal if self.position == "Custom" else 960
+
+    @property
+    def countdown_y(self):
+        if self.position == "Custom":
+            return 720 if self.vertical < 465 else 300
+        return 540 if self.position == "Top" else 345
+
+    def row_geometry(self, text, slot, dim=False):
+        base = {"Top": 155, "Center": 480, "Bottom": 855, "Custom": self.vertical}[self.position]
+        y = base + slot * (self.size + 22)
+        width = sum(1 if ord(ch) > 0x2fff else .62 for ch in text)
+        available = 1710 - 2*abs(self.center_x - 960)
+        size = min(int(self.size * (.75 if dim else 1)), int(available / max(1, width)))
+        return y, max(1, size)
 
 
 def color(hex_value: str) -> str:
@@ -55,6 +77,9 @@ def make_ass(lines: list[dict], duration: float, style: Appearance) -> str:
         raise ValueError("Select a project with timed lyrics.")
     if not 24 <= style.size <= 120 or not style.font.strip() or re.search(r"[,{}\r\n]", style.font):
         raise ValueError("Choose a font and a size from 24 to 120.")
+    if not (240 <= style.horizontal <= 1680 and 80 <= style.vertical <= 855
+            and 0 <= style.stroke <= 12 and 0 <= style.shadow <= 16):
+        raise ValueError("Invalid text position, outline or shadow.")
     active, normal, border = color(style.highlight), color(style.text), color(style.outline)
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -65,8 +90,8 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sing,{style.font},{style.size},{active},{normal},{border},&H99000000,-1,0,0,0,100,100,0,0,1,3,2,5,50,50,0,1
-Style: Read,{style.font},{style.size},{normal},{normal},{border},&H99000000,-1,0,0,0,100,100,0,0,1,3,2,5,50,50,0,1
+Style: Sing,{style.font},{style.size},{active},{normal},{border},&H99000000,-1,0,0,0,100,100,0,0,1,{style.stroke},{style.shadow},5,50,50,0,1
+Style: Read,{style.font},{style.size},{normal},{normal},{border},&H99000000,-1,0,0,0,100,100,0,0,1,{style.stroke},{style.shadow},5,50,50,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"""
@@ -79,13 +104,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
             events.append(f"Dialogue: 0,{timestamp(start)},{timestamp(end)},{name},,0,0,0,,{content}")
 
     def row(line, slot, content, dim=False):
-        base = {"Top": 155, "Center": 480, "Bottom": 855}[style.position]
-        y = base + slot * (style.size + 22)
-        scale = .75 if dim else 1
-        width = sum(1 if ord(ch) > 0x2fff else .62 for ch in line["text"])
-        size = min(int(style.size * scale), int(1710 / max(1, width)))
+        y, size = style.row_geometry(line["text"], slot, dim)
         alpha = r"\alpha&H44&" if dim else ""
-        return r"{\pos(960,%d)\fs%d%s}" % (y, max(1, size), alpha) + content
+        return r"{\pos(%d,%d)\fs%d%s}" % (style.center_x, y, size, alpha) + content
 
     last = 0
     for i, line in enumerate(lines):
@@ -96,7 +117,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
         if style.countdown and start - last >= 300:
             if i and start - last >= 800:
                 event(last + 50, start - 300, "Read", row(line, slot, "Instrumental", True))
-            y = 540 if style.position == "Top" else 345
+            y = style.countdown_y
             for n in (3, 2, 1):
                 event(start - n * 100, start - (n - 1) * 100, "Sing",
                       r"{\pos(960,%d)\fs104\fad(80,140)}%d" % (y, n))
