@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QLabel, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from karaoke_app.application.services.timing_accuracy import measure_timing_accuracy
 from karaoke_app.application.services.timing_editor import display_time
 from karaoke_app.application.services.version_comparison import compare_versions
 from .forms import button
@@ -92,6 +93,12 @@ class CompareVersionsDialog(QDialog):
         self.only_changes.setChecked(True)
         controls.addWidget(self.only_changes)
         layout.addLayout(controls)
+        self.reviewed = QCheckBox("Use From as manually reviewed timings (same audio timeline)")
+        layout.addWidget(self.reviewed)
+        self.accuracy = QLabel()
+        self.accuracy.setWordWrap(True)
+        self.accuracy.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.accuracy)
         self.lines = _table()
         layout.addWidget(self.lines, 3)
         self.detail = QLabel("Words in the selected line")
@@ -108,6 +115,7 @@ class CompareVersionsDialog(QDialog):
         self.left.currentIndexChanged.connect(self.compare)
         self.right.currentIndexChanged.connect(self.compare)
         self.only_changes.toggled.connect(self.populate)
+        self.reviewed.toggled.connect(self.show_accuracy)
         self.lines.currentCellChanged.connect(self.show_words)
         self.compare()
 
@@ -120,6 +128,9 @@ class CompareVersionsDialog(QDialog):
     def compare(self):
         self.stop()
         self.differences = []
+        self.reviewed.setChecked(False)
+        self.reviewed.setEnabled(False)
+        self.accuracy.hide()
         self.populate()
         a, b = self.left.currentIndex(), self.right.currentIndex()
         if len(self.sources) < 2:
@@ -141,11 +152,34 @@ class CompareVersionsDialog(QDialog):
             self.summary.setText(f"Could not compare versions. {exc}")
             return
         changes = [d.change for d in self.differences if d.change != "Unchanged"]
+        self.reviewed.setEnabled(True)
         added, removed = changes.count("Added"), changes.count("Removed")
         self.summary.setText(
             f"{len(changes)-added-removed} modified   ·   {added} added   ·   {removed} removed"
             if changes else "Lyrics and timings match to the millisecond.")
         self.populate()
+
+    def show_accuracy(self, checked):
+        self.accuracy.setVisible(checked)
+        if not checked:
+            return
+        # Use the full comparison snapshot, including unchanged and rewrapped lines.
+        try:
+            report = measure_timing_accuracy(
+                (d.before for d in self.differences if d.before is not None),
+                (d.after for d in self.differences if d.after is not None),
+            )
+        except ValueError as exc:
+            self.accuracy.setText(f"Cannot measure timing errors. {exc}")
+            return
+
+        def describe(label, stats):
+            return (f"{label}   ·   Mean absolute error {stats.mae_ms:.1f} ms   ·   "
+                    f"Bias {stats.bias_ms:+.1f} ms   ·   P95 {stats.p95_ms} ms   ·   "
+                    f"Max {stats.maximum_ms} ms   ·   Within 100 ms {stats.within_100_ms_percent:.1f}%")
+
+        self.accuracy.setText(f"Timing errors   ·   Words measured {report.word_count}\n"
+                              + describe("Start", report.start) + "\n" + describe("End", report.end))
 
     def populate(self):
         self.visible = [d for d in self.differences

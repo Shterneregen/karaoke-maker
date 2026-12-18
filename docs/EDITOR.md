@@ -39,6 +39,26 @@ Spelling changes keep word timings. Longer phrases share the affected interval, 
 
 Comparison pauses playback and leaves both versions, edit history and the active project unchanged. Times are compared to the millisecond on each version's own audio timeline. A different backing track can account for a shift.
 
+### Measure word timing errors
+
+1. Keep the automatically timed version. Listen to the same recording in Editor, check every word start and end, adjust the boundaries and use **Save copy** to keep a reviewed reference.
+2. Open **Lyrics → Compare versions**. Choose the reviewed copy under **From** and the automatic version under **To**. Confirm that both use the same audio timeline, including the intro and any tempo changes.
+3. Check **Use From as manually reviewed timings (same audio timeline)**. Changing either version clears this confirmation.
+
+The report includes unchanged words even with **Changed lines only** enabled. It pairs words in song order across line breaks, including every repeat. Missing timings, zero-duration words or differences in word count, spelling, case or punctuation prevent scoring. The normal comparison remains available.
+
+Each boundary is rounded to milliseconds before subtracting **From** from **To**. Read **Start** and **End** separately.
+
+| Metric | Interpretation |
+| --- | --- |
+| Mean absolute error | Average distance from the reviewed boundary, regardless of direction. |
+| Bias | Average signed error. Positive means late, negative means early. |
+| P95 | The smallest absolute error limit covering at least 95% of words. |
+| Max | Largest absolute error. |
+| Within 100 ms | Percentage of boundaries at most 100 ms early or late. |
+
+For example, starts 80 ms early and 120 ms late give a mean absolute error of 100 ms and a bias of +20 ms. Only one of the two starts falls within 100 ms.
+
 ## Time syllables
 
 1. Select a line or click a word. **Shift+click** another word to select a range. Open **Syllables** above the timeline and choose **Split word automatically**, **Split line automatically** or **Split range automatically**. Use **Split entire song automatically** for a first pass over the whole project.

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
+from karaoke_app.application.services.timing_accuracy import boundary_deltas_ms
 from karaoke_app.infrastructure.transcript import read_project
 
 
@@ -70,7 +71,7 @@ def compare_lines(before, after, key="text"):
         elif new is None:
             change = "Removed"
         else:
-            delta = tuple(round(new[k]*1000) - round(old[k]*1000) for k in ("start", "end"))
+            delta = boundary_deltas_ms(old, new)
             text = old[key] != new[key] or any(w.change.startswith("Text") for w in words)
             timing = any(delta) or any(w.delta is None or any(w.delta) for w in words)
             changes = []

@@ -62,7 +62,7 @@ See the [README](../README.md) for setup and usage.
 ## Next milestone — v0.9 · Improve automatic synchronization
 
 - [x] Build a [regression set](DEVELOPMENT.md#synchronization-regressions) covering quiet vocals, repeated lyrics, long notes and alternate arrangements.
-- [ ] Measure word boundary errors against manually reviewed timings.
+- [x] [Measure word boundary errors](EDITOR.md#measure-word-timing-errors) against manually reviewed timings.
 - [ ] Show model confidence separately from the existing heuristic sync checks.
 - [ ] Detect missing or repeated words and preview suggested fixes without overwriting supplied lyrics.
 - [ ] Retry flagged regions in a batch and compare alignment results before applying them.
