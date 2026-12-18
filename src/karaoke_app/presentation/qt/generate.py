@@ -2,10 +2,11 @@ from pathlib import Path
 from queue import Empty, Queue
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QPlainTextEdit, QProgressBar, QRadioButton
+from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QProgressBar, QRadioButton
 
 from karaoke_app.application.services.generation_service import GenerationService, PairUpdate, RetimingResult
-from karaoke_app.infrastructure.media.instrumental import SongPair
+from karaoke_app.infrastructure.media.instrumental import SongPair, youtube_url
+from karaoke_app.infrastructure.media.pipeline import PipelineError
 from .forms import AUDIO, PROJECT, FileField, Page, button, check, combo, open_local, row, section
 
 
@@ -24,7 +25,11 @@ class GenerationJobs:
         if self.active:
             page.status.setText("Another generation job is running.")
             return
-        result = page.submit(self.service)
+        try:
+            result = page.submit(self.service)
+        except (ValueError, OSError, PipelineError) as exc:
+            page.status.setText(str(exc))
+            return
         page.status.setText(result.message)
         if not result.started:
             return
@@ -100,103 +105,153 @@ class GenerationJobs:
         self.completed(page, self.auto_open)
 
 
-class GenerationPage(Page):
-    def __init__(self, title, description, jobs, open_project):
-        super().__init__(title, description)
-        self.inputs, self.form = section("Recordings")
+def project_file(value):
+    path = Path(value)
+    if path.is_dir():
+        path = path / "transcript/karaoke.words.json"
+    if path.name.lower() != "karaoke.words.json" or not path.is_file():
+        raise ValueError("Choose a project folder or its transcript/karaoke.words.json file.")
+    return path.resolve()
+
+
+def recording(value, label):
+    if "://" in value:
+        return youtube_url(value)
+    path = Path(value)
+    if not path.is_file() or path.suffix.lower() not in {
+        ".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm"
+    }:
+        raise ValueError(f"{label} needs a local audio file or a YouTube video URL.")
+    return str(path.resolve())
+
+
+class NewProjectPage(Page):
+    def __init__(self, jobs, open_project):
+        super().__init__("New Project", "Choose a recording or reuse the timings of an existing project.")
+        self.inputs, self.form = section("Source")
+        self.inputs.setMaximumWidth(1050)
         self.content.addWidget(self.inputs)
+        self.original = FileField("Drop a song, project folder or YouTube link", AUDIO + ";;" + PROJECT, paste=True)
+        self.title = QLineEdit(placeholderText="Use the lyrics or recording name")
+        self.remove_vocals = QRadioButton("Remove vocals automatically")
+        self.external = QRadioButton("Use external instrumental")
+        self.remove_vocals.setChecked(True)
+        self.instrumental = FileField("Instrumental recording or YouTube URL", paste=True)
+        self.sync = check("Automatic synchronization")
+        self.lyric_mode = combo(["Auto transcription", "Text file", "Paste lyrics"])
+        self.lyrics = FileField("UTF-8 text file", "Lyrics (*.txt)")
+        self.pasted = QPlainTextEdit(placeholderText="Paste lyrics here, one line per row.")
+        self.pasted.setMaximumHeight(160)
+        self.language = combo("Auto en ru uk de fr es it pt ja ko zh".split(), editable=True)
+        self.model = combo(["htdemucs", "mdx_extra"], editable=True)
+        self.advanced = check("Advanced settings", False)
         self.auto = check("Open in editor when ready")
+        self.form.addRow("Original song", self.original)
+        self.form.addRow("Project name", self.title)
+        sources = row(self.remove_vocals, self.external)
+        sources.addStretch()
+        self.form.addRow("Backing track", sources)
+        self.form.addRow("Instrumental", self.instrumental)
+        self.form.addRow(self.sync)
+        self.form.addRow("Lyrics", self.lyric_mode)
+        self.form.addRow("Lyrics file", self.lyrics)
+        self.form.addRow(self.pasted)
+        self.form.addRow("Song language", self.language)
+        self.form.addRow(self.advanced)
+        self.form.addRow("Demucs model", self.model)
+        self.form.addRow(self.auto)
+
         self.create = button("Create karaoke", lambda: jobs.start(self), True)
         self.open = button("Open in editor", lambda: open_project(self.transcript))
         self.folder = button("Open output folder", lambda: open_local(self, self.project))
         self.open.setEnabled(False)
         self.folder.setEnabled(False)
-        self.content.addLayout(row(self.create, self.open, self.folder))
-        self.bar = QProgressBar()
-        self.bar.setValue(0)
+        actions = row(self.create, self.open, self.folder)
+        actions.addStretch()
+        self.content.addLayout(actions)
+        self.bar = QProgressBar(value=0)
+        self.bar.setMaximumWidth(1050)
         self.content.addWidget(self.bar)
         self.content.addWidget(self.status)
+        self.details = check("Show technical details", False)
+        self.content.addWidget(self.details)
         self.log = QPlainTextEdit(readOnly=True, placeholderText="Processing details will appear here.")
         self.log.setMaximumBlockCount(2000)
-        self.content.addWidget(self.log, 1)
+        self.log.hide()
+        self.details.toggled.connect(self.log.setVisible)
+        self.content.addWidget(self.log)
+        self.content.addStretch()
+        self.matched = ""
+        self.project_mode = False
+        self.external_before_project = False
+        self.defaults(jobs.service.cfg)
+        self.external.toggled.connect(self.update_source)
+        self.advanced.toggled.connect(self.update_source)
+        self.lyric_mode.currentIndexChanged.connect(self.update_source)
+        self.original.edit.textChanged.connect(self.source_changed)
+        self.update_source()
 
     @property
     def transcript(self):
         return self.project / "transcript/karaoke.words.json"
 
+    def defaults(self, cfg):
+        self.model.setCurrentText(cfg.demucs_model)
+        self.language.setCurrentText("Auto" if cfg.language == "auto" else cfg.language)
 
-class GeneratePage(GenerationPage):
-    def __init__(self, jobs, open_project):
-        super().__init__("Generate", "Use a local recording. Put a matching .txt file next to the song "
-                         "to use your own lyrics.", jobs, open_project)
-        self.audio = FileField("Drop a song or karaoke.words.json here", AUDIO + ";;" + PROJECT)
-        self.model = combo(["htdemucs", "mdx_extra"], jobs.service.cfg.demucs_model, True)
-        self.external = check("Use an external instrumental", False)
-        self.backing = FileField("Instrumental file or YouTube URL", paste=True)
-        self.form.addRow("Reference", self.audio)
-        self.form.addRow("Demucs model", self.model)
-        self.form.addRow(self.external)
-        self.form.addRow("Instrumental", self.backing)
-        self.form.addRow(self.auto)
-        self.external.toggled.connect(lambda on: self.form.setRowVisible(self.backing, on))
-        self.form.setRowVisible(self.backing, False)
-        self.audio.edit.textChanged.connect(self.mode)
+    def update_source(self):
+        external = self.external.isChecked()
+        for widget in (self.instrumental, self.sync):
+            self.form.setRowVisible(widget, external)
+        for widget in (self.title, self.lyric_mode, self.language, self.advanced):
+            self.form.setRowVisible(widget, not self.project_mode)
+        self.form.setRowVisible(self.lyrics, not self.project_mode and self.lyric_mode.currentIndex() == 1)
+        self.form.setRowVisible(self.pasted, not self.project_mode and self.lyric_mode.currentIndex() == 2)
+        self.form.setRowVisible(self.model, not self.project_mode and self.advanced.isChecked())
 
-    def mode(self):
-        project = self.audio.value().lower().endswith(".json")
-        if project:
-            self.external.setChecked(True)
-        self.external.setEnabled(not project)
-        self.model.setEnabled(not project)
-
-    def submit(self, service):
-        service.set_audio(self.audio.value())
-        return service.start_generation(self.model.currentText(),
-                                        self.backing.value() if self.external.isChecked() else None)
-
-
-class YouTubePage(GenerationPage):
-    def __init__(self, jobs, open_project):
-        super().__init__("YouTube", "Start with a YouTube link or local recording and a UTF-8 lyrics file.",
-                         jobs, open_project)
-        self.original = FileField("Original song with vocals or YouTube URL", paste=True)
-        self.remove_vocals = QRadioButton("Remove vocals automatically")
-        self.external = QRadioButton("Use external instrumental")
-        self.remove_vocals.setChecked(True)
-        self.instrumental = FileField("Instrumental recording or YouTube URL", paste=True)
-        self.lyrics = FileField("UTF-8 text file", "Lyrics (*.txt)")
-        self.language = combo("Auto en ru uk de fr es it pt ja ko zh".split(), editable=True)
-        self.sync = check("Automatic synchronization")
-        self.form.addRow("Original song", self.original)
-        self.form.addRow("Backing track", row(self.remove_vocals, self.external))
-        self.form.addRow("Instrumental", self.instrumental)
-        self.form.addRow("Lyrics", self.lyrics)
-        self.form.addRow("Song language", self.language)
-        self.form.addRow(self.sync)
-        self.form.addRow(self.auto)
-        self.external.toggled.connect(self.update_source)
-        self.update_source(False)
-        self.original.edit.textChanged.connect(self.match_lyrics)
-        self.matched = ""
-
-    def update_source(self, external):
-        self.form.setRowVisible(self.instrumental, external)
-        self.form.setRowVisible(self.sync, external)
-
-    def match_lyrics(self):
+    def source_changed(self):
+        source = self.original.value()
+        local = bool(source) and "://" not in source
+        path = Path(source)
+        project = local and (path.suffix.lower() == ".json" or path.is_dir())
+        if project != self.project_mode:
+            self.project_mode = project
+            if project:
+                self.external_before_project = self.external.isChecked()
+                self.external.setChecked(True)
+            elif not self.external_before_project:
+                self.remove_vocals.setChecked(True)
+            self.remove_vocals.setEnabled(not project)
+            self.model.setEnabled(not project)
+            self.update_source()
+        if project or self.lyric_mode.currentIndex() == 2:
+            return
         if self.lyrics.value() and self.lyrics.value() != self.matched:
             return
-        self.matched = ""
-        source = self.original.value()
-        if source and "://" not in source and Path(source).is_file():
-            candidate = Path(source).with_suffix(".txt")
-            if candidate.is_file():
-                self.matched = str(candidate)
+        candidate = path.with_suffix(".txt") if local and path.is_file() else None
+        self.matched = str(candidate) if candidate and candidate.is_file() else ""
         self.lyrics.edit.setText(self.matched)
+        self.lyric_mode.setCurrentIndex(1 if self.matched else 0)
 
     def submit(self, service):
+        source = self.original.value()
         external = self.external.isChecked()
-        pair = SongPair(self.original.value(), self.instrumental.value() if external else None,
-                        Path(self.lyrics.value()), self.language.currentText().strip().lower() or "auto",
-                        external and self.sync.isChecked())
-        return service.start_pair(pair)
+        backing = recording(self.instrumental.value(), "External instrumental") if external else None
+        sync = external and self.sync.isChecked()
+        if self.project_mode:
+            service.set_audio(str(project_file(source)))
+            return service.start_generation("", backing, synchronize=sync)
+        source = recording(source, "Original song")
+        lyrics = None
+        pasted = None
+        if self.lyric_mode.currentIndex() == 1:
+            lyrics = Path(self.lyrics.value())
+            if lyrics.suffix.lower() != ".txt" or not lyrics.is_file():
+                raise ValueError("Choose a UTF-8 lyrics file (.txt).")
+        elif self.lyric_mode.currentIndex() == 2:
+            pasted = self.pasted.toPlainText()
+            if not pasted.strip():
+                raise ValueError("Paste lyrics or choose Auto transcription.")
+        pair = SongPair(source, backing, lyrics, self.language.currentText().strip().lower() or "auto",
+                        sync, pasted_lyrics=pasted, title=self.title.text().strip())
+        return service.start_pair(pair, self.model.currentText())

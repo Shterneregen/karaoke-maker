@@ -12,7 +12,7 @@ from typing import Callable
 
 from karaoke_app.core.config import AppConfig
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
-from .pipeline import LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
+from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
 
 
 def youtube_url(value: str) -> str:
@@ -170,9 +170,11 @@ def remap(lines: list[dict], points: list[list[float]], duration: float) -> None
 class SongPair:
     original: str
     instrumental: str | None  # None selects Demucs. An empty external source is invalid.
-    lyrics: Path
+    lyrics: Path | None
     language: str = "auto"
     synchronize: bool = True
+    pasted_lyrics: str | None = None
+    title: str = ""
 
 
 def generate_pair(pair: SongPair, cfg: AppConfig, log: LogFn, progress: Callable[[int, str], None]) -> Path:
@@ -183,18 +185,24 @@ def generate_pair(pair: SongPair, cfg: AppConfig, log: LogFn, progress: Callable
             youtube_url(value)
         elif not Path(value).is_file():
             raise PipelineError(f"{label}: choose a file or paste a YouTube video URL.")
-    if not pair.lyrics.is_file() or pair.lyrics.suffix.lower() != ".txt":
-        raise PipelineError("Choose a UTF-8 lyrics file (.txt).")
-    try:
-        lyrics = pair.lyrics.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise PipelineError("Save the lyrics file as UTF-8 and try again.") from exc
-    if not lyrics.strip():
+    lyrics = pair.pasted_lyrics
+    if pair.lyrics is not None:
+        if not pair.lyrics.is_file() or pair.lyrics.suffix.lower() != ".txt":
+            raise PipelineError("Choose a UTF-8 lyrics file (.txt).")
+        try:
+            lyrics = pair.lyrics.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise PipelineError("Save the lyrics file as UTF-8 and try again.") from exc
+    if lyrics is not None and not lyrics.strip():
         raise PipelineError("The lyrics file is empty.")
     if not re.fullmatch(r"auto|[a-z]{2,3}", pair.language):
         raise PipelineError("Choose Auto detect or enter a language code such as en or ru.")
+    title = pair.title.strip() or (pair.lyrics.stem if pair.lyrics else "")
+    if not title:
+        title = (youtube_url(pair.original).split("v=")[-1] if "://" in pair.original
+                 else Path(pair.original).stem)
     return generate_alternative(pair.original, pair.instrumental, replace(cfg, language=pair.language),
-                                log, cfg.demucs_model, lyrics=lyrics, title=pair.lyrics.stem,
+                                log, cfg.demucs_model, lyrics=lyrics, title=title,
                                 synchronize=pair.synchronize, progress=progress)
 
 
@@ -206,9 +214,11 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
             progress(percent, message)
 
     python = get_app_dir() / "runtimes/cpu/Scripts/python.exe"
-    if not python.is_file() or not shutil.which("ffmpeg"):
+    needs_cpu = "://" in reference or (instrumental is not None and (synchronize or "://" in instrumental))
+    if (needs_cpu and not python.is_file()) or not shutil.which("ffmpeg"):
         raise PipelineError("Install the CPU runtime and add FFmpeg to PATH.")
-    ref = Path(reference).resolve() if lyrics is None else None
+    # A named job stages its own source so transcription cannot pick up an unrelated sidecar.
+    ref = None if title else Path(reference).resolve()
     if ref is not None and not ref.is_file():
         raise PipelineError("Select the original song or karaoke.words.json.")
     root = ensure_dir(cfg.output_dir).resolve()
@@ -219,9 +229,14 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
             stage(5, "Preparing original song")
             source_dir = ensure_dir(temp / "original")
             name = sanitize_name(title).strip(". ") or "Song"
-            ref = source_dir / (name + ".wav")
-            prepare_audio(reference, python, ref, log)
-            ref.with_suffix(".txt").write_text(lyrics, encoding="utf-8")
+            if "://" not in reference and Path(reference).suffix.lower() in AUDIO_EXTS:
+                ref = source_dir / (name + Path(reference).suffix)
+                shutil.copyfile(reference, ref)
+            else:
+                ref = source_dir / (name + ".wav")
+                prepare_audio(reference, python, ref, log)
+            if lyrics is not None:
+                ref.with_suffix(".txt").write_text(lyrics, encoding="utf-8")
         if instrumental is not None:
             stage(20, "Preparing instrumental")
             audio = ensure_dir(project / "stems") / "instrumental.wav"

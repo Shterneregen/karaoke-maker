@@ -100,6 +100,30 @@ class YouTubeKaraokeTests(unittest.TestCase):
         ):
             return media.generate_pair(pair, self.cfg, lambda _: None, lambda n, _: self.stages.append(n))
 
+    def test_local_lyrics_choice_isolated_from_existing_sidecar(self):
+        song = self.root / "Song.mp3"
+        song.write_bytes(b"recording")
+        for pasted in (None, "New lyrics"):
+            def reference(ref, cfg, log, model, *, explicit_language, on_transcribe):
+                self.assertEqual(ref.name, "My song.mp3")
+                self.assertEqual(ref.read_bytes(), song.read_bytes())
+                text = ref.with_suffix(".txt")
+                self.assertEqual(text.read_text(encoding="utf-8") if text.exists() else None, pasted)
+                folder = Path(cfg.output_dir) / ref.stem
+                (folder / "transcript").mkdir(parents=True)
+                (folder / "transcript/karaoke.words.json").write_text('{"lines":[{"text":"Test"}]}')
+                return folder
+
+            pair = media.SongPair(str(song), None, None, pasted_lyrics=pasted, title="My song")
+            with (
+                self.subTest(pasted=pasted),
+                patch.object(media, "get_app_dir", return_value=self.root / "cuda_only"),
+                patch.object(media.shutil, "which", return_value="tool"),
+                patch.object(media, "generate_karaoke", side_effect=reference),
+            ):
+                media.generate_pair(pair, self.cfg, lambda _: None, lambda *_: None)
+                self.assertEqual(self.lyrics.read_text(encoding="utf-8-sig"), "Test")
+
     def test_automatic_backing_keeps_original_project_and_video(self):
         folder = self.generate(True, instrumental=None)
         self.assertEqual(len(self.downloads), 1)

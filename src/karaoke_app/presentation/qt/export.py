@@ -20,6 +20,7 @@ PALETTES = {
 
 
 class ExportPage(Page):
+    selected = Signal(object)
     progress = Signal(int, str)
     finished = Signal(object, str)
 
@@ -130,9 +131,13 @@ class ExportPage(Page):
     def load_project(self, path):
         if self.busy:
             return False
+        path = Path(path).resolve()
         try:
             self.links = project_links(path)
         except (ValueError, OSError, AttributeError) as exc:
+            self.path = None
+            self.project.setText("Choose a karaoke project")
+            self.edit.setEnabled(False)
             self.message(str(exc))
             return False
         self.path = path
@@ -144,6 +149,7 @@ class ExportPage(Page):
         self.audio.edit.clear()
         self.source.setCurrentText("Original YouTube" if "Original YouTube" in self.links else "Gradient")
         self.change_source()
+        self.selected.emit(path)
         return True
 
     def change_source(self):

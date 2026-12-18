@@ -2,7 +2,7 @@
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QLabel, QSizePolicy, QSlider, QVBoxLayout, QWidget,
@@ -29,6 +29,8 @@ def caption_at(lines, seconds):
 
 
 class PlayerPage(QWidget):
+    selected = Signal(object)
+
     def __init__(self, jobs, open_editor, refresh):
         super().__init__()
         self.jobs = jobs
@@ -36,6 +38,9 @@ class PlayerPage(QWidget):
         self.path = None
         self.lines = []
         self.media = QMediaPlayer(self)
+        self.pending_position = None
+        self.audio_path = None
+        self.media.mediaStatusChanged.connect(self.loaded)
         self.audio = QAudioOutput(self)
         self.media.setAudioOutput(self.audio)
         layout = QVBoxLayout(self)
@@ -108,7 +113,17 @@ class PlayerPage(QWidget):
         if path:
             self.load_project(Path(path))
 
+    def clear_project(self):
+        self.media.setSource(QUrl())
+        self.audio_path = None
+        self.lines = []
+        self.path = None
+        self.select_path()
+        self.set_loaded(False)
+        self.caption.setText("Recording unavailable")
+
     def load_project(self, path):
+        path = Path(path).resolve()
         try:
             lines, audio = load_recording(path)
         except Exception as exc:
@@ -116,13 +131,30 @@ class PlayerPage(QWidget):
             self.status.setText(str(exc))
             return False
         self.media.stop()
+        self.pending_position = None
         self.path, self.lines = path, lines
         self.select_path()
         self.status.setText(str(path))
-        self.media.setSource(QUrl.fromLocalFile(str(audio)))
+        if self.audio_path != audio:
+            self.media.setSource(QUrl())
+            self.audio_path = audio
+        if self.isVisible():
+            self.prepare_audio()
         self.set_loaded(True)
         self.duration(self.media.duration())
+        self.selected.emit(path)
         return True
+
+    def resume_at(self, ms):
+        if self.media.source().isEmpty() or self.media.mediaStatus() == QMediaPlayer.LoadingMedia:
+            self.pending_position = ms
+        else:
+            self.media.setPosition(ms)
+
+    def loaded(self, status):
+        if status == QMediaPlayer.LoadedMedia and self.pending_position is not None:
+            ms, self.pending_position = self.pending_position, None
+            self.media.setPosition(ms)
 
     def toggle(self):
         if self.media.isPlaying():
@@ -146,6 +178,14 @@ class PlayerPage(QWidget):
         self.index, caption = caption_at(self.lines, ms/1000)
         if self.caption.text() != caption:
             self.caption.setText(caption)
+
+    def prepare_audio(self):
+        if self.audio_path and self.media.source().isEmpty():
+            self.media.setSource(QUrl.fromLocalFile(str(self.audio_path)))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.prepare_audio()
 
     def hideEvent(self, event):
         if self.media.isPlaying():
@@ -174,7 +214,7 @@ class PlayerPage(QWidget):
             self.status.setText(result.error)
             return
         self.refresh()
-        if self.path == result.source:
+        if self.path == result.source and self.isVisible():
             if not self.load_project(result.project / "transcript/karaoke.words.json"):
                 return
         self.status.setText(f"Retimed with {result.method} · {result.project}")

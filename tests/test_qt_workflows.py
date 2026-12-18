@@ -47,7 +47,7 @@ class WorkflowTests(unittest.TestCase):
     def test_native_navigation_and_settings(self):
         lib = self.lib
         with patch("karaoke_app.presentation.qt.window.subprocess.Popen") as launch:
-            for page in [lib.generate, lib.youtube, lib.player, lib.export, lib.settings]:
+            for page in [lib.generate, lib.player, lib.export, lib.settings]:
                 lib.nav[page].click()
                 self.assertIs(lib.stack.currentWidget(), page)
             launch.assert_not_called()
@@ -63,9 +63,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(load_config().llm.enabled)
         self.assertEqual(Path(lib.export.output), lib.output)
 
-    def test_player_selection_lyrics_and_retiming(self):
-        from PySide6.QtCore import QUrl
-
+    def make_recording(self):
         audio = self.project / "stems/vocals.wav"
         audio.parent.mkdir()
         with wave.open(str(audio), "wb") as track:
@@ -74,11 +72,50 @@ class WorkflowTests(unittest.TestCase):
         line = {"start": 0, "end": 1, "text": "A&B",
                 "words": [{"word": "A&B", "start": 0, "end": 1}]}
         write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
+        return audio
+
+    def test_project_follows_editor_save_and_cancelled_navigation(self):
+        from PySide6.QtWidgets import QMessageBox
+
+        self.make_recording()
+        lib = self.lib
+        with patch("karaoke_app.presentation.qt.window.QFileDialog.getExistingDirectory",
+                   return_value=str(self.project)):
+            lib.browse(True)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        self.assertEqual(lib.active_path, self.path)
+        self.assertTrue(lib.player.media.source().isEmpty())
+        editor.change(.1, .9)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+            lib.nav[lib.player].click()
+        self.assertIs(lib.stack.currentWidget(), lib.editor_page)
+        self.assertTrue(lib.nav[lib.editor_page].isChecked())
+        self.assertTrue(editor.save())
+        self.assertNotEqual(editor.path, self.path)
+        self.assertEqual(lib.active_path, editor.path)
+        self.assertEqual(lib.player.path, editor.path)
+        self.assertEqual(lib.export.path, editor.path)
+        editor.seek(.5)
+        lib.nav[lib.export].click()
+        self.assertEqual(lib.player.pending_position, 500)
+        lib.nav[lib.player].click()
+        self.wait(lambda: lib.player.pending_position is not None)
+        self.assertEqual(lib.player.media.position(), 500)
+        lib.nav[lib.editor_page].click()
+        self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
+        self.assertEqual(self.window.editor.scrub.value(), 500)
+
+    def test_player_selection_lyrics_and_retiming(self):
+        from PySide6.QtCore import QUrl
+
+        audio = self.make_recording()
         page = self.lib.player
         self.lib.refresh()
         self.lib.nav[page].click()
         try:
             page.projects.activated.emit(0)
+            self.wait(lambda: not page.media.duration())
             self.assertEqual(page.path, self.path)
             page.position(500)
             self.assertIn('color="#ffdb30">A&amp;B', page.caption.text())
@@ -94,12 +131,13 @@ class WorkflowTests(unittest.TestCase):
 
     def test_generate_project_reference_and_worker_error(self):
         page = self.lib.generate
-        page.audio.edit.setText(str(self.path))
+        page.original.edit.setText(str(self.path))
         self.assertTrue(page.external.isChecked())
         self.assertFalse(page.model.isEnabled())
         page.create.click()
         self.assertIn("instrumental", page.status.text())
-        page.backing.edit.setText("music.wav")
+        page.instrumental.edit.setText(str(self.root / "music.wav"))
+        (self.root / "music.wav").touch()
         with patch("karaoke_app.application.services.generation_service.generate_alternative",
                    side_effect=ValueError("Invalid backing")):
             page.create.click()
@@ -110,24 +148,47 @@ class WorkflowTests(unittest.TestCase):
     def test_local_generation_and_editor_export(self):
         page = self.lib.generate
         self.lib.navigate(page)
-        page.audio.edit.setText("track.wav")
+        song = self.root / "track.wav"
+        song.touch()
+        page.original.edit.setText(str(song))
         page.model.setCurrentText("mdx_extra")
-        with patch("karaoke_app.application.services.generation_service.generate_karaoke",
-                   return_value=self.project) as generate, \
-                patch("karaoke_app.presentation.qt.window.Editor") as editor:
-            from PySide6.QtWidgets import QWidget
-            editor.return_value = QWidget()
+        self.make_recording()
+        with patch("karaoke_app.application.services.generation_service.generate_pair",
+                   return_value=self.project) as generate:
             page.create.click()
             self.wait(lambda: self.lib.jobs.active)
-            self.assertEqual(generate.call_args.kwargs["model_name"], "mdx_extra")
-            self.assertEqual(editor.call_args.args[0], self.path)
-            editor.return_value.leave = lambda: True
-            editor.call_args.args[2](self.path)
+            self.assertEqual(generate.call_args.args[1].demucs_model, "mdx_extra")
+            self.assertIsNone(generate.call_args.args[0].lyrics)
+            self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
+            self.assertEqual(self.window.editor.path, self.path)
+            self.window.editor.export()
             self.assertIs(self.lib.stack.currentWidget(), self.lib.export)
             self.assertEqual(self.lib.export.path, self.path)
 
+    def test_new_project_link_and_pasted_lyrics(self):
+        page = self.lib.generate
+        self.lib.navigate(page)
+        page.original.edit.setText("https://example.com/song")
+        page.create.click()
+        self.assertIsNone(self.lib.jobs.active)
+        self.assertIn("YouTube", page.status.text())
+        page.original.edit.setText("https://youtu.be/abcdefghijk")
+        page.lyric_mode.setCurrentText("Paste lyrics")
+        page.pasted.setPlainText("One\nTwo")
+        page.auto.setChecked(False)
+        self.make_recording()
+        with patch("karaoke_app.application.services.generation_service.generate_pair",
+                   return_value=self.project) as worker:
+            page.create.click()
+            self.wait(lambda: self.lib.jobs.active)
+        pair = worker.call_args.args[0]
+        self.assertEqual(pair.pasted_lyrics, "One\nTwo")
+        self.assertEqual(self.lib.active_path, self.path)
+        self.assertEqual(self.lib.player.path, self.lib.export.path)
+        self.assertIs(self.lib.stack.currentWidget(), page)
+
     def test_pair_progress_and_result(self):
-        page = self.lib.youtube
+        page = self.lib.generate
         self.lib.navigate(page)
         source = self.root / "ref.wav"
         source.touch()
@@ -152,14 +213,14 @@ class WorkflowTests(unittest.TestCase):
                    side_effect=generate) as worker:
             page.create.click()
             self.wait(lambda: self.lib.jobs.active)
-        self.assertEqual(worker.call_args.args[0].instrumental, page.instrumental.value())
+        self.assertEqual(worker.call_args.args[0].instrumental, "https://www.youtube.com/watch?v=abcdefghijk")
         self.assertEqual(page.bar.value(), 100)
         self.assertIn(self.path, self.lib.paths)
         self.assertTrue(page.open.isEnabled())
         self.assertIn("Preparing tracks", page.log.toPlainText())
 
     def test_single_recording_ignores_hidden_instrumental(self):
-        page = self.lib.youtube
+        page = self.lib.generate
         self.lib.navigate(page)
         self.assertTrue(page.remove_vocals.isChecked())
         self.assertFalse(page.instrumental.isVisible())
@@ -170,6 +231,7 @@ class WorkflowTests(unittest.TestCase):
         lyrics = self.root / "song.txt"
         lyrics.write_text("Test")
         page.original.edit.setText("https://youtu.be/abcdefghijk")
+        page.lyric_mode.setCurrentText("Text file")
         page.lyrics.edit.setText(str(lyrics))
         page.auto.setChecked(False)
         with patch("karaoke_app.application.services.generation_service.generate_pair",

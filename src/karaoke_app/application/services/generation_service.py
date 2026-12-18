@@ -69,14 +69,17 @@ class GenerationService:
         self.job_thread.start()
         return GenerationStartResult(True, "Recalculating timings...")
 
-    def start_pair(self, pair: SongPair) -> GenerationStartResult:
+    def start_pair(self, pair: SongPair, model_name: str = "") -> GenerationStartResult:
         if self.is_running():
             return GenerationStartResult(False, "Generation is already in progress.")
-        if not pair.original.strip() or not pair.lyrics.is_file():
-            return GenerationStartResult(False, "Provide the original song and choose a lyrics file.")
+        if not pair.original.strip():
+            return GenerationStartResult(False, "Choose an original song or paste a YouTube URL.")
+        if pair.lyrics is not None and not pair.lyrics.is_file():
+            return GenerationStartResult(False, "Choose a lyrics file.")
         if pair.instrumental is not None and not pair.instrumental.strip():
             return GenerationStartResult(False, "Paste a YouTube URL or choose an instrumental file.")
         cfg = deepcopy(self.cfg)
+        cfg.demucs_model = model_name.strip() or cfg.demucs_model
 
         def progress(percent: int, message: str) -> None:
             self.log_queue.put(PairUpdate(percent, message))
@@ -93,7 +96,8 @@ class GenerationService:
         self.job_thread.start()
         return GenerationStartResult(True, "Checking files and links")
 
-    def start_generation(self, model_name: str, instrumental: str | None = None) -> GenerationStartResult:
+    def start_generation(self, model_name: str, instrumental: str | None = None, *,
+                         synchronize: bool = True) -> GenerationStartResult:
         if not self.selected_audio:
             return GenerationStartResult(False, "Select an audio file first.")
         if self.is_running():
@@ -113,7 +117,8 @@ class GenerationService:
                     project_dir = generate_karaoke(audio_path, job_config, self.log_queue.put, model_name=model)
                 else:
                     project_dir = generate_alternative(
-                        audio_path, instrumental.strip(), job_config, self.log_queue.put, model
+                        audio_path, instrumental.strip(), job_config, self.log_queue.put, model,
+                        synchronize=synchronize
                     )
                 self.last_project_dir = project_dir
                 self.log_queue.put(f"__DONE__::{project_dir}")

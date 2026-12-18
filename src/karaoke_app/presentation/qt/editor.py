@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import wave
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (
@@ -30,6 +30,8 @@ def cached_clip(path):
 
 
 class Editor(QWidget):
+    saved = Signal(object)
+
     def __init__(self, path, output, open_export, back):
         super().__init__()
         self.path, self.output, self.open_export = path, output, open_export
@@ -137,6 +139,7 @@ class Editor(QWidget):
         layout.addWidget(self.timeline, 2)
 
         self.refresh()
+        self.initial_position = None
         self.select(0)
         self.player.positionChanged.connect(self.update_position)
         self.player.playbackStateChanged.connect(self.sync)
@@ -191,11 +194,17 @@ class Editor(QWidget):
         image = frame.toImage().scaled(self.screen.size(), Qt.KeepAspectRatioByExpanding)
         self.screen.setPixmap(QPixmap.fromImage(image))
 
+    def restore_position(self, ms):
+        self.initial_position = ms/1000
+        index, _ = caption_at(self.model.lines, self.initial_position)
+        self.select(index)
+        self.seek(self.initial_position)
+
     def loaded(self, status):
         if status == QMediaPlayer.LoadedMedia:
             self.player.mediaStatusChanged.disconnect(self.loaded)
             self.play.setEnabled(True)
-            self.seek(self.start.value())
+            self.seek(self.start.value() if self.initial_position is None else self.initial_position)
 
     def sync(self, state):
         playing = state == QMediaPlayer.PlayingState
@@ -288,6 +297,7 @@ class Editor(QWidget):
         self.model.history.clear()
         self.refresh()
         self.status.setText("Saved " + project.name)
+        self.saved.emit(self.path)
         return True
 
     def export(self):

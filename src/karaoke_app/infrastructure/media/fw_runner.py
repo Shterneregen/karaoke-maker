@@ -16,11 +16,12 @@ def main():
 
     args = parser.parse_args()
 
-    model = WhisperModel(
-        args.model,
-        device=args.device,
-        compute_type=args.compute_type,
-    )
+    # A cached model should work even when the network or proxy is unavailable.
+    options = dict(device=args.device, compute_type=args.compute_type)
+    try:
+        model = WhisperModel(args.model, local_files_only=True, **options)
+    except OSError:
+        model = WhisperModel(args.model, **options)
 
     segments_iter, info = model.transcribe(
         args.input,

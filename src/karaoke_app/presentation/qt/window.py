@@ -5,11 +5,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QLineEdit, QMenu, QMessageBox, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from karaoke_app.core.config import load_config
@@ -17,7 +18,7 @@ from karaoke_app.infrastructure.media.player import load_recording
 from .editor import Editor, cached_clip
 from .export import ExportPage
 from .forms import button
-from .generate import GeneratePage, GenerationJobs, YouTubePage
+from .generate import GenerationJobs, NewProjectPage, project_file
 from .player import PlayerPage
 from .settings import SettingsPage
 
@@ -28,7 +29,7 @@ QLabel {background:transparent}
 QLabel#title {font-size:26px;font-weight:700}
 QLabel#stage {font-size:36px;padding:24px;border-radius:12px;
  background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #372565,stop:1 #0c1932)}
-QLabel#brand {color:#b791ff;font-size:19px;font-weight:700;padding:12px}
+QPushButton#brand {border:none;background:transparent;color:#b791ff;font-size:19px;font-weight:700;padding:12px}
 QPushButton, QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QListWidget, QPlainTextEdit {
  background:#1b1d27;border:1px solid #393949;border-radius:7px;padding:8px}
 QPushButton:hover, QPushButton#card:hover {background:#34274e;border-color:#9763f3}
@@ -36,6 +37,12 @@ QPushButton:disabled {color:#767787}
 QPushButton#primary {background:#8349ed;font-weight:bold}
 QPushButton#primary:hover {background:#9863ff}
 QPushButton#nav {text-align:left;border:none;padding:13px}
+QPushButton#recent {text-align:left;background:transparent;border:none;color:#b8b9cf}
+QPushButton#recent:hover {background:#292638;color:white}
+QLabel#active {font-weight:600;color:#c7afff;padding:8px}
+QMenu {background:#1b1d27;padding:6px;border:1px solid #393949}
+QMenu::item {padding:8px 18px}
+QMenu::item:selected {background:#382852}
 QPushButton#nav:checked {background:#382852;color:#c69aff}
 QGroupBox {font-weight:600; border:1px solid #353645; border-radius:10px; margin-top:12px; padding:16px 8px 8px}
 QGroupBox::title {subcontrol-origin:margin;left:14px;color:#c7afff;padding:0 6px}
@@ -116,56 +123,105 @@ class Artwork(QLabel):
         p.end()
 
 
+def nav_icon(path, color="#e2dbff"):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+           f'<path fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" '
+           f'stroke-linejoin="round" d="{path}"/></svg>')
+    image = QPixmap(48, 48)
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    QSvgRenderer(QByteArray(svg.encode())).render(painter)
+    painter.end()
+    return QIcon(image)
+
+
 class Library(QWidget):
-    def __init__(self, open_project):
+    def __init__(self, window):
         super().__init__()
-        self.open_project = open_project
+        self.controller = window
+        self.open_project = window.open_project
+        self.active_path = None
+        self.recent = []
+        self.imported = set()
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.covers = {}
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         root = QHBoxLayout(self)
-        sidebar = QVBoxLayout()
-        root.addLayout(sidebar)
-        sidebar.addWidget(QLabel("♫  KaraokeMaker", objectName="brand"))
+        self.sidebar = QWidget()
+        sidebar = QVBoxLayout(self.sidebar)
+        sidebar.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(self.sidebar)
+        self.brand = button("", self.toggle_sidebar)
+        self.brand.setIcon(nav_icon("M2 12h3l2-7 3 15 4-17 3 14 2-5h3", "#ba91ff"))
+        self.brand.setIconSize(QSize(24, 24))
+        self.brand.setObjectName("brand")
+        self.brand.setToolTip("Toggle sidebar")
+        sidebar.addWidget(self.brand)
         cfg = load_config()
         self.stack = QStackedWidget()
         root.addWidget(self.stack, 1)
         self.projects = QWidget()
+        self.editor_page = QWidget()
+        QVBoxLayout(self.editor_page).setContentsMargins(0, 0, 0, 0)
         self.jobs = GenerationJobs(cfg, self.completed)
-        self.generate = GeneratePage(self.jobs, open_project)
-        self.youtube = YouTubePage(self.jobs, open_project)
-        self.player = PlayerPage(self.jobs, open_project, self.refresh)
-        self.export = ExportPage(cfg.output_dir, open_project)
+        self.generate = NewProjectPage(self.jobs, self.open_project)
+        self.player = PlayerPage(self.jobs, self.open_project, self.refresh)
+        self.export = ExportPage(cfg.output_dir, self.open_project)
         self.settings = SettingsPage(cfg, self.saved)
+        self.player.selected.connect(self.activate)
+        self.export.selected.connect(self.activate)
+        self.export.finished.connect(self.export_finished)
+        self.active_label = QLabel("No project selected", objectName="active")
+        self.active_label.setTextFormat(Qt.PlainText)
+        self.active_label.setMinimumWidth(1)
+        self.active_label.setWordWrap(True)
+        self.recent_label = QLabel("  RECENT", objectName="detail")
+        self.shortcuts = [button("", lambda i=i: self.open_project(self.recent[i])) for i in range(3)]
         self.nav = {}
-        for title, action in [
-            ("▤    Projects", self.projects),
-            ("✧    Generate", self.generate),
-            ("▷    YouTube", self.youtube),
-            ("✎    Open project", self.browse),
-            ("▶    Player", self.player),
-            ("↑    Export", self.export),
-            ("⚙    Settings", self.settings),
+        self.collapsed = True
+        for icon, title, page in [
+            ("M5 12h14M12 5v14", "New Project", self.generate),
+            ("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", "Projects", self.projects),
+            ("M4 20l1-5L17 3l4 4L9 19zM14 6l4 4", "Editor", self.editor_page),
+            ("M6 3l14 9-14 9z", "Player", self.player),
+            ("M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6", "Export", self.export),
+            ("M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M6 4h4v4H6zM14 10h4v4h-4zM8 16h4v4H8z",
+             "Settings", self.settings),
         ]:
-            if "Settings" in title:
+            if page is self.settings:
+                sidebar.addSpacing(10)
+                sidebar.addWidget(self.active_label)
+                sidebar.addWidget(self.recent_label)
+                for shortcut in self.shortcuts:
+                    shortcut.setObjectName("recent")
+                    shortcut.setMinimumWidth(1)
+                    sidebar.addWidget(shortcut)
                 sidebar.addStretch()
-            if isinstance(action, QWidget):
-                self.stack.addWidget(action)
-                b = button(title, lambda page=action: self.navigate(page))
-                b.setCheckable(True)
-                b.setChecked(action is self.projects)
-                self.nav[action] = b
-            else:
-                b = button(title, action)
-            b.setObjectName("nav")
+            self.stack.addWidget(page)
+            b = button("", lambda target=page: self.navigate(target))
+            b.setIcon(nav_icon(icon))
+            b.setIconSize(QSize(19, 19))
+            b.setToolTip(title)
+            b.setCheckable(True)
+            b.setObjectName("primary" if page is self.generate else "nav")
+            self.nav[page] = b
             sidebar.addWidget(b)
+        self.toggle_sidebar()
+        self.stack.setCurrentWidget(self.projects)
+        self.nav[self.projects].setChecked(True)
+        self.nav[self.editor_page].setEnabled(False)
         content = QVBoxLayout(self.projects)
         header = QHBoxLayout()
         content.addLayout(header)
         header.addWidget(QLabel("Projects", objectName="title"), 1)
         header.addWidget(button("Refresh", self.refresh))
-        header.addWidget(button("＋ New Project", lambda: self.navigate(self.generate), True))
+        import_button = button("Import project", lambda: None)
+        menu = QMenu(import_button)
+        menu.addAction("Choose project folder…", lambda: self.browse(True))
+        menu.addAction("Choose transcript file…", self.browse)
+        import_button.setMenu(menu)
+        header.addWidget(import_button)
         filters = QHBoxLayout()
         content.addLayout(filters)
         self.search = QLineEdit(placeholderText="Search projects…")
@@ -182,33 +238,99 @@ class Library(QWidget):
         content.addWidget(self.info)
         self.refresh()
 
+    def toggle_sidebar(self):
+        self.collapsed = not self.collapsed
+        self.sidebar.setFixedWidth(58 if self.collapsed else 202)
+        self.brand.setText("" if self.collapsed else " KaraokeMaker  ‹")
+        for control in self.nav.values():
+            control.setText("" if self.collapsed else "  " + control.toolTip())
+        self.active_label.setVisible(not self.collapsed)
+        self.update_recent()
+
+    def update_recent(self):
+        self.recent_label.setVisible(bool(self.recent) and not self.collapsed)
+        for i, shortcut in enumerate(self.shortcuts):
+            shortcut.setVisible(i < len(self.recent) and not self.collapsed)
+            if i < len(self.recent):
+                name = self.recent[i].parent.parent.name
+                shortcut.setText(shortcut.fontMetrics().elidedText(name, Qt.ElideMiddle, 178))
+                shortcut.setToolTip(str(self.recent[i]))
+
+    def activate(self, path):
+        path = Path(path).resolve()
+        if path == self.active_path:
+            return
+        self.active_path = path
+        self.active_label.setText("ACTIVE PROJECT\n" + path.parent.parent.name)
+        self.active_label.setToolTip(str(path))
+        self.nav[self.editor_page].setEnabled(True)
+        self.recent = [path] + [p for p in self.recent if p != path and p.is_file()][:2]
+        self.update_recent()
+        if path not in self.paths:
+            self.imported.add(path)
+            self.refresh()
+        if self.player.path != path and not self.player.load_project(path):
+            self.player.clear_project()
+        if not self.export.busy and self.export.path != path:
+            self.export.load_project(path)
+
+    def export_finished(self, result, message):
+        if self.active_path and self.active_path != self.export.path:
+            self.export.load_project(self.active_path)
+            self.export.message(f"Saved to {result}" if result else message)
+
     def navigate(self, page):
+        if page is self.editor_page:
+            if self.active_path:
+                self.open_project(self.active_path)
+            return
+        if not self.controller.close_editor():
+            self.check_navigation()
+            return
         if page is self.projects:
             self.refresh()
+        self.show_page(page)
+
+    def show_page(self, page):
         self.stack.setCurrentWidget(page)
+        self.check_navigation()
+
+    def check_navigation(self):
         for item, control in self.nav.items():
-            control.setChecked(item is page)
+            control.setChecked(item is self.stack.currentWidget())
 
     def saved(self, cfg):
         self.jobs.service.cfg = cfg
-        self.generate.model.setCurrentText(cfg.demucs_model)
+        self.generate.defaults(cfg)
         self.export.output = cfg.output_dir
         self.refresh()
 
     def completed(self, page, auto_open):
         self.refresh()
+        # A background job must not replace a project currently being edited or played.
+        if page.isVisible() or not self.active_path:
+            self.activate(page.transcript)
         if auto_open and page.isVisible():
             self.open_project(page.transcript)
 
-    def browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open project", str(self.output), "Project (karaoke.words.json)")
+    def browse(self, folder=False):
+        if folder:
+            path = QFileDialog.getExistingDirectory(self, "Choose project folder", str(self.output))
+        else:
+            path, _ = QFileDialog.getOpenFileName(self, "Open project", str(self.output), "Project (karaoke.words.json)")
         if path:
-            self.open_project(Path(path))
+            try:
+                self.open_project(project_file(path))
+            except ValueError as exc:
+                QMessageBox.warning(self, "Cannot open project", str(exc))
 
     def refresh(self):
         self.output = Path(load_config().output_dir).resolve()
-        self.paths = [p for p in self.output.glob("*/transcript/karaoke.words.json") if p.is_file()]
+        paths = set(self.output.glob("*/transcript/karaoke.words.json")) | self.imported
+        self.paths = sorted((p for p in paths if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
         self.player.set_projects(self.paths)
+        self.recent = list(dict.fromkeys([p for p in self.recent if p in self.paths] + self.paths))[:3]
+        self.update_recent()
         self.details = {p: (describe(p), cached_clip(p)) for p in self.paths}
         self.render()
 
@@ -227,7 +349,7 @@ class Library(QWidget):
             self.render()
 
     def column_count(self):
-        return min(4, max(1, (self.width()-210)//285))
+        return min(4, max(1, (self.width()-self.sidebar.width()-10)//285))
 
     def render(self):
         self.pending = {}
@@ -262,7 +384,7 @@ class Library(QWidget):
             name.setMinimumWidth(1)
             name.setAttribute(Qt.WA_TransparentForMouseEvents)
             stack.addWidget(name)
-            metadata = QLabel(detail, objectName="detail")
+            metadata = QLabel(("Active   ·   " if path == self.active_path else "") + detail, objectName="detail")
             metadata.setAttribute(Qt.WA_TransparentForMouseEvents)
             stack.addWidget(metadata)
             grid.addWidget(card, *divmod(i, self.columns))
@@ -279,46 +401,61 @@ class Window(QWidget):
         self.setWindowTitle("KaraokeMaker")
         self.resize(1340, 800)
         self.editor = None
-        self.from_player = False
-        self.library = Library(self.open_project)
+        self.library = Library(self)
         QVBoxLayout(self).addWidget(self.library)
 
     def open_project(self, path, line=None):
+        lib = self.library
+        path = Path(path).resolve()
+        if self.editor and self.editor.path == path:
+            lib.check_navigation()
+            return
+        if not self.close_editor():
+            return
+        resume = 0
+        if lib.player.path == path:
+            resume = lib.player.pending_position
+            if resume is None:
+                resume = lib.player.media.position()
         try:
-            self.editor = Editor(path, self.library.output, self.open_export, self.back)
+            editor = Editor(path, lib.output, self.open_export, self.back)
         except Exception as exc:
+            lib.show_page(lib.projects)
             QMessageBox.warning(self, "Cannot open project", str(exc))
             return
-        self.library.hide()
-        self.layout().addWidget(self.editor)
-        self.from_player = line is not None
+        self.editor = editor
+        self.from_player = lib.stack.currentWidget() is lib.player
+        lib.activate(path)
+        lib.editor_page.layout().addWidget(editor)
+        editor.saved.connect(lib.activate)
         if self.from_player:
-            self.editor.back_button.setText("←  Player")
-        if line is not None and line < len(self.editor.model.lines):
-            self.editor.select(line)
+            editor.back_button.setText("←  Player")
+        if resume or line is not None:
+            editor.restore_position(resume)
+        lib.show_page(lib.editor_page)
 
     def open_export(self, path):
-        page = self.library.export
-        if page.busy:
+        if self.library.export.busy:
             QMessageBox.information(self, "Export", "Another export is running.")
             return
-        if not page.load_project(path):
-            QMessageBox.warning(self, "Export", page.status.text())
-            return
-        self.back(page)
+        self.library.activate(path)
+        self.library.navigate(self.library.export)
 
-    def back(self, page=None):
-        if self.editor.leave():
-            if page is None and self.from_player:
-                page = self.library.player
-                if page.path != self.editor.path:
-                    self.library.refresh()
-                    page.load_project(self.editor.path)
-            self.editor.hide()
-            self.editor.deleteLater()
-            self.editor = None
-            self.library.navigate(page or self.library.projects)
-            self.library.show()
+    def back(self):
+        self.library.navigate(self.library.player if self.from_player else self.library.projects)
+
+    def close_editor(self):
+        if not self.editor:
+            return True
+        position = self.editor.scrub.value()
+        if not self.editor.leave():
+            return False
+        if self.library.player.path == self.editor.path:
+            self.library.player.resume_at(position)
+        self.editor.hide()
+        self.editor.deleteLater()
+        self.editor = None
+        return True
 
     def closeEvent(self, event):
         if self.library.jobs.active or self.library.export.busy:
@@ -328,6 +465,7 @@ class Window(QWidget):
         if self.editor and not self.editor.leave():
             event.ignore()
             return
+        self.library.player.clear_project()
         self.library.pool.shutdown(wait=False, cancel_futures=True)
 
 
