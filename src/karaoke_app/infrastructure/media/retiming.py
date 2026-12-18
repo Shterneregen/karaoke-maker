@@ -6,6 +6,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from karaoke_app.core.config import AppConfig
+from karaoke_app.infrastructure.projects import link_version
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from .instrumental import copy_maps, reference_audio, remap, _valid
 from .pipeline import (
@@ -94,4 +95,5 @@ def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | 
         write_json(transcript / "karaoke.words.json", data)
         (transcript / "karaoke.lrc").write_text(build_lrc(transcript_to_lines(result)), encoding="utf-8")
         base = re.sub(r" - Retimed(?: \(\d+\))?$", "", root.name)
+        link_version(project, words_path, "Retimed")
         return publish_project(project, output, base + " - Retimed")

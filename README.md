@@ -33,6 +33,20 @@ In **Projects**, open a card or use **Import project** to choose a project folde
 
 Cards use a local `cover.jpg` or `cover.png`, a frame from a cached original clip, or a generated graphic. The editor previews the cached clip at the audio timestamp without applying video retiming. Projects without a cached clip use a gradient.
 
+### Projects and versions
+
+The **Projects** page groups versions on one card. Use the version count to select a version by folder name and modification date. The selection becomes active in Editor, Player and Export. Click the card to open it. Search also matches older versions.
+
+Open the **•••** menu for the version shown on the card.
+
+- **New version** copies the saved project into the same group. **Save copy** in the editor and **Recalculate timings** in the player also create linked versions.
+- **Duplicate** creates an independent project. Both copy actions copy local media and other files, so allow enough disk space. They exclude the editor recovery draft.
+- **Rename** changes the selected folder name and keeps its version links. **Open folder** opens that folder in the file manager.
+- **Delete version** moves only that folder to the app's trash. **Delete all versions** moves all versions listed in the confirmation. A standalone card offers **Delete project**.
+- Open **Trash** and choose **Restore** to return a folder to the library. You can choose a different name if the original name is taken. Trash lives in `.karaoke-trash` under the output folder and continues to use disk space.
+
+KaraokeMaker recognizes older ` - Edited`, ` - Retimed` and ` - Corrected` copies when their source folder exists. Numbered takes remain separate. Keep `.karaoke-version.json` with its project folder. Projects imported from outside the output folder can be duplicated into the library for management.
+
 ### Editor 2.0
 
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.

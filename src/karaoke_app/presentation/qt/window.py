@@ -1,6 +1,7 @@
 import hashlib
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 import subprocess
 import sys
@@ -10,14 +11,15 @@ from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMenu, QMessageBox, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QInputDialog, QLineEdit, QMenu, QMessageBox, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from karaoke_app.core.config import load_config
 from karaoke_app.infrastructure.media.player import load_recording
+from karaoke_app.infrastructure.projects import ProjectStore
 from .editor import Editor, cached_clip
 from .export import ExportPage
-from .forms import button
+from .forms import button, open_local
 from .generate import GenerationJobs, NewProjectPage, project_file
 from .player import PlayerPage
 from .settings import SettingsPage
@@ -64,6 +66,10 @@ QLineEdit:focus,QComboBox:focus,QSpinBox:focus {border:1px solid #9669f8}
 QWidget:disabled {color:#797d91}
 QLabel#detail {font-size:12px;color:#b9bfd2}
 QPushButton#card {text-align:left;padding:10px;font-weight:600}
+QPushButton#versions {padding:4px 12px;color:#ceb6ff;background:#302546}
+QPushButton#manage {padding:4px 10px;font-weight:600}
+QPushButton#manage:hover, QPushButton#versions:hover {background:#513478}
+QPushButton#manage::menu-indicator, QPushButton#versions::menu-indicator {image:none}
 QListWidget::item {padding:9px}
 QListWidget::item:selected {background:#513478;color:white}
 QScrollArea {border:none}
@@ -143,6 +149,8 @@ class Library(QWidget):
         self.active_path = None
         self.recent = []
         self.imported = set()
+        self.copy_job = None
+        self.preferred = {}
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.covers = {}
         self.timer = QTimer(self)
@@ -215,6 +223,9 @@ class Library(QWidget):
         header = QHBoxLayout()
         content.addLayout(header)
         header.addWidget(QLabel("Projects", objectName="title"), 1)
+        self.trash_button = button("Trash", self.refresh)
+        self.trash_button.setCheckable(True)
+        header.addWidget(self.trash_button)
         header.addWidget(button("Refresh", self.refresh))
         import_button = button("Import project", lambda: None)
         menu = QMenu(import_button)
@@ -269,6 +280,10 @@ class Library(QWidget):
         if path not in self.paths:
             self.imported.add(path)
             self.refresh()
+        for group, paths in self.groups.items():
+            if path in paths:
+                self.preferred[group] = path
+                break
         if self.player.path != path and not self.player.load_project(path):
             self.player.clear_project()
         if not self.export.busy and self.export.path != path:
@@ -326,22 +341,177 @@ class Library(QWidget):
 
     def refresh(self):
         self.output = Path(load_config().output_dir).resolve()
+        self.store = ProjectStore(self.output)
         paths = set(self.output.glob("*/transcript/karaoke.words.json")) | self.imported
         self.paths = sorted((p for p in paths if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
+        self.groups = self.store.groups(self.paths)
+        self.deleted = self.store.deleted()
+        self.trash_button.setText("Back to projects" if self.trash_button.isChecked() else f"Trash ({len(self.deleted)})")
         self.player.set_projects(self.paths)
         self.recent = list(dict.fromkeys([p for p in self.recent if p in self.paths] + self.paths))[:3]
         self.update_recent()
-        self.details = {p: (describe(p), cached_clip(p)) for p in self.paths}
+        shown = self.deleted if self.trash_button.isChecked() else self.paths
+        self.details = {p: (describe(p), cached_clip(p)) for p in shown}
         self.render()
 
+    def card_actions(self, actions, path, versions):
+        managed = self.store.managed(path)
+        if len(versions) > 1:
+            picker = button(f"{len(versions)} versions  ▾", lambda: None)
+            picker.setObjectName("versions")
+            menu = QMenu(picker)
+            for version in versions:
+                date = datetime.fromtimestamp(version.stat().st_mtime).strftime("%Y-%m-%d  %H:%M")
+                title = version.parent.parent.name.replace("&", "&&")
+                action = menu.addAction(f"{title}     ·     {date}", lambda p=version: self.choose_version(p))
+                action.setCheckable(True)
+                action.setChecked(version == path)
+            picker.setMenu(menu)
+            actions.addWidget(picker)
+        else:
+            actions.addWidget(QLabel("1 version" if managed else "Imported", objectName="detail"))
+        actions.addStretch()
+        more = button("•••", lambda: None)
+        more.setObjectName("manage")
+        more.setToolTip("Manage this version")
+        menu = QMenu(more)
+        if managed:
+            menu.addAction("New version…", lambda: self.manage(path, "New version"))
+            menu.addAction("Rename…", lambda: self.manage(path, "Rename"))
+        menu.addAction("Duplicate…", lambda: self.manage(path, "Duplicate"))
+        menu.addAction("Open folder", lambda: open_local(self, path.parent.parent))
+        if managed:
+            menu.addSeparator()
+            label = "Delete version…" if len(versions) > 1 else "Delete project…"
+            menu.addAction(label, lambda: self.manage(path, "Delete"))
+            if len(versions) > 1:
+                menu.addAction("Delete all versions…", lambda: self.manage(path, "Delete all"))
+        more.setMenu(menu)
+        actions.addWidget(more)
+
+    def choose_version(self, path):
+        if not path.is_file():
+            self.refresh()
+            return
+        self.activate(path)
+        self.render()
+
+    def show_result(self, path):
+        self.search.clear()
+        self.trash_button.setChecked(False)
+        self.refresh()
+        self.activate(path)
+        self.render()
+
+    def manage(self, path, operation):
+        if self.copy_job or self.jobs.active or self.export.busy:
+            QMessageBox.information(self, operation, "Wait for the current job to finish.")
+            return
+        name = path.parent.parent.name
+        new_name = None
+        if operation in ("Delete", "Delete all"):
+            if operation == "Delete all":
+                group = next(group for group in self.groups.values() if path in group)
+                names = "\n".join(p.parent.parent.name for p in group)
+                message = f"Move all {len(group)} versions and their folders to Trash?\n\n{names}"
+            else:
+                message = f"Move “{name}” and its entire folder to Trash?\nOther versions will stay in Projects."
+            confirm = QMessageBox.question(self, "Move to trash", message,
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+            if confirm != QMessageBox.Yes:
+                return
+        else:
+            suffix = {"New version": " - Version", "Duplicate": " - Copy"}.get(operation, "")
+            suggestion = name + suffix
+            number = 1
+            while operation != "Rename" and (self.output / suggestion).exists():
+                number += 1
+                suggestion = f"{name}{suffix} ({number})"
+            new_name, ok = QInputDialog.getText(self, operation, "Project folder name", text=suggestion)
+            if not ok:
+                return
+        try:
+            if operation in ("New version", "Duplicate"):
+                self.copy_job = self.pool.submit(self.store.copy, path, new_name, version=operation == "New version")
+                self.info.setText("Copying project…")
+                self.timer.start(100)
+            elif operation == "Restore":
+                self.show_result(self.store.restore(path, new_name))
+            else:
+                self.move_project(path, new_name, whole_group=operation == "Delete all")
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, operation, str(exc))
+            self.refresh()
+
+    def move_project(self, path, name, *, whole_group=False):
+        family = next(group for group in self.groups.values() if path in group)
+        affected = family if whole_group else [path]
+        active = self.active_path in affected
+        if self.player.path in affected:
+            self.player.clear_project(removed=True)
+        try:
+            if name is None:
+                self.store.delete_versions(affected)
+                replacement = None
+            else:
+                replacement = self.store.rename(path, name)
+        except (ValueError, OSError):
+            if active and self.active_path.is_file():
+                self.player.load_project(self.active_path)
+            raise
+
+        self.imported.difference_update(affected)
+        for field in (self.generate.original, self.generate.instrumental, self.generate.lyrics):
+            value = field.value()
+            if not value or "://" in value:
+                continue
+            current = Path(value).absolute()
+            for old in affected:
+                if current.is_relative_to(old.parent.parent):
+                    relative = current.relative_to(old.parent.parent)
+                    field.edit.setText(str(replacement.parent.parent / relative) if replacement else "")
+                    break
+        self.recent = [replacement if p in affected else p for p in self.recent if p not in affected or replacement]
+        if getattr(self.generate, "project", None) in [p.parent.parent for p in affected]:
+            self.generate.project = replacement.parent.parent if replacement else None
+            self.generate.folder.setEnabled(bool(replacement))
+            self.generate.open.setEnabled(bool(replacement))
+            self.generate.status.setText(f"Saved to {self.generate.project}" if replacement else "Moved to trash.")
+        if active:
+            self.active_path = None
+            self.active_label.setText("No project selected")
+            self.active_label.setToolTip("")
+            self.nav[self.editor_page].setEnabled(False)
+            self.export.clear_project()
+        if replacement and self.search.text().casefold() not in name.casefold():
+            self.search.clear()
+        self.refresh()
+        if active:
+            target = replacement or next((p for p in family if p not in affected and p.is_file()), None)
+            if target:
+                self.activate(target)
+                self.render()
+
     def poll(self):
+        if self.copy_job and self.copy_job.done():
+            job, self.copy_job = self.copy_job, None
+            try:
+                path = job.result()
+            except Exception as exc:
+                QMessageBox.warning(self, "Copy failed", str(exc))
+                self.refresh()
+            else:
+                if self.projects.isVisible() and self.store.managed(path):
+                    self.show_result(path)
+                else:
+                    self.refresh()
         for artwork, job in list(self.pending.items()):
             if job.done():
                 del self.pending[artwork]
                 if not job.exception():
                     artwork.cover.loadFromData(job.result())
                     artwork.update()
-        if not self.pending:
+        if not self.pending and not self.copy_job:
             self.timer.stop()
 
     def resizeEvent(self, event):
@@ -359,18 +529,25 @@ class Library(QWidget):
         grid.setAlignment(Qt.AlignTop)
         grid.setSpacing(16)
         query = self.search.text().casefold()
-        projects = [p for p in self.paths if query in p.parent.parent.name.casefold()]
+        trash = self.trash_button.isChecked()
+        groups = {p: [p] for p in self.deleted} if trash else self.groups
+        projects = []
+        for group, versions in groups.items():
+            matches = [p for p in versions if query in p.parent.parent.name.casefold()]
+            if matches:
+                preferred = self.active_path if self.active_path in matches else self.preferred.get(group)
+                projects.append((preferred if preferred in matches else matches[0], versions))
         if self.sort.currentIndex():
-            projects.sort(key=lambda p: p.parent.parent.name.casefold())
+            projects.sort(key=lambda pair: pair[0].parent.parent.name.casefold())
         else:
-            projects.sort(key=lambda p: -p.stat().st_mtime if p.exists() else 0)
+            projects.sort(key=lambda pair: -pair[1][0].stat().st_mtime if pair[1][0].exists() else 0)
         for col in range(self.columns):
             grid.setColumnStretch(col, 1)
-        for i, path in enumerate(projects):
-            card = button("", lambda p=path: self.open_project(p))
+        for i, (path, versions) in enumerate(projects):
+            card = button("", lambda p=path: self.manage(p, "Restore") if trash else self.open_project(p))
             card.setObjectName("card")
             card.setToolTip(str(path))
-            card.setFixedHeight(222)
+            card.setFixedHeight(256)
             stack = QVBoxLayout(card)
             artwork = Artwork(path)
             detail, clip = self.details[path]
@@ -387,10 +564,18 @@ class Library(QWidget):
             metadata = QLabel(("Active   ·   " if path == self.active_path else "") + detail, objectName="detail")
             metadata.setAttribute(Qt.WA_TransparentForMouseEvents)
             stack.addWidget(metadata)
+            actions = QHBoxLayout()
+            stack.addLayout(actions)
+            if trash:
+                actions.addWidget(button("Restore…", lambda p=path: self.manage(p, "Restore")))
+            else:
+                self.card_actions(actions, path, versions)
             grid.addWidget(card, *divmod(i, self.columns))
         if not projects:
-            grid.addWidget(QLabel("No matching projects." if query else "Create a project or open karaoke.words.json."))
-        self.info.setText(f"{len(projects)} projects    ·    {self.output}")
+            empty = "Trash is empty." if trash else "Create a project or open karaoke.words.json."
+            grid.addWidget(QLabel("No matching projects." if query else empty))
+        count = f"{len(projects)} in trash" if trash else f"{len(projects)} projects  ·  {sum(len(v) for _, v in projects)} versions"
+        self.info.setText(("Copying project…    ·    " if self.copy_job else "") + count + f"    ·    {self.output}")
         self.scroll.setWidget(pane)
         self.timer.start(100)
 
@@ -458,6 +643,10 @@ class Window(QWidget):
         return True
 
     def closeEvent(self, event):
+        if self.library.copy_job:
+            QMessageBox.information(self, "Copying project", "Wait for the project copy to finish.")
+            event.ignore()
+            return
         if self.library.jobs.active or self.library.export.busy:
             QMessageBox.information(self, "Processing", "Wait for generation to finish or cancel the active export.")
             event.ignore()

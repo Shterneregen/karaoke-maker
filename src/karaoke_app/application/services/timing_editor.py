@@ -9,6 +9,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media.instrumental import copy_maps
 from karaoke_app.infrastructure.media.pipeline import publish_project
+from karaoke_app.infrastructure.projects import link_version
 
 
 def parse_time(value: str) -> float:
@@ -185,6 +186,7 @@ class TimingEditor:
             lines = transcript_to_lines({"segments": self.lines})
             (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")
             name = re.sub(r" - Edited(?: \(\d+\))?$", "", original.name)
+            link_version(project, source, "Edited")
             return publish_project(project, root, name + " - Edited")
 
 

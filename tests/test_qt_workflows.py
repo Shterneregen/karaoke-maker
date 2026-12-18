@@ -44,6 +44,55 @@ class WorkflowTests(unittest.TestCase):
                 self.fail("Background job did not finish")
             time.sleep(.01)
 
+    def test_project_actions_and_active_version(self):
+        from PySide6.QtWidgets import QInputDialog, QMessageBox, QPushButton
+
+        lib = self.lib
+        self.make_recording()
+        lib.refresh()
+        lib.activate(self.path)
+
+        def action(label, name):
+            menu = lib.scroll.widget().findChild(QPushButton, "manage").menu()
+            with patch.object(QInputDialog, "getText", return_value=(name, True)):
+                next(a for a in menu.actions() if a.text().startswith(label)).trigger()
+            self.wait(lambda: lib.copy_job)
+
+        action("New version", "Take")
+        version = self.root / "Take/transcript/karaoke.words.json"
+        self.assertEqual(lib.active_path, version)
+        self.assertEqual(len(lib.groups), 1)
+        picker = lib.scroll.widget().findChild(QPushButton, "versions")
+        next(a for a in picker.menu().actions() if a.text().startswith("song ")).trigger()
+        self.assertEqual(lib.active_path, self.path)
+        lib.generate.original.edit.setText(str(self.path))
+        action("Rename", "Renamed")
+        renamed = self.root / "Renamed/transcript/karaoke.words.json"
+        self.assertEqual(lib.active_path, renamed)
+        self.assertEqual(lib.player.path, renamed)
+        self.assertEqual(lib.export.path, renamed)
+        self.assertEqual(lib.generate.original.value(), str(renamed))
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+            lib.manage(renamed, "Delete")
+        self.assertTrue(renamed.is_file())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            lib.manage(renamed, "Delete")
+            self.assertEqual(lib.active_path, version)
+            lib.manage(version, "Delete")
+        self.assertIsNone(lib.active_path)
+        self.assertIsNone(lib.player.path)
+        self.assertIsNone(lib.export.path)
+        self.assertFalse(lib.player.status.text())
+        self.assertFalse(lib.generate.original.value())
+        lib.trash_button.click()
+        self.assertEqual(len(lib.deleted), 2)
+        with patch.object(QInputDialog, "getText", return_value=("Restored", True)):
+            lib.manage(lib.deleted[0], "Restore")
+        self.assertEqual(lib.active_path.parents[1].name, "Restored")
+        self.assertFalse(lib.trash_button.isChecked())
+        action("Duplicate", "Duplicate")
+        self.assertEqual(len(lib.groups), 2)
+
     def test_native_navigation_and_settings(self):
         lib = self.lib
         with patch("karaoke_app.presentation.qt.window.subprocess.Popen") as launch:

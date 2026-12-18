@@ -128,6 +128,18 @@ class ExportPage(Page):
         if path:
             self.load_project(Path(path))
 
+    def clear_project(self):
+        self.path = None
+        self.links = {}
+        self.edit.setEnabled(False)
+        self.project.setText("Choose a karaoke project")
+        self.project.setToolTip("")
+        self.folder.setEnabled(False)
+        self.audio.edit.clear()
+        self.source.setCurrentText("Gradient")
+        self.change_source()
+        self.bar.setValue(0)
+
     def load_project(self, path):
         if self.busy:
             return False

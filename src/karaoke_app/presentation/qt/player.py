@@ -113,14 +113,19 @@ class PlayerPage(QWidget):
         if path:
             self.load_project(Path(path))
 
-    def clear_project(self):
+    def clear_project(self, *, removed=False):
         self.media.setSource(QUrl())
         self.audio_path = None
         self.lines = []
         self.path = None
+        self.pending_position = None
+        self.clock.setText("00:00 / 00:00")
+        self.seek.setValue(0)
         self.select_path()
         self.set_loaded(False)
-        self.caption.setText("Recording unavailable")
+        self.caption.setText("Choose a project to start" if removed else "Recording unavailable")
+        if removed:
+            self.status.clear()
 
     def load_project(self, path):
         path = Path(path).resolve()
