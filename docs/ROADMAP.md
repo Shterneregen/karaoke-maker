@@ -36,7 +36,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Mix vocals and backing independently during playback with separate 16-bit PCM WAV tracks.
 - [x] Render a 12-second preview, export ASS subtitles and create MP4 videos up to 1080p.
 
-## Next milestone — v0.8 · Complete Editor 3.0
+## v0.8 · Complete Editor 3.0
 
 ### 1. Move a selected range
 
@@ -59,9 +59,9 @@ See the [README](../README.md) for setup and usage.
 - [x] [Align syllable boundaries to vocals](EDITOR.md#align-syllables-to-vocals) for selected words, lines, ranges or the whole song.
 - [x] Share segment-based progressive highlighting across Editor, Player, Design, ASS and MP4.
 
-## v0.9 · Improve automatic synchronization
+## Next milestone — v0.9 · Improve automatic synchronization
 
-- [ ] Build a regression set covering quiet vocals, repeated lyrics, long notes and alternate arrangements.
+- [x] Build a [regression set](DEVELOPMENT.md#synchronization-regressions) covering quiet vocals, repeated lyrics, long notes and alternate arrangements.
 - [ ] Measure word boundary errors against manually reviewed timings.
 - [ ] Show model confidence separately from the existing heuristic sync checks.
 - [ ] Detect missing or repeated words and preview suggested fixes without overwriting supplied lyrics.

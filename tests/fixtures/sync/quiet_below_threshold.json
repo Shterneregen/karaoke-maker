@@ -1,0 +1,8 @@
+{
+  "lyrics": ["Whisper"],
+  "duration": 1.6,
+  "tones": [[0.5, 1.2, 320]],
+  "whisper": [[["whisper", 0.3, 1.2]]],
+  "expected": [[0.3, 1.2]],
+  "flags": [[0, 0, "Little or no vocal signal"]]
+}

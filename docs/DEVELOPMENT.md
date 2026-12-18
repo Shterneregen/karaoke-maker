@@ -29,6 +29,28 @@ After [installation](SETUP.md), run these commands from the repository root in P
 
 For a package launch, set `$env:PYTHONPATH = "src"` and use the same interpreter with `-m karaoke_app --qt`. Omit `--qt` for the classic interface. See [verification](../AGENTS.md#verification) for the test command.
 
+## Synchronization regressions
+
+The [six fixtures](../tests/fixtures/sync) cover quiet onsets and signals below the detection threshold, repeated phrases with missing, extra or joined words, a held syllable and a backing track with a longer intro and a slower middle section.
+
+Run the focused tests from the repository root in PowerShell. The default suite uses temporary PCM audio and fixed CTC and Whisper outputs. It checks lyric preservation, alignment method, timing bounds and sync warnings without downloading models or opening user projects.
+
+```powershell
+$env:PYTHONPATH = "src"
+.\runtimes\app_env\Scripts\python.exe -m unittest discover -s tests -p test_sync_regression.py -v
+```
+
+Set `$env:KARAOKE_TEST_DTW = "1"` before running the command to include the CPU integration test. It runs the actual DTW aligner from `runtimes/cpu` on two synthesized melodies and checks the mapped word boundaries within two analysis hops (186 ms). The default suite checks the same words against a fixed time map. These synthetic checks do not measure model accuracy on real vocals.
+
+### Adding a case
+
+Add a JSON file in `tests/fixtures/sync`. Use seconds for times and list nonblank lines in `lyrics`.
+
+- `tones` contains intervals of the form `[start, end, peak amplitude]` for a 16-bit mono track of length `duration`.
+- Use `ctc` for word intervals or `whisper` for groups of `[token, start, end]` observations after a simulated CTC failure.
+- Supply one `expected` pair per lyric word in reading order. Use `null` for an unknown boundary. Ordering, positive duration and containment checks still apply.
+- List expected warnings in `flags` as `[line index, word index, reason]` with zero-based indices.
+
 ## Building an executable
 
 After installation, run `.\build_exe.bat` and open `KaraokeMaker.exe` in the project root. Use `.\KaraokeMaker.exe --qt` for PySide6. Close the app before rebuilding. The executable includes the desktop UI and the transcription script. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.
