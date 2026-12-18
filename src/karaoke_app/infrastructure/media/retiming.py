@@ -6,6 +6,8 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from karaoke_app.core.config import AppConfig
+from karaoke_app.infrastructure.transcript import read_project, project_data
+from karaoke_app.core.segments import retime_word, segmented
 from karaoke_app.infrastructure.projects import link_version
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from .instrumental import copy_maps, reference_audio, remap, _valid
@@ -38,7 +40,7 @@ def find_reference(words_path: Path) -> Path | None:
 def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | None = None) -> Path:
     words_path = words_path.resolve()
     root = words_path.parent.parent
-    data = read_json(words_path)
+    data = read_project(words_path)
     text = "\n".join(line["text"] for line in data.get("lines", []))
     if not text.strip():
         raise PipelineError("Open a karaoke.words.json project with lyrics first.")
@@ -90,9 +92,16 @@ def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | 
 
         shutil.copyfile(vocals, stems / "vocals.wav")
         shutil.copyfile(backing, stems / "instrumental.wav")
+        for old, new in zip(data["lines"], lines):
+            for i, target in enumerate(new.get("words", [])):
+                if (i < len(old["words"]) and old["words"][i]["word"] == target["word"]
+                        and target["start"] < target["end"]):
+                    source = old["words"][i]
+                    target["syllables"] = retime_word(source, target["start"], target["end"])["syllables"]
+                new["words"][i] = segmented(target)
         data.update(lines=lines, language=result["language"], alignment_method=result["alignment_method"],
                     audio={"instrumental": "stems/instrumental.wav", "vocals": "stems/vocals.wav"})
-        write_json(transcript / "karaoke.words.json", data)
+        write_json(transcript / "karaoke.words.json", project_data(data))
         (transcript / "karaoke.lrc").write_text(build_lrc(transcript_to_lines(result)), encoding="utf-8")
         base = re.sub(r" - Retimed(?: \(\d+\))?$", "", root.name)
         link_version(project, words_path, "Retimed")

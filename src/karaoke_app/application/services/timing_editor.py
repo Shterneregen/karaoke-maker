@@ -8,6 +8,8 @@ import re
 import shutil
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+from karaoke_app.core.segments import segmented, retime_word
+from karaoke_app.infrastructure.transcript import migrated_draft_matches, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media.instrumental import copy_maps
 from karaoke_app.infrastructure.media.pipeline import publish_project
@@ -38,11 +40,11 @@ def _resize(line, start, end):
     for word in line["words"]:
         if length <= 0:
             raise ValueError("This line has no usable timing interval.")
+        bounds = []
         for key in ("start", "end"):
             ratio = (word[key] - old_start) / length
-            word[key] = max(start, min(end, round(start + ratio * (end - start), 6)))
-        if word["start"] >= word["end"]:
-            raise ValueError("The interval is too short for the words in this line.")
+            bounds.append(max(start, min(end, round(start + ratio * (end - start), 6))))
+        word.update(retime_word(word, *bounds))
     line.update(start=start, end=end)
 
 
@@ -52,7 +54,7 @@ def _distribute(tokens, start, end):
                        for i in range(1, len(tokens))] + [end]
     if not tokens or any(a >= b for a, b in zip(edges, edges[1:])):
         raise ValueError("The interval is too short for these words.")
-    return [dict(word=token, start=a, end=b) for token, a, b in zip(tokens, edges, edges[1:])]
+    return [segmented(dict(word=token, start=a, end=b)) for token, a, b in zip(tokens, edges, edges[1:])]
 
 
 def _timed_words(line, *, editing_line=False):
@@ -72,7 +74,8 @@ def _rewrite(words, tokens, position=None):
     """Keep unchanged anchors. Insertions borrow one word, deletions return its time."""
     old = [w["word"] for w in words]
     if len(tokens) == len(old):
-        return [dict(w, word=t) for w, t in zip(words, tokens)]
+        return [w if w["word"] == t else segmented(dict(word=t, start=w["start"], end=w["end"]))
+                for w, t in zip(words, tokens)]
     left = 0
     if position is None:
         while left < min(len(old), len(tokens)) and old[left] == tokens[left]:
@@ -148,6 +151,8 @@ def _replace_words(line, pattern, replacement):
 class TimingEditor:
     def __init__(self, lines, duration, markers=()):
         self.lines = deepcopy(lines)
+        for line in self.lines:
+            line["words"] = [segmented(w) for w in line.get("words", [])]
         self.duration = duration
         self.history = []
         self.redo_history = []
@@ -313,7 +318,7 @@ class TimingEditor:
                 raise ValueError("Tap each word in order, then mark the end of the line.")
             line.update(start=start, end=end)
             for word, a, b in zip(line["words"], marks, marks[1:]):
-                word.update(start=a, end=b)
+                word.update(retime_word(word, a, b))
         elif word_index is None:
             _resize(line, start, end)
         else:
@@ -323,17 +328,17 @@ class TimingEditor:
                 previous = words[word_index - 1]
                 if not adjust_neighbors or previous["start"] >= start:
                     raise ValueError("Start overlaps the previous word.")
-                previous["end"] = start
+                previous.update(retime_word(previous, previous["start"], start))
             if word_index + 1 < len(words) and words[word_index + 1]["start"] < end:
                 following = words[word_index + 1]
                 if not adjust_neighbors or following["end"] <= end:
                     raise ValueError("End overlaps the next word.")
-                following["start"] = end
+                following.update(retime_word(following, end, following["end"]))
             if word_index == 0:
                 line["start"] = start if line["start"] == word["start"] else min(start, line["start"])
             if word_index == len(words) - 1:
                 line["end"] = end if line["end"] == word["end"] else max(end, line["end"])
-            word.update(start=start, end=end)
+            word.update(retime_word(word, start, end))
 
         if index and after[0]["end"] > line["start"]:
             if not adjust_neighbors:
@@ -411,7 +416,7 @@ class TimingEditor:
             stop = m+1 if row == k else len(words)
             for col in range(begin, stop):
                 word = words[col]
-                words[col] = dict(word, start=move(word["start"]), end=move(word["end"]))
+                words[col] = retime_word(word, move(word["start"]), move(word["end"]))
             result.append(dict(line, words=words,
                                start=move(line["start"]) if begin == 0 else line["start"],
                                end=move(line["end"]) if stop == len(words) else line["end"]))
@@ -444,8 +449,10 @@ class TimingEditor:
                 rows.append([])
             if not previous <= word["start"] < word["end"]:
                 raise ValueError("Fix overlapping or invalid word timings before copying.")
+            parts = tuple(dict(p, start=round(p["start"]-origin, 12), end=round(p["end"]-origin, 12))
+                          for p in word["syllables"])
             rows[-1].append((word["word"], round(word["start"]-origin, 12),
-                             round(word["end"]-origin, 12)))
+                             round(word["end"]-origin, 12), parts))
             previous = word["end"]
         return tuple(tuple(row) for row in rows)
 
@@ -459,13 +466,20 @@ class TimingEditor:
             if not row:
                 raise ValueError("Empty lyric line in fragment.")
             words = []
-            for token, start, end in row:
+            for entry in row:
+                token, start, end = entry[:3]
                 a, b = round(at+start, 12), round(at+end, 12)
                 if not isinstance(token, str) or token.split() != [token] or not previous <= a < b:
                     raise ValueError("Invalid timed word in fragment.")
                 if b > self.duration:
                     raise ValueError("The fragment would extend past the end of the recording.")
-                words.append(dict(word=token, start=a, end=b))
+                word = dict(word=token, start=a, end=b)
+                if len(entry) == 4:
+                    word["syllables"] = [dict(p, start=round(at+p["start"], 12), end=round(at+p["end"], 12))
+                                         for p in entry[3]]
+                elif len(entry) != 3:
+                    raise ValueError("Invalid fragment data.")
+                words.append(segmented(word))
                 previous = b
             inserted.append(_with_words(dict(start=words[0]["start"], end=previous), words))
         if inserted[0]["start"] != at:
@@ -520,7 +534,7 @@ class TimingEditor:
             if not previous <= a < b <= end:
                 raise ValueError("Alignment overlaps another word or exceeds the selection.")
             line = after[row-i]
-            line["words"][col].update(start=a, end=b)
+            line["words"][col] = retime_word(line["words"][col], a, b)
             if col == 0:
                 line["start"] = a
             if col == len(line["words"])-1:
@@ -582,7 +596,7 @@ class TimingEditor:
             data.update(lines=self.lines, audio=tracks)
             if any(edit[-1][2] != "marker" for edit in self.history):
                 data["alignment_method"] = "Manual"
-            write_json(transcript / "karaoke.words.json", data)
+            write_json(transcript / "karaoke.words.json", project_data(data))
             lines = transcript_to_lines({"segments": self.lines})
             (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")
             name = re.sub(r" - Edited(?: \(\d+\))?$", "", original.name)
@@ -595,6 +609,7 @@ class TimingDraft:
 
     def __init__(self, source):
         self.path = source.with_name("." + source.name + ".draft")
+        self.source = source
         self.digest = sha256(source.read_bytes()).hexdigest()
 
     def write(self, model):
@@ -612,7 +627,8 @@ class TimingDraft:
 
     def restore(self, original):
         data = read_json(self.path)
-        if not isinstance(data, dict) or data.get("source") != self.digest:
+        if not isinstance(data, dict) or (data.get("source") != self.digest and
+                                         not migrated_draft_matches(self.source, data.get("source"))):
             raise ValueError("The original transcript has changed.")
         restored = TimingEditor(original.lines, original.duration, original.markers)
         try:
@@ -642,6 +658,6 @@ class TimingDraft:
                 if not 0 <= index < len(restored.lines) or (word is not None and word < 0):
                     raise ValueError("Invalid selection.")
                 restored.change(index, word, start, end, adjust, marks)
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
             raise ValueError("Invalid timing draft.") from exc
         return restored

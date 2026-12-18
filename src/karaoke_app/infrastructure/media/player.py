@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import json
 import io
 import time
 import wave
 from pathlib import Path
 
 import pygame
+
+from karaoke_app.core.segments import highlight_segments
+from karaoke_app.infrastructure.transcript import read_project
 
 
 class AudioPreview:
@@ -141,48 +143,26 @@ class KaraokePlayer:
     @staticmethod
     def highlight(line, t):
         highlighted_tokens = []
-        for word in line.get("words", []):
-            token = word["word"].strip()
-            start = float(word["start"])
-            end = float(word["end"])
+        for token, start, end, space in highlight_segments(line.get("words", [])):
             if start <= t < end:
                 highlighted_tokens.append(f"[{token}]")
             elif t >= end:
                 highlighted_tokens.append(token.upper())
             else:
                 highlighted_tokens.append(token)
-        return " ".join(highlighted_tokens).strip()
+            highlighted_tokens.append(space)
+        return "".join(highlighted_tokens).strip()
 
 
-def load_recording(path: Path, prefer_instrumental=True):
+def load_recording(path: Path, prefer_instrumental=True, *, migrate=True):
     """Read project data independently of the playback backend."""
-    lines, audio, _ = load_recording_with_markers(path, prefer_instrumental)
+    lines, audio, _ = load_recording_with_markers(path, prefer_instrumental, migrate=migrate)
     return lines, audio
 
 
-def recording_lines(data):
-    lines = []
-    for line in data.get("lines", data.get("segments", [])):
-        words = [
-            {"word": str(w["word"]).strip(), "start": float(w["start"]), "end": float(w["end"])}
-            for w in line.get("words", []) if {"start", "end", "word"} <= w.keys()
-        ]
-        lines.append({
-            "start": float(line.get("start", words[0]["start"] if words else 0.0)),
-            "end": float(line.get("end", words[-1]["end"] if words else 0.0)),
-            "text": str(line.get("text", "")).strip(),
-            "words": words,
-        })
-    if not lines:
-        raise ValueError("The project contains no timed lyrics.")
-    return lines
-
-
-def load_recording_with_markers(path: Path, prefer_instrumental=True):
-    with path.open(encoding="utf-8") as f:
-        data = json.load(f)
-    lines = recording_lines(data)
+def load_recording_with_markers(path: Path, prefer_instrumental=True, *, migrate=True):
+    data = read_project(path, migrate=migrate)
     audio = _find_audio(path.resolve().parent.parent, data.get("audio", {}), prefer_instrumental)
     if audio is None:
         raise FileNotFoundError("No audio file found in the stems folder.")
-    return lines, audio, data.get("markers", [])
+    return data["lines"], audio, data.get("markers", [])

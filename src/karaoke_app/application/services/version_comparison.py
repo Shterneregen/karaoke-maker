@@ -3,8 +3,7 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
-from karaoke_app.core.helpers import read_json
-from karaoke_app.infrastructure.media.player import recording_lines
+from karaoke_app.infrastructure.transcript import read_project
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,7 @@ def compare_lines(before, after, key="text"):
 
 def compare_versions(left, right):
     def load(source):
-        lines = recording_lines(read_json(source)) if isinstance(source, Path) else source
+        lines = read_project(source)["lines"] if isinstance(source, Path) else source
         for line in lines:
             for item in (line, *line["words"]):
                 if not all(isfinite(item[k]*1000) for k in ("start", "end")):

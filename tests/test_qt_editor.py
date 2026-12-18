@@ -6,6 +6,7 @@ import unittest
 import wave
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.helpers import read_json, write_json
 
 
@@ -35,6 +36,7 @@ class EditorTests(unittest.TestCase):
                 dict(text="C D", start=3, end=4, words=[
                     dict(word="C", start=3, end=3.5), dict(word="D", start=3.8, end=4)])]
             write_json(path, {"lines": lines})
+            lines = project_data({"lines": lines})["lines"]
             editor = Editor(path, root, None, None)
             try:
                 editor.setAttribute(Qt.WA_DontShowOnScreen)
@@ -134,7 +136,7 @@ class EditorTests(unittest.TestCase):
                             self.assertEqual(read_json(editor.path)["lines"], editor.model.lines)
                             lrc = editor.path.with_name("karaoke.lrc").read_text(encoding="utf-8")
                             self.assertIn("Three!", lrc)
-                            self.assertEqual(read_json(path)["lines"], [line])
+                            self.assertEqual(read_json(path), project_data({"lines": [line]}))
                     finally:
                         editor.model.history.clear()
                         editor.leave()
@@ -212,7 +214,7 @@ class EditorTests(unittest.TestCase):
                             time.sleep(.01)
                         self.assertTrue(editor.draft.path.exists())
                     self.assertEqual(editor.model.lines[0]["words"][1]["start"], 1.8)
-                    self.assertEqual(read_json(path)["lines"], [line])
+                    self.assertEqual(read_json(path), project_data({"lines": [line]}))
                     if recover:
                         editor.revert()
                         self.assertFalse(editor.draft.path.exists())
@@ -294,7 +296,7 @@ class EditorTests(unittest.TestCase):
                 self.assertTrue(editor.save())
                 self.assertFalse(editor.redo.isEnabled())
                 self.assertNotEqual(editor.path, path)
-                self.assertEqual(read_json(path)["lines"], [line])
+                self.assertEqual(read_json(path), project_data({"lines": [line]}))
                 self.assertEqual(read_json(editor.path)["lines"][0]["words"][0]["end"], 2.8)
             finally:
                 editor.model.history.clear()

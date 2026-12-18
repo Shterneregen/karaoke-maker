@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor
 from karaoke_app.application.services.timing_quality import timing_issues
 from karaoke_app.core.helpers import write_json
@@ -18,6 +19,7 @@ class FragmentTests(unittest.TestCase):
             {"text": "Three four", "start": 3, "end": 4, "words": [
                 {"word": "Three", "start": 3, "end": 3.5},
                 {"word": "four", "start": 3.5, "end": 4}]}]
+        self.lines = project_data({"lines": self.lines})["lines"]
         self.model = TimingEditor(self.lines, 5)
 
     def test_paste_partial_lines_as_an_independent_snapshot(self):
@@ -26,9 +28,9 @@ class FragmentTests(unittest.TestCase):
         self.assertFalse(model.history)
         model.edit_text(0, 1, "word", "changed")
         self.assertEqual(model.paste_fragment(4.125, clip), (2, 0, (3, 0)))
-        self.assertEqual(model.lines[2:], [
+        self.assertEqual(model.lines[2:], project_data({"lines": [
             dict(text="two", start=4.125, end=4.625, words=[dict(word="two", start=4.125, end=4.625)]),
-            dict(text="Three", start=5.625, end=6.125, words=[dict(word="Three", start=5.625, end=6.125)])])
+            dict(text="Three", start=5.625, end=6.125, words=[dict(word="Three", start=5.625, end=6.125)])]})["lines"])
         model.paste_fragment(8, clip)
         self.assertEqual(model.lines[-1]["end"], 10)
         self.assertEqual(model.undo(), (3, None))
@@ -84,7 +86,9 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(model.redo(), (0, 0, (0, 1)))
 
     def test_range_shift_preserves_pauses_and_replays_in_one_step(self):
+        self.lines[0]["words"][0]["syllables"][0]["end"] = 1.25
         self.lines[0]["words"][0]["end"] = 1.25
+        self.lines[1]["words"][1]["syllables"][0]["start"] = 3.75
         self.lines[1]["words"][1]["start"] = 3.75
         model = TimingEditor(self.lines, 5)
         first, last = (0, 1), (1, 0)

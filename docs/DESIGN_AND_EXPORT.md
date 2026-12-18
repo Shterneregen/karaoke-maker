@@ -18,7 +18,7 @@ The default **Alternating** layout keeps each phrase in the same row and font si
 
 Choose **Current + Next** under **Lyrics layout** to keep the current phrase on top with a smaller preview below. Clear **Next line** for a single row. Older templates preserve their layout. The former **Classic** mode loads as **Alternating** with **Progressive** highlighting.
 
-Choose **Highlight** independently. **Progressive** fills each word from left to right over its timed interval. **Word** colors only the current word. **Line** highlights the entire phrase.
+Choose **Highlight** independently. **Progressive** fills each [timed segment](PROJECTS.md#transcript-migration) from left to right, respecting pauses within a word. Editor, Player, Design and ASS/MP4 share the same segment boundaries. ASS rounds times to centiseconds. **Word** colors only the current word. **Line** highlights the entire phrase.
 
 ## Export an MP4 with highlighted lyrics
 

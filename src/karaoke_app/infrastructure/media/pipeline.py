@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from karaoke_app.core.config import AppConfig
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, sanitize_name, transcript_to_lines, write_json, read_json
 from karaoke_app.infrastructure.llm.llm_helper import cleanup_transcript_with_llm
 
@@ -568,7 +569,7 @@ def _build_words_payload(
 ) -> dict[str, Any]:
     """Build the karaoke.words.json payload."""
 
-    return {
+    return project_data({
         'language': transcript.get('language', cfg.language),
         'alignment_method': transcript.get('alignment_method', 'Whisper'),
         'lines': [
@@ -585,7 +586,7 @@ def _build_words_payload(
             'vocals': vocals.relative_to(copied_audio.parent).as_posix(),
             'instrumental': instrumental.relative_to(copied_audio.parent).as_posix(),
         },
-    }
+    })
 
 
 def _write_summary(

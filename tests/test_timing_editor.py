@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor, display_time, parse_time
 from karaoke_app.core.helpers import read_json, write_json
 
@@ -17,12 +18,14 @@ class TimingEditorTests(unittest.TestCase):
                 {"word": "Three", "start": 3, "end": 4},
             ]},
         ]
+        self.lines = project_data({"lines": self.lines})["lines"]
         self.editor = TimingEditor(self.lines, duration=5)
 
     def test_literal_search_filters_and_repeated_timing_anchors(self):
         words = ["До", "дома", "до", "до!"]
         line = dict(text=" ".join(words), start=0, end=4, words=[
             dict(word=w, start=i, end=i+.8) for i, w in enumerate(words)])
+        line = project_data({"lines": [line]})["lines"][0]
         model = TimingEditor([line], 5)
         self.assertEqual(model.find_lyrics("до", "X")[0].count, 4)
         self.assertEqual(model.find_lyrics("до", "X", True, True)[0].count, 2)
@@ -70,7 +73,8 @@ class TimingEditorTests(unittest.TestCase):
         self.assertEqual(model.lines[0]["text"], "Hello, new world!")
         self.assertEqual([w["start"] for w in model.lines[0]["words"]], [1, 2, 2.5])
         model.edit_text(0, 1, "delete")
-        self.assertEqual(model.lines[0]["words"][1], dict(word="world!", start=2, end=3))
+        self.assertEqual(model.lines[0]["words"][1], dict(word="world!", start=2, end=3,
+                                                            syllables=[dict(text="world!", start=2, end=3)]))
         model.edit_text(0, 1, "after", "world!")
         model.edit_text(0, 2, "word", "again")
         self.assertEqual(model.lines[0]["text"], "Hello, world! again")

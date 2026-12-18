@@ -1,6 +1,6 @@
 # KaraokeMaker roadmap
 
-This checklist covers the Windows desktop app, including [version comparison](EDITOR.md#compare-versions).
+This checklist covers the Windows desktop app, including [schema v2 migration](PROJECTS.md#transcript-migration).
 Checked items are implemented. Open items are proposed work in priority order.
 Version labels describe planning milestones, not published releases.
 See the [README](../README.md) for setup and usage.
@@ -54,9 +54,9 @@ See the [README](../README.md) for setup and usage.
 
 ### 3. Add syllable timing
 
-- [ ] Define optional syllable intervals within words and support older word-only projects.
+- [x] Store timed segments on every word in schema v2 and migrate older projects with a backup.
 - [ ] Suggest syllable boundaries and allow manual corrections with undo and draft recovery.
-- [ ] Match syllable highlighting across Editor, Player, Design, ASS and MP4.
+- [x] Share segment-based progressive highlighting across Editor, Player, Design, ASS and MP4.
 
 ## v0.9 · Improve automatic synchronization
 

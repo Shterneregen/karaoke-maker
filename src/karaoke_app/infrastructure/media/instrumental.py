@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from typing import Callable
 
 from karaoke_app.core.config import AppConfig
+from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
 from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
 
@@ -165,6 +166,8 @@ def remap(lines: list[dict], points: list[list[float]], duration: float, markers
             item["start"], item["end"] = convert(item["start"]), convert(item["end"])
             if item["start"] >= item["end"]:
                 raise PipelineError("A lyric falls outside the new recording. Check both versions.")
+            for part in item.get("syllables", []):
+                part["start"], part["end"] = convert(part["start"]), convert(part["end"])
     for marker in markers:
         marker["time"] = round(convert(marker["time"]), 3)
 
@@ -253,7 +256,7 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
                                         explicit_language=lyrics is not None,
                                         on_transcribe=lambda: stage(60, "Matching lyrics to the vocals"))
             ref = original / "transcript/karaoke.words.json"
-        data = read_json(ref)
+        data = read_project(ref)
         if not data.get("lines"):
             raise PipelineError("Select a karaoke.words.json file containing timed lyrics.")
         original = ref.parent.parent
@@ -294,7 +297,7 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
         data.pop("instrumental_id", None)
         if "://" in instrumental:
             data["instrumental_id"] = parse_qs(urlsplit(youtube_url(instrumental)).query)["v"][0]
-        write_json(transcript / "karaoke.words.json", data)
+        write_json(transcript / "karaoke.words.json", project_data(data))
         lines = transcript_to_lines({"segments": data["lines"]})
         (transcript / "karaoke.lrc").write_text(build_lrc(lines), encoding="utf-8")
         name = original.name + " - Instrumental"

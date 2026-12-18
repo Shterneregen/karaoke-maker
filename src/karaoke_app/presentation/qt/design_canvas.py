@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from karaoke_app.core.segments import highlight_segments
 from karaoke_app.core.subtitles import alternating_cues, lyric_text
 
 
@@ -175,9 +176,7 @@ class DesignCanvas(QWidget):
         if not words:
             return
         prefix = ""
-        for word in words:
-            token = word["word"]
-            begin, end = word["start"], word["end"]
+        for token, begin, end, space in highlight_segments(words, a.mode):
             if self.time >= begin and (a.mode != "Word" or self.time < end):
                 left = x + metrics.horizontalAdvance(prefix)
                 right = x + metrics.horizontalAdvance(prefix + token)
@@ -188,4 +187,4 @@ class DesignCanvas(QWidget):
                 p.setClipRect(QRectF(left, 0, right-left, 1080), Qt.IntersectClip)
                 p.fillPath(path, QColor(a.highlight))
                 p.restore()
-            prefix += token + " "
+            prefix += token + space

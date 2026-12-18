@@ -24,6 +24,38 @@ Open the **•••** menu for the version shown on the card.
 
 KaraokeMaker recognizes older ` - Edited`, ` - Retimed` and ` - Corrected` copies when their source folder exists. Numbered takes remain separate. Keep `.karaoke-version.json` with its project folder. Projects imported from outside the output folder can be duplicated into the library for management.
 
+## Transcript migration
+
+Opening a legacy project upgrades `transcript/karaoke.words.json` in place to **schema version 2**. This also applies to imported projects. Browsing the library and comparing saved versions leave the files untouched.
+
+Before replacing the JSON, KaraokeMaker verifies a byte-for-byte backup named `karaoke.words.json.v1.bak` in the same folder. If a different backup already exists, the new backup includes a hash in its name. Keep the backup for recovery of pre-migration drafts. To restore the old file, close the project, keep a copy of the current JSON and copy the backup back to `karaoke.words.json`. Opening it again will repeat the upgrade.
+
+The upgrade preserves the lyrics, timestamps, markers, version links and audio references. It leaves audio, LRC and intermediate recognition files untouched. A legacy word with zero duration remains visible in **Sync checks** for manual correction.
+
+Each timed word now has a nonempty `syllables` array. The segments use absolute seconds on the backing track, stay within the word and concatenate to its exact spelling, including punctuation. A word with no finer timing starts with a single segment spanning the word. Migration does not estimate syllable boundaries.
+
+```json
+{
+  "schema_version": 2,
+  "lines": [{
+    "text": "Hello!",
+    "start": 10,
+    "end": 11,
+    "words": [{
+      "word": "Hello!",
+      "start": 10,
+      "end": 11,
+      "syllables": [
+        {"text": "Hel", "start": 10, "end": 10.25},
+        {"text": "lo!", "start": 10.25, "end": 11}
+      ]
+    }]
+  }]
+}
+```
+
+Changing the timing of a word scales its internal boundaries. Copying a timed fragment carries the segments with it. Replacing a word resets its segmentation to a single interval.
+
 ## Output files
 
 Project names can come from the title, lyrics file or recording. Repeated names get a numeric suffix such as `song (2)`. Only completed projects are published. Move the entire project folder to keep audio and lyrics together. A project generated directly from a local recording can have this layout.

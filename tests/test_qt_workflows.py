@@ -7,6 +7,7 @@ import unittest
 import wave
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.config import AppConfig, load_config, save_config
 from karaoke_app.core.helpers import write_json
 
@@ -200,7 +201,7 @@ class WorkflowTests(unittest.TestCase):
             editor.redo.click()
             self.assertTrue(editor.save())
             saved = editor.path
-            self.assertEqual(read_json(self.path), data)
+            self.assertEqual(read_json(self.path), project_data(data))
             self.assertIn("New words", saved.with_name("karaoke.lrc").read_text())
             self.assertEqual(read_json(saved)["lines"][1]["words"][1]["start"], 1.5)
             self.window.close_editor()
@@ -268,6 +269,7 @@ class WorkflowTests(unittest.TestCase):
         lines = [dict(text=t, start=a, end=b, words=[dict(word=t, start=a, end=b)])
                  for t, a, b in [("Hello", .1, .3), ("again!", .45, .8)]]
         write_json(self.path, {"lines": lines})
+        lines = project_data({"lines": lines})["lines"]
         self.window.open_project(self.path)
         editor = self.window.editor
         self.window.activateWindow()
@@ -312,6 +314,7 @@ class WorkflowTests(unittest.TestCase):
             {"word": "second", "start": .2, "end": .7},
             {"word": "third", "start": .8, "end": 1.5}]}
         write_json(self.path, {"lines": [line]})
+        line = project_data({"lines": [line]})["lines"][0]
         self.window.open_project(self.path)
         editor = self.window.editor
         self.wait(lambda: editor.jobs or not editor.play.isEnabled())

@@ -10,6 +10,7 @@ import statistics
 import subprocess
 from tempfile import TemporaryDirectory
 
+from karaoke_app.infrastructure.transcript import read_project
 from karaoke_app.core.helpers import ensure_dir, read_json, write_json
 from karaoke_app.core.subtitles import Appearance, color, make_ass
 from .instrumental import _checksum, _download, _valid, reference_audio, youtube_url
@@ -187,7 +188,7 @@ def export_video(path: Path, opts: VideoOptions, action: str, progress, cancelle
     """Render a preview, a standalone ASS file or a complete H.264/AAC project export."""
     path = path.resolve()
     root = path.parent.parent
-    data = read_json(path)
+    data = read_project(path)
     if not data.get("lines"):
         raise ValueError("Select karaoke.words.json with timed lyrics.")
     if action not in ("Preview", "ASS", "MP4"):

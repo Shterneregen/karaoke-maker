@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import re
 
+from karaoke_app.core.segments import highlight_segments
+
 
 @dataclass(frozen=True)
 class Appearance:
@@ -118,12 +120,12 @@ def timed_text(line: dict, mode: str) -> str:
     if mode == "Line" or not words:
         return escape(line["text"])
     result = []
-    for word in words:
-        start = max(cursor, min(limit, round(word["start"] * 100)))
-        end = max(start, min(limit, round(word["end"] * 100)))
+    for token, begin, finish, space in highlight_segments(words, mode):
+        start = max(cursor, min(limit, round(begin * 100)))
+        end = max(start, min(limit, round(finish * 100)))
         if start > cursor:
             result.append(r"{\k%d}" % (start - cursor) + "\u200b")
-        result.append(r"{\kf%d}" % (end - start) + escape(word["word"]) + " ")
+        result.append(r"{\kf%d}" % (end - start) + escape(token) + space)
         cursor = end
     return "".join(result).rstrip()
 
