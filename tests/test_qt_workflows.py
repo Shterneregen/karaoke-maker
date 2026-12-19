@@ -725,6 +725,17 @@ class WorkflowTests(unittest.TestCase):
         self.wait(lambda: self.window.editor.jobs or not self.window.editor.play.isEnabled())
         self.assertEqual(self.window.editor.scrub.value(), 500)
 
+    def test_virtual_extended_desktop(self):
+        import subprocess
+        import sys
+
+        # The platform plugin must be selected before creating QApplication.
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("check_displays.py")), "--virtual"],
+            capture_output=True, timeout=40,
+        )
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+
     def test_fullscreen_display_selection_and_disconnect(self):
         from PySide6.QtCore import Qt, QRect
         from PySide6.QtTest import QTest
@@ -763,6 +774,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(screen.isVisible())
         self.assertFalse(screen.timer.isActive())
         self.assertIsNone(screen.target)
+        self.assertIn("disconnected", page.status.text())
+        self.assertEqual(page.media.position(), 500)
+        # The device can disappear between selecting a screen and opening it.
+        page.displays.addItem("Detached", extra)
+        page.displays.setCurrentIndex(page.displays.count() - 1)
+        page.fullscreen.click()
+        self.assertFalse(page.escape.isEnabled())
+        self.assertIn("unavailable", page.status.text())
+        self.assertEqual(page.displays.count(), len(self.app.screens()))
+        self.assertEqual(page.fullscreen.text(), "Full screen  F11")
 
     def test_stem_mixer_transport_uses_one_device_and_drains(self):
         vocals = self.make_recording()

@@ -128,13 +128,19 @@ class PlayerPage(QWidget):
     def screen_removed(self, screen):
         if screen is self.audience.target:
             self.audience.close()
+            self.status.setText("Output display disconnected. Select a display and press F11 to resume full screen.")
         self.refresh_displays()
 
     def toggle_screen(self):
         if self.audience.target:
             self.audience.close()
         elif self.path and self.displays.currentData():
+            self.status.setText(str(self.path))
             self.audience.present(self.displays.currentData())
+            if self.audience.target is None:
+                self.refresh_displays()
+                self.status.setText("Output display unavailable. Select another display.")
+                return
             self.fullscreen.setText("Exit full screen  F11")
             self.displays.setEnabled(False)
             self.escape.setEnabled(True)

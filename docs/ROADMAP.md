@@ -76,7 +76,8 @@ See the [README](../README.md) for setup and usage.
 - [x] [Cancel generation and timing recalculation](CREATING.md#cancel-a-job) and clean up interrupted jobs.
 - [x] [Diagnose FFmpeg, processing environments, CUDA and model availability](SETUP.md#system-diagnostics) from Settings.
 - [x] Add [cache and model storage controls, persistent UI preferences and diagnostic logs](SETUP.md#local-storage).
-- [ ] Test full-screen output on two physical monitors, including unplugging the selected display.
+- [x] Verify full-screen placement on a virtual extended desktop and simulate display removal and reconnection.
+- [ ] [Test full-screen output on two physical monitors](PLAYER.md#verify-two-physical-displays), including unplugging the selected display.
 - [ ] Compare Design previews with rendered clips for font sizing, fades and timing.
 - [ ] Run automated tests and EXE smoke tests in CI. Verify the installer on a clean Windows machine.
 - [ ] Package a Windows installer and add an update check.
