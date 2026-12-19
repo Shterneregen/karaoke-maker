@@ -22,17 +22,15 @@ Open the **•••** menu for the version shown on the card.
 - **Delete version** moves only that folder to the app's trash. **Delete all versions** moves all versions listed in the confirmation. A standalone card offers **Delete project**.
 - Open **Trash** and choose **Restore** to return a folder to the library. You can choose a different name if the original name is taken. Trash lives in `.karaoke-trash` under the output folder and continues to use disk space.
 
-KaraokeMaker recognizes older ` - Edited`, ` - Retimed` and ` - Corrected` copies when their source folder exists. Numbered takes remain separate. Keep `.karaoke-version.json` with its project folder. Projects imported from outside the output folder can be duplicated into the library for management.
+Version groups use explicit links. Similar folder names do not create links. Keep `.karaoke-version.json` with its project folder. Projects imported from outside the output folder can be duplicated into the library for management.
 
-## Transcript migration
+## Transcript format
 
-Opening a legacy project upgrades `transcript/karaoke.words.json` in place to **schema version 2**. This also applies to imported projects. Browsing the library and comparing saved versions leave the files untouched.
+KaraokeMaker opens projects with `schema_version: 2` and a nonempty `lines` array in `transcript/karaoke.words.json`. Earlier formats and intermediate recognition transcripts cannot be opened as projects. The app leaves unsupported files untouched. To create a new project, use the original recording and lyrics in **New Project**.
 
-Before replacing the JSON, KaraokeMaker verifies a byte-for-byte backup named `karaoke.words.json.v1.bak` in the same folder. If a different backup already exists, the new backup includes a hash in its name. Keep the backup for recovery of pre-migration drafts. To restore the old file, close the project, keep a copy of the current JSON and copy the backup back to `karaoke.words.json`. Opening it again will repeat the upgrade.
+Draft recovery requires an exact match to the saved transcript. Keep the project folder together when moving a project.
 
-The upgrade preserves the lyrics, timestamps, markers, version links and audio references. It leaves audio, LRC and intermediate recognition files untouched. A legacy word with zero duration remains visible in **Sync checks** for manual correction.
-
-Each timed word now has a nonempty `syllables` array. The segments use absolute seconds on the backing track, stay within the word and concatenate to its exact spelling, including punctuation. A word with no finer timing starts with a single segment spanning the word. Migration does not estimate syllable boundaries.
+Each timed word has a nonempty `syllables` array. The segments use absolute seconds on the backing track, stay within the word and concatenate to its exact spelling, including punctuation. A word with no finer timing starts with a single segment spanning the word.
 
 ```json
 {

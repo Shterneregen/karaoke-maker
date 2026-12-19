@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.application.services.batch_alignment import flagged_regions, propose_alignment
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor
 from karaoke_app.application.services.timing_quality import timing_issues
@@ -64,7 +65,7 @@ class BatchTests(unittest.TestCase):
             root = Path(work)
             source = root / "Song" / TRANSCRIPT
             source.parent.mkdir(parents=True)
-            write_json(source, dict(lines=self.original))
+            write_json(source, project_data(dict(lines=self.original)))
             audio = root / "Song/stems/instrumental.wav"
             audio.parent.mkdir()
             audio.touch()

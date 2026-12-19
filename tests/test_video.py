@@ -7,6 +7,7 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.subtitles import Appearance, alternating_cues, make_ass, timestamp
 from karaoke_app.infrastructure.media import video
 
@@ -112,8 +113,8 @@ class VideoTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.project = self.root / "transcript/karaoke.words.json"
         self.project.parent.mkdir()
-        self.project.write_text(json.dumps({"lines": lyrics(), "audio": {"instrumental": "music.wav"},
-                                            "reference_id": "tjgtwPTUs5s"}))
+        self.project.write_text(json.dumps(project_data({"lines": lyrics(), "audio": {"instrumental": "music.wav"},
+                                            "reference_id": "tjgtwPTUs5s"})))
         with wave.open(str(self.root / "music.wav"), "wb") as track:
             track.setparams((1, 2, 16000, 0, "NONE", ""))
             track.writeframes(bytes(8 * 32000))

@@ -12,9 +12,9 @@ for planned work. Open roadmap items describe proposals, not existing behavior.
 - Target Windows 11. The installer uses Python 3.10, FFmpeg and separate environments
   under `runtimes`. Run desktop tools from `app_env`. Let the runtime selector choose
   the CPU or CUDA environment for ML jobs. Keep CPU-only installations usable.
-- Use `.\run_app.bat` or `.\KaraokeMaker.exe` for PySide6. Append `--classic` for Tkinter.
-  Both use `src/karaoke_app/__main__.py`. Keep `.\run_qt.bat` and `--qt` as compatible shortcuts.
-  Keep the entry point, launchers and `build_exe.bat` consistent when changing startup.
+- Use `.\run_app.bat` or `.\KaraokeMaker.exe` for PySide6.
+  Both use `src/karaoke_app/__main__.py`.
+  Keep the entry point, launcher and `build_exe.bat` consistent when changing startup.
 - Keep personal settings, API keys, generated media, caches, runtimes and build outputs
   out of commits. Check changes to the tracked `config.json` before staging.
 
@@ -22,8 +22,7 @@ for planned work. Open roadmap items describe proposals, not existing behavior.
 
 Work inside `src/karaoke_app/`. Do not recreate legacy top-level modules in `src/`.
 
-- Put new desktop features in `presentation/qt/`. Keep classic UI code in
-  `presentation/ui/`. Share behavior through services instead of duplicating it in widgets.
+- Put new desktop features in `presentation/qt/`. Share behavior through services instead of duplicating it in widgets.
 - Use `application/services/` for workflows, editor operations and settings,
   `core/` for shared data and formatting, and `infrastructure/` for media tools,
   project storage and LLM requests.
@@ -34,8 +33,7 @@ Work inside `src/karaoke_app/`. Do not recreate legacy top-level modules in `src
 ## Lyrics and alignment
 
 1. Establish the text source first. New Project supports explicit text files, pasted
-   lyrics and auto transcription. A matching local `.txt` can be suggested. The classic
-   local pipeline reads a same-basename sidecar. Respect the selected workflow.
+   lyrics and auto transcription. A matching local `.txt` can be suggested. Respect the selected workflow.
 2. With supplied lyrics, use only those lyrics for final text. Preserve nonblank line
    order, intentional repeats, word order, spelling, case and punctuation. Ignore blank
    lines for timing and allow whitespace tokenization. Never run LLM cleanup on supplied
@@ -57,11 +55,12 @@ Work inside `src/karaoke_app/`. Do not recreate legacy top-level modules in `src
 
 - The player reads `transcript/karaoke.words.json`. New projects store `lines` with
   `text`, `start`, `end` and `words`. Each timed word has `word`, `start` and `end`.
-  All timestamps use seconds. Keep support for legacy `segments` and intermediate ASR transcripts.
+  All timestamps use seconds. Open only schema v2 projects. Keep intermediate ASR
+  `segments` separate from saved project `lines`.
   Generate `transcript/karaoke.lrc` from the same final lines.
 - Keep new intervals ordered, positive and inside the recording, with words inside
   their line. Preserve valid timing anchors and pauses. For text changes, redistribute
-  only affected intervals where possible. Do not silently drop conflicting legacy text.
+  only affected intervals where possible. Do not silently drop conflicting text.
 - Make each editor operation atomic and undoable, including changes to line count.
   Keep redo, selection, sync checks and draft replay consistent. Recover drafts only
   against the matching source. Preserve existing draft commands when extending the format.

@@ -45,7 +45,7 @@ class EditorTests(unittest.TestCase):
                 dict(word="A", start=1, end=1.2), dict(word="B", start=1.5, end=2)]),
                 dict(text="C D", start=3, end=4, words=[
                     dict(word="C", start=3, end=3.5), dict(word="D", start=3.8, end=4)])]
-            write_json(path, {"lines": lines})
+            write_json(path, project_data({"lines": lines}))
             lines = project_data({"lines": lines})["lines"]
             editor = Editor(path, root, None, None)
             try:
@@ -113,7 +113,7 @@ class EditorTests(unittest.TestCase):
                 track.setparams((1, 2, 8000, 0, "NONE", "NONE"))
                 track.writeframes(bytes(80000))
             line = dict(text="One", start=1, end=4, words=[dict(word="One", start=1, end=4)])
-            write_json(path, {"lines": [line]})
+            write_json(path, project_data({"lines": [line]}))
             with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes), \
                     patch.object(QMediaPlayer, "setSource"), \
                     patch("karaoke_app.presentation.qt.editor.envelope", return_value=[]):
@@ -182,7 +182,7 @@ class EditorTests(unittest.TestCase):
             path.parent.mkdir()
             line = {"start": 1, "end": 3, "text": "A B", "words": [
                 {"word": "A", "start": 1, "end": 2}, {"word": "B", "start": 2, "end": 3}]}
-            write_json(path, {"lines": [line]})
+            write_json(path, project_data({"lines": [line]}))
             for recover in (False, True):
                 with patch("karaoke_app.presentation.qt.editor.envelope", return_value=[]), \
                         patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
@@ -245,7 +245,7 @@ class EditorTests(unittest.TestCase):
             path.parent.mkdir()
             line = {"start": 1, "end": 3, "text": "Test",
                     "words": [{"word": "Test", "start": 1, "end": 3}]}
-            write_json(path, {"lines": [line]})
+            write_json(path, project_data({"lines": [line]}))
             with patch("karaoke_app.presentation.qt.editor.envelope", return_value=[]):
                 editor = Editor(path, root, None, None)
             try:

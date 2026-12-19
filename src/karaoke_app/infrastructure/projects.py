@@ -11,21 +11,15 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 TRANSCRIPT = Path("transcript/karaoke.words.json")
 METADATA = ".karaoke-version.json"
 TRASH = ".karaoke-trash"
-LEGACY = re.compile(r" - (Edited|Retimed|Corrected)(?: \(\d+\))?$", re.I)
 
 
 def version_id(path):
-    """Old generated copies inherit the ID of an existing source, including numbered takes."""
     folder = path.parent.parent
-    while True:
-        try:
-            return str(UUID(json.loads((folder / METADATA).read_bytes())["group"]))
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            pass
-        base = LEGACY.sub("", folder.name)
-        if not base or base in (".", "..") or base == folder.name or not (folder.parent / base / TRANSCRIPT).is_file():
-            break
-        folder = folder.parent / base
+    try:
+        return str(UUID(json.loads((folder / METADATA).read_bytes())["group"]))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    # New originals have no stored group until their first library operation.
     stamp = (folder / TRANSCRIPT).stat().st_mtime_ns
     return str(uuid5(NAMESPACE_URL, f"{folder.resolve().as_uri()}#{stamp}"))
 
@@ -77,21 +71,17 @@ class ProjectStore:
             raise ValueError("That name is already in use. Choose another name.")
         return target
 
-    def _pin_family(self, path):
-        # Preserve links even when the folder that supplied a legacy name is moved.
-        group = version_id(path)
-        for sibling in self.output.glob("*/transcript/karaoke.words.json"):
-            if sibling.is_file() and version_id(sibling) == group:
-                folder = self._folder(sibling)
-                if not (folder / METADATA).exists():
-                    write_version(folder, group, "Existing")
+    def _pin_version(self, path):
+        folder = self._folder(path)
+        if not (folder / METADATA).exists():
+            write_version(folder, version_id(path), "Existing")
 
     def rename(self, path, name):
         folder = self._folder(path)
         if name == folder.name:
             return path
         destination = self.output / name if os.name == "nt" and name.lower() == folder.name.lower() else self._destination(name)
-        self._pin_family(path)
+        self._pin_version(path)
         folder.rename(destination)
         return destination / TRANSCRIPT
 
@@ -114,7 +104,7 @@ class ProjectStore:
             shutil.copytree(folder, staged, ignore=exclude)
             (staged / TRANSCRIPT).touch()
             if version:
-                self._pin_family(path)
+                self._pin_version(path)
             write_version(staged, group, "Version" if version else "Duplicate")
             destination = self._destination(name)
             staged.rename(destination)
@@ -137,7 +127,8 @@ class ProjectStore:
         self.trash.mkdir(exist_ok=True)
         if _linked(self.trash):
             raise ValueError("The trash folder cannot be a link.")
-        self._pin_family(paths[0])
+        for path in paths:
+            self._pin_version(path)
         bucket = self.trash / uuid4().hex
         bucket.mkdir()
         moved = []

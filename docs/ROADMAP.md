@@ -54,7 +54,7 @@ See the [README](../README.md) for setup and usage.
 
 ### 3. Add syllable timing
 
-- [x] Store timed segments on every word in schema v2 and migrate older projects with a backup.
+- [x] Store timed segments on every word in schema v2.
 - [x] Suggest syllable boundaries and allow manual corrections with undo and draft recovery.
 - [x] [Align syllable boundaries to vocals](EDITOR.md#align-syllables-to-vocals) for selected words, lines, ranges or the whole song.
 - [x] Share segment-based progressive highlighting across Editor, Player, Design, ASS and MP4.
@@ -71,7 +71,8 @@ See the [README](../README.md) for setup and usage.
 ## Next milestone — v1.0 · Prepare a stable Windows release
 
 - [x] [Verify feature parity with the classic UI](UI_PARITY.md) and make PySide6 the default in `run_app.bat` and the EXE.
-- [ ] Test migration and recovery of older projects before retiring Tkinter.
+- [x] Require [schema v2](PROJECTS.md#transcript-format) and verify draft recovery and explicit version links.
+- [x] Retire Tkinter and ship only the PySide6 desktop interface.
 - [ ] Add generation cancellation and clean up interrupted jobs.
 - [ ] Diagnose FFmpeg, processing environments, CUDA and model availability from Settings.
 - [ ] Add cache and model storage controls, persistent UI preferences and diagnostic logs.

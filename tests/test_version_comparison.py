@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.application.services.version_comparison import compare_versions
 from karaoke_app.core.helpers import write_json
 
@@ -35,10 +36,10 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(row.change, "Text + Timing")
         self.assertEqual([w.change for w in row.words], ["Timing", "Added", "Unchanged"])
 
-    def test_saved_legacy_transcript_without_audio(self):
+    def test_saved_transcript_without_audio(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "karaoke.words.json"
-            write_json(path, {"segments": [line("Hello!", 1)]})
+            write_json(path, project_data({"lines": [line("Hello!", 1)]}))
             self.assertEqual(compare_versions(path, [line("hello", 1)])[0].change, "Text")
             self.assertEqual(compare_versions(path, [line("Hello!", 1.0001)])[0].change, "Unchanged")
             self.assertEqual(compare_versions(path, [line("Hello!", .9)])[0].delta, (-100, -100))

@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor
 from karaoke_app.application.services.version_comparison import compare_versions
 from karaoke_app.core.helpers import write_json
@@ -39,7 +40,7 @@ class SyllableTests(unittest.TestCase):
         self.assertEqual(len(model.history), 3)
         with TemporaryDirectory() as folder:
             path = Path(folder) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             draft.write(model)
             with patch("karaoke_app.application.services.timing_editor.suggest_syllables",

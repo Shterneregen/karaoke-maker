@@ -8,12 +8,11 @@ Read the [shared contributor and coding assistant instructions](../AGENTS.md) be
 making changes. If your tool does not load `AGENTS.md` automatically, include it
 in the task context. See the [roadmap](ROADMAP.md) for current and planned work.
 
-The package lives in `src/karaoke_app`. The entry point is `__main__.py`. It defaults to PySide6 and imports the classic app through `app.py` only with `--classic`. See the [workflow comparison](UI_PARITY.md).
+The package lives in `src/karaoke_app`. The entry point is `__main__.py`. It starts PySide6. See the [controls guide](UI_PARITY.md).
 
-- `presentation/ui/` contains Tkinter tabs, event bindings and controllers.
 - `presentation/qt/` contains the PySide6 library, editor and workflow pages.
 - `application/services/` runs generation in a worker thread, manages playback state and saves settings.
-- `infrastructure/media/` runs Demucs, faster-whisper and the pygame player.
+- `infrastructure/media/` runs Demucs, faster-whisper and alignment workers.
 - `infrastructure/llm/` handles transcript cleanup requests.
 - `core/` contains configuration and shared helpers.
 
@@ -27,7 +26,7 @@ After [installation](SETUP.md), run these commands from the repository root in P
 .\runtimes\app_env\Scripts\python.exe src\karaoke_app\__main__.py
 ```
 
-For a package launch, set `$env:PYTHONPATH = "src"` and use the same interpreter with `-m karaoke_app`. Append `--classic` for Tkinter. Existing `--classic video_tab "path to karaoke.words.json"` shortcuts still open the classic export tab. See [verification](../AGENTS.md#verification) for the test command.
+For a package launch, set `$env:PYTHONPATH = "src"` and use the same interpreter with `-m karaoke_app`. See [verification](../AGENTS.md#verification) for the test command.
 
 ## Synchronization regressions
 
@@ -53,4 +52,4 @@ Add a JSON file in `tests/fixtures/sync`. Use seconds for times and list nonblan
 
 ## Building an executable
 
-After installation, close the app and run `.\build_exe.bat`. Open `.\KaraokeMaker.exe` in the project root for PySide6 or use `.\KaraokeMaker.exe --classic` for Tkinter. The executable includes both interfaces and the transcription and alignment scripts. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.
+After installation, close the app and run `.\build_exe.bat`. Open `.\KaraokeMaker.exe` in the project root. The executable includes PySide6 and the transcription and alignment scripts. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.

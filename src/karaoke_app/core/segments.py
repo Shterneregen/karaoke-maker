@@ -11,7 +11,7 @@ def segmented(word):
     parts = word.get("syllables", [dict(text=token, start=start, end=end)])
     if not isinstance(parts, list) or not parts:
         raise ValueError("A word must contain at least one segment.")
-    # Preserve a legacy point word for Sync checks until the user fixes its duration.
+    # Preserve a point word for Sync checks until the user fixes its duration.
     point = start == end and len(parts) == 1
     previous = start
     for part in parts:

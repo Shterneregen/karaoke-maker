@@ -1,53 +1,12 @@
 import json
 import tempfile
-import tkinter as tk
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.media import instrumental as media
-from karaoke_app.presentation.ui.ui_tabs_youtube import RecordingEntry, YouTubeTab
-
-
-class RecordingEntryTests(unittest.TestCase):
-    def test_backing_controls_follow_source(self):
-        try:
-            root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(str(exc))
-        root.withdraw()
-        self.addCleanup(root.destroy)
-        tab = YouTubeTab(root, None)
-        for external in (False, True, False):
-            tab.external.set(external)
-            tab.update_source()
-            for widget in [*tab.backing_widgets, tab.sync_box]:
-                self.assertEqual(bool(widget.grid_info()), external)
-
-    def test_paste_shortcuts_and_context_menu(self):
-        try:
-            root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(str(exc))
-        root.withdraw()
-        self.addCleanup(root.destroy)
-        url = "https://youtu.be/YXiaFBt_pXs"
-        entry = RecordingEntry(root, tk.StringVar(root))
-        with patch.object(entry, "clipboard_get", return_value=f" {url}\n") as clipboard:
-            entry.insert(0, "old")
-            entry.control_key(SimpleNamespace(keycode=0x41))
-            entry.control_key(SimpleNamespace(keycode=0x56, keysym="Cyrillic_em"))
-            self.assertEqual(entry.get(), url)
-            entry.delete(0, tk.END)
-            entry.menu.invoke(0)
-            self.assertEqual(entry.get(), url)
-            entry.paste(replace=True)
-            self.assertEqual(entry.get(), url)
-            clipboard.side_effect = tk.TclError("No clipboard text")
-            entry.paste(replace=True)
-            self.assertEqual(entry.get(), url)
 
 
 class YouTubeKaraokeTests(unittest.TestCase):
@@ -86,7 +45,7 @@ class YouTubeKaraokeTests(unittest.TestCase):
         data = {"audio": {"instrumental": "instrumental.wav"},
                 "lines": [{"text": "Test", "start": 2, "end": 3,
                            "words": [{"word": "Test", "start": 2, "end": 3}]}]}
-        (folder / "transcript/karaoke.words.json").write_text(json.dumps(data))
+        (folder / "transcript/karaoke.words.json").write_text(json.dumps(project_data(data)))
         return folder
 
     def generate(self, sync, instrumental="https://youtu.be/YXiaFBt_pXs"):
@@ -111,7 +70,7 @@ class YouTubeKaraokeTests(unittest.TestCase):
                 self.assertEqual(text.read_text(encoding="utf-8") if text.exists() else None, pasted)
                 folder = Path(cfg.output_dir) / ref.stem
                 (folder / "transcript").mkdir(parents=True)
-                (folder / "transcript/karaoke.words.json").write_text('{"lines":[{"text":"Test"}]}')
+                (folder / "transcript/karaoke.words.json").write_text('{"schema_version":2,"lines":[{"text":"Test"}]}')
                 return folder
 
             pair = media.SongPair(str(song), None, None, pasted_lyrics=pasted, title="My song")

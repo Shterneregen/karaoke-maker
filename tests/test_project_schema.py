@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 import wave
 
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor
@@ -13,9 +12,9 @@ from karaoke_app.core.segments import highlight_segments
 from karaoke_app.core.subtitles import timed_text
 from karaoke_app.infrastructure.media.instrumental import remap
 from karaoke_app.infrastructure.media.pipeline import _build_words_payload
-from karaoke_app.infrastructure.media.player import KaraokePlayer, load_recording
-from karaoke_app.infrastructure.projects import TRANSCRIPT, version_id
-from karaoke_app.infrastructure.transcript import project_data, read_project
+from karaoke_app.infrastructure.media.player import load_recording
+from karaoke_app.infrastructure.projects import TRANSCRIPT
+from karaoke_app.infrastructure.transcript import project_data
 
 
 class ProjectSchemaTests(unittest.TestCase):
@@ -25,7 +24,6 @@ class ProjectSchemaTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.path = self.root / "Song" / TRANSCRIPT
         self.path.parent.mkdir(parents=True)
-        self.backup = self.path.with_suffix(".json.v1.bak")
         self.audio = self.root / "Song/stems/instrumental.wav"
         self.audio.parent.mkdir()
         with wave.open(str(self.audio), "wb") as track:
@@ -33,64 +31,45 @@ class ProjectSchemaTests(unittest.TestCase):
             track.writeframes(bytes(80000))
         self.word = dict(word="Hello!", start=0, end=1, score=.98)
         self.line = dict(text="Hello!", start=0, end=1, words=[self.word])
-        self.data = dict(segments=[self.line], markers=[dict(time=0, kind="Verse")], reference_id="example")
-        self.raw = json.dumps(self.data).encode()
-        self.path.write_bytes(self.raw)
+        self.data = dict(lines=[self.line], markers=[dict(time=0, kind="Verse")], reference_id="example")
+        write_json(self.path, project_data(self.data))
 
     def test_generation_creates_v2_without_modifying_recognition_results(self):
         song = self.audio.parent.parent / "song.wav"
-        data = _build_words_payload(self.data, transcript_to_lines(self.data), AppConfig(),
+        data = _build_words_payload(self.data, transcript_to_lines({"segments": [self.line]}), AppConfig(),
                                     song, self.audio.with_name("vocals.wav"), self.audio)
         self.assertEqual(data["schema_version"], 2)
         self.assertEqual(data["lines"][0]["words"][0]["syllables"],
                          [dict(text="Hello!", start=0, end=1)])
         self.assertNotIn("syllables", self.word)
 
-    def test_open_migrates_once_without_breaking_draft_or_version_id(self):
-        identity = version_id(self.path)
-        original = TimingEditor([self.line], 5)
-        original.change(0, 0, .1, .9)
-        TimingDraft(self.path).write(original)
-        load_recording(self.path, migrate=False)
-        self.assertFalse(self.backup.exists())
+    def test_unsupported_transcripts_are_rejected_without_writes(self):
+        for payload in ({"segments": [self.line]}, self.data,
+                        *(dict(self.data, schema_version=v) for v in (1, 2, 99))):
+            with self.subTest(payload=payload):
+                raw = json.dumps(payload).encode()
+                self.path.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    load_recording(self.path)
+                self.assertEqual(self.path.read_bytes(), raw)
+                self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_open_preserves_source_and_rejects_draft_from_other_project(self):
+        original = self.path.read_bytes()
+        model = TimingEditor([self.line], 5)
+        model.change(0, 0, .1, .9)
+        TimingDraft(self.path).write(model)
         lines, audio = load_recording(self.path)
         self.assertEqual(audio, self.audio)
-        self.assertEqual(self.backup.read_bytes(), self.raw)
-        self.assertEqual(version_id(self.path), identity)
-        data = read_json(self.path)
-        self.assertEqual(data["schema_version"], 2)
-        self.assertEqual(data["markers"], self.data["markers"])
-        self.assertEqual(data["reference_id"], "example")
-        self.assertEqual(data["lines"], lines)
-        self.assertEqual(lines[0]["words"][0], dict(self.word, syllables=[dict(text="Hello!", start=0, end=1)]))
-        with patch.object(Path, "replace", side_effect=AssertionError):
-            load_recording(self.path)
-        restored = TimingDraft(self.path).restore(TimingEditor(lines, 5))
-        self.assertEqual(restored.lines, original.lines)
-        write_json(self.path, dict(data, reference_id="different"))
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(TimingDraft(self.path).restore(TimingEditor(lines, 5)).lines, model.lines)
+        write_json(self.path, dict(read_json(self.path), reference_id="different"))
         with self.assertRaises(ValueError):
             TimingDraft(self.path).restore(TimingEditor(lines, 5))
 
-    def test_failed_migration_and_unsupported_schema_leave_source_intact(self):
-        with patch.object(Path, "replace", side_effect=OSError):
-            with self.assertRaises(OSError):
-                load_recording(self.path)
-        self.assertEqual(self.path.read_bytes(), self.raw)
-        self.assertEqual(self.backup.read_bytes(), self.raw)
-        for version in (2, 99):
-            payload = dict(schema_version=version, lines=[self.line])
-            write_json(self.path, payload)
-            with self.assertRaises(ValueError):
-                load_recording(self.path)
-            self.assertEqual(read_json(self.path), payload)
-        raw_path = self.path.with_name("raw.json")
-        raw_path.write_bytes(self.raw)
-        self.assertEqual(read_project(raw_path, migrate=True)["schema_version"], 2)
-        self.assertEqual(raw_path.read_bytes(), self.raw)
-
     def test_point_word_can_be_repaired(self):
         self.word["end"] = 0
-        write_json(self.path, self.data)
+        write_json(self.path, project_data(self.data))
         model = TimingEditor(load_recording(self.path)[0], 5)
         self.assertIn((0, 0), timing_issues(model.lines, 5))
         model.change(0, 0, 0, .8)
@@ -100,7 +79,6 @@ class ProjectSchemaTests(unittest.TestCase):
         self.word["syllables"] = [dict(text="Hel", start=0, end=.2), dict(text="lo!", start=.3, end=1)]
         line = project_data(self.data)["lines"][0]
         self.assertEqual(list(highlight_segments(line["words"])), [("Hel", 0, .2, ""), ("lo!", .3, 1, " ")])
-        self.assertEqual(KaraokePlayer.highlight(line, .4), "HEL[lo!]")
         self.assertEqual(timed_text(line, "Progressive"), "{\\kf20}Hel{\\k10}\u200b{\\kf70}lo!")
         self.assertEqual(list(highlight_segments(line["words"], "Word")), [("Hello!", 0, 1, " ")])
         for invalid in [dict(text="X", start=.3, end=1), dict(text="lo!", start=.1, end=1),
@@ -111,7 +89,7 @@ class ProjectSchemaTests(unittest.TestCase):
 
     def test_model_scores_follow_word_alignment_and_draft_without_changing_lyrics(self):
         self.word.update(whisper_probability=.9, ctc_score=.4)
-        write_json(self.path, self.data)
+        write_json(self.path, project_data(self.data))
         model = TimingEditor([self.line], 5)
         model.apply_alignment((0, 0), (0, 0), [(0, 1, .83)])
         self.assertEqual(model.lines[0]["words"][0]["ctc_score"], .83)

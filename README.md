@@ -11,7 +11,7 @@ On **Windows 11**, install Git, Python 3.10 and FFmpeg. Make sure `ffmpeg` and `
 .\run_app.bat
 ```
 
-Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6 by default. The desktop app supports CPU processing and optional NVIDIA CUDA acceleration. Add `--classic` to either command for the [Tkinter interface](docs/CLASSIC.md). The previous `.\run_qt.bat` shortcut still works.
+Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6. The desktop app supports CPU processing and optional NVIDIA CUDA acceleration.
 
 ## Make your first karaoke track
 
@@ -27,11 +27,11 @@ Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6 by defa
 | --- | --- |
 | [Installation and settings](docs/SETUP.md) | Check dependencies, configure processing and troubleshoot setup. |
 | [Create a project](docs/CREATING.md) | Use local audio or YouTube, [match a backing track in another key](docs/CREATING.md#external-instrumentals) and [choose an alignment language](docs/CREATING.md#lyrics-alignment). |
-| [Projects and versions](docs/PROJECTS.md) | Manage versions, [compare lyrics and timings](docs/EDITOR.md#compare-versions), [measure timing errors](docs/EDITOR.md#measure-word-timing-errors) and learn about [schema v2 migration and backups](docs/PROJECTS.md#transcript-migration). |
+| [Projects and versions](docs/PROJECTS.md) | Manage versions, [compare lyrics and timings](docs/EDITOR.md#compare-versions), [measure timing errors](docs/EDITOR.md#measure-word-timing-errors) and learn about [the schema v2 project format](docs/PROJECTS.md#transcript-format). |
 | [Editor 3.0](docs/EDITOR.md) | [Show beats and tempo](docs/EDITOR.md#beat-guides), [inspect model confidence](docs/EDITOR.md#model-confidence), [align syllables to vocals](docs/EDITOR.md#align-syllables-to-vocals), [edit syllables](docs/EDITOR.md#time-syllables), [find and replace lyrics](docs/EDITOR.md#find-and-replace), [mark sections](docs/EDITOR.md#section-markers), [copy a chorus](docs/EDITOR.md#copy-a-timed-fragment) and [shift a range](docs/EDITOR.md#move-a-word-range). |
 | [Player and mixer](docs/PLAYER.md) | Mix vocals and backing, enter full screen and send lyrics to another display. |
 | [Design and export](docs/DESIGN_AND_EXPORT.md) | Choose [lyrics layout and highlighting](docs/DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting), save templates and export MP4 or ASS. |
-| [Classic interface](docs/CLASSIC.md) | Follow the Tkinter workflow or [find the equivalent PySide6 controls](docs/UI_PARITY.md). |
+| [PySide6 controls](docs/UI_PARITY.md) | Find controls for generation, playback, editing and export. |
 | [Development and builds](docs/DEVELOPMENT.md) | Explore the source, run [synchronization regressions](docs/DEVELOPMENT.md#synchronization-regressions) and build `KaraokeMaker.exe`. |
 | [Contributor guide](AGENTS.md) | Review shared rules for contributors and coding assistants. |
 | [Roadmap](docs/ROADMAP.md) | Check completed features and planned milestones. |

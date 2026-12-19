@@ -11,10 +11,6 @@ if __package__ in (None, ""):
 
 
 def main():
-    if sys.argv[1:2] == ["--classic"]:
-        from karaoke_app.app import main as classic_main
-        return classic_main(*sys.argv[2:4])
-
     from karaoke_app.presentation.qt.window import main as qt_main
     return qt_main()
 

@@ -54,7 +54,7 @@ class TimingEditorTests(unittest.TestCase):
         self.assertEqual([l["text"] for l in model.lines], ["Onx two", "Thrxx"])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             draft.write(model)
             restored = draft.restore(TimingEditor(self.lines, 5))
@@ -90,7 +90,7 @@ class TimingEditorTests(unittest.TestCase):
         self.assertEqual([line["text"] for line in model.lines], ["two Three"])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             draft.write(model)
             restored = draft.restore(TimingEditor(self.lines, 5))
@@ -148,7 +148,7 @@ class TimingEditorTests(unittest.TestCase):
         self.assertEqual(len(model.history), 5)
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines, "markers": markers})
+            write_json(path, project_data({"lines": self.lines, "markers": markers}))
             draft = TimingDraft(path)
             draft.write(model)
             restored = draft.restore(TimingEditor(self.lines, 5, markers))
@@ -181,7 +181,7 @@ class TimingEditorTests(unittest.TestCase):
     def test_tap_sequence_is_atomic_and_restorable(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             with self.assertRaises(ValueError):
                 self.editor.change(0, None, 1, 3, True, [1, 1, 3])
@@ -246,7 +246,7 @@ class TimingEditorTests(unittest.TestCase):
             for name in ("transcript", "stems", "alignment"):
                 (root / name).mkdir(parents=True)
             path = root / "transcript/karaoke.words.json"
-            write_json(path, {"lines": self.lines, "language": "en", "reference_id": "YXiaFBt_pXs"})
+            write_json(path, project_data({"lines": self.lines, "language": "en", "reference_id": "YXiaFBt_pXs"}))
             audio = root / "stems/no_vocals.wav"
             audio.write_bytes(b"music")
             (root / "stems/vocals.wav").write_bytes(b"voice")

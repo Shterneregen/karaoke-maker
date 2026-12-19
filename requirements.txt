@@ -1,7 +1,5 @@
 demucs
 whisperx
-pygame
 requests
-tkinterdnd2
 pyinstaller
 torchaudio

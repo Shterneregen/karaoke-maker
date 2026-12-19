@@ -7,14 +7,14 @@ if not exist "%APP_PYTHON%" (
     goto failed
 )
 
-"%APP_PYTHON%" -c "import PyInstaller, pygame, requests, tkinterdnd2; from PySide6 import QtWidgets, QtMultimedia, QtSvg" || (
+"%APP_PYTHON%" -c "import PyInstaller, requests; from PySide6 import QtWidgets, QtMultimedia, QtSvg" || (
     echo Missing build dependencies. Run create_app_env.bat first.
     goto failed
 )
 
 "%APP_PYTHON%" -m PyInstaller --noconfirm --onefile --windowed ^
     --name KaraokeMaker --distpath . --specpath build ^
-    --paths "%CD%\src" --collect-all tkinterdnd2 ^
+    --paths "%CD%\src" --exclude-module tkinter --exclude-module _tkinter ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\fw_runner.py;karaoke_app/infrastructure/media" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\align_runner.py;karaoke_app/infrastructure/media" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\ctc_runner.py;karaoke_app/infrastructure/media" ^

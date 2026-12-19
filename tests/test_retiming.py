@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.config import AppConfig
 from karaoke_app.core.helpers import read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media import pipeline, retiming
@@ -115,7 +116,7 @@ class AlignmentTests(unittest.TestCase):
         name = "transcript/karaoke.words.json"
         (root / "transcript").mkdir()
         source = root / name
-        write_json(source, {"language": "en", "lines": [{"text": "Test song"}]})
+        write_json(source, project_data({"language": "en", "lines": [{"text": "Test song"}]}))
         before = source.read_bytes()
         self.cfg.language = "en"
         with patch.object(retiming, "detect_best_runtime", return_value=Path("python")), \

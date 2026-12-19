@@ -36,7 +36,7 @@ class GenerationStartResult:
 
 
 class GenerationService:
-    """Run karaoke generation independently of Tkinter."""
+    """Run karaoke generation in a background thread."""
 
     def __init__(self, cfg: AppConfig, log_queue: Queue[str | PairUpdate | RetimingResult]) -> None:
         self.cfg = cfg

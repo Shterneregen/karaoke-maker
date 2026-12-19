@@ -38,7 +38,7 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(model.redo(), (4, 0, (5, 0)))
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             draft.write(model)
             restored = draft.restore(TimingEditor(self.lines, 10))
@@ -108,7 +108,7 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(b["words"][1], self.lines[1]["words"][1])
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             draft.write(model)
             restored = draft.restore(TimingEditor(self.lines, 5))
@@ -177,7 +177,7 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(b["words"][1], self.lines[1]["words"][1])
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "karaoke.words.json"
-            write_json(path, {"lines": self.lines})
+            write_json(path, project_data({"lines": self.lines}))
             draft = TimingDraft(path)
             draft.write(self.model)
             recovered = draft.restore(TimingEditor(self.lines, 5))

@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.application.services.lyric_review import review_words
 from karaoke_app.application.services.timing_editor import TimingDraft, TimingEditor
 from karaoke_app.core.config import AppConfig
@@ -44,7 +45,7 @@ class LyricReviewTests(unittest.TestCase):
                 self.assertEqual(model.lines[0]["text"], "Hold me!")
                 model.redo()
                 path = Path(work) / "karaoke.words.json"
-                write_json(path, {"lines": lines})
+                write_json(path, project_data({"lines": lines}))
                 draft = TimingDraft(path)
                 draft.write(model)
                 self.assertEqual(draft.restore(TimingEditor(lines, 4)).lines, model.lines)

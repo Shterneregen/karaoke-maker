@@ -15,14 +15,9 @@ ffmpeg -version
 
 The installer creates separate environments for the desktop app and CPU processing. It also sets up a CUDA environment when it detects NVIDIA tools. CUDA can substantially reduce processing time.
 
-## Choose an interface
+## Launch KaraokeMaker
 
-| Interface | PowerShell command |
-| --- | --- |
-| PySide6 (default) | `.\run_app.bat` or `.\KaraokeMaker.exe` |
-| Classic Tkinter | `.\run_app.bat --classic` or `.\KaraokeMaker.exe --classic` |
-
-The existing `.\run_qt.bat` launcher and `--qt` option still select PySide6. [Rebuild the executable](DEVELOPMENT.md#building-an-executable) after updating the source. Older builds retain their original default interface.
+Run `.\run_app.bat` from source or start `.\KaraokeMaker.exe` after [building the executable](DEVELOPMENT.md#building-an-executable). Update existing shortcuts to point to one of these files without any interface options.
 
 For an existing installation, update the desktop dependencies from the project root.
 

@@ -1,48 +1,8 @@
 from __future__ import annotations
 
-import io
-import time
-import wave
 from pathlib import Path
 
-import pygame
-
-from karaoke_app.core.segments import highlight_segments
 from karaoke_app.infrastructure.transcript import read_project
-
-
-class AudioPreview:
-    """Read only the selected PCM interval, so WAV preview does not require seeking music."""
-
-    def __init__(self, path: Path):
-        self.path = path
-        self.channel = None
-        with wave.open(str(path), "rb") as track:
-            self.duration = track.getnframes() / track.getframerate()
-
-    def play(self, start: float, end: float):
-        self.stop()
-        buffer = io.BytesIO()
-        with wave.open(str(self.path), "rb") as track, wave.open(buffer, "wb") as clip:
-            rate = track.getframerate()
-            track.setpos(int(start * rate))
-            clip.setparams(track.getparams())
-            clip.writeframes(track.readframes(int((end - start) * rate)))
-        buffer.seek(0)
-        self.channel = pygame.mixer.Sound(file=buffer).play()
-        if self.channel is None:
-            raise RuntimeError("No audio channel available.")
-        self.started = time.monotonic() - start
-
-    def position(self):
-        if self.channel and self.channel.get_busy():
-            return time.monotonic() - self.started
-        return None
-
-    def stop(self):
-        if self.channel:
-            self.channel.stop()
-            self.channel = None
 
 
 def _find_audio(project: Path, audio: dict, prefer_instrumental: bool) -> Path | None:
@@ -51,7 +11,7 @@ def _find_audio(project: Path, audio: dict, prefer_instrumental: bool) -> Path |
     if not prefer_instrumental:
         tracks.reverse()
 
-    # Prefer the current project's stems even when a legacy absolute path still exists.
+    # Prefer the current project's stems even when an absolute path still exists.
     for track in tracks:
         stored = audio.get(track)
         if stored:
@@ -75,93 +35,14 @@ def _find_audio(project: Path, audio: dict, prefer_instrumental: bool) -> Path |
     return None
 
 
-class KaraokePlayer:
-    def __init__(self):
-        pygame.mixer.init()
-        self.lines: list[dict] = []
-        self.audio_path: str | None = None
-        self.start_time: float | None = None
-        self.paused_time = 0.0
-        self.is_paused = False
-
-    def load_project(self, words_json_path: str, prefer_instrumental: bool = True):
-        self.lines, audio = load_recording(Path(words_json_path), prefer_instrumental)
-        self.audio_path = str(audio)
-        pygame.mixer.music.load(self.audio_path)
-        self.start_time = None
-        self.paused_time = 0.0
-        self.is_paused = False
-
-    def play(self):
-        if self.is_paused:
-            pygame.mixer.music.unpause()
-            self.start_time = time.monotonic() - self.paused_time
-            self.is_paused = False
-        else:
-            pygame.mixer.music.play()
-            self.start_time = time.monotonic()
-
-    def pause(self):
-        if self.is_paused or self.start_time is None or not self.is_playing():
-            return
-        pygame.mixer.music.pause()
-        self.paused_time = self.get_time()
-        self.is_paused = True
-
-    def stop(self):
-        pygame.mixer.music.stop()
-        self.start_time = None
-        self.paused_time = 0.0
-        self.is_paused = False
-
-    def is_playing(self):
-        return pygame.mixer.music.get_busy()
-
-    def get_time(self):
-        if self.is_paused:
-            return self.paused_time
-        if self.start_time is None:
-            return 0.0
-        return time.monotonic() - self.start_time
-
-    def _find_current_line_index(self, t: float) -> int:
-        for i, line in enumerate(self.lines):
-            if line["start"] <= t < line["end"]:
-                return i
-        for i, line in enumerate(self.lines):
-            if line["start"] > t:
-                return max(0, i - 1)
-        return max(0, len(self.lines) - 1)
-
-    def get_current_state(self):
-        t = self.get_time()
-        idx = self._find_current_line_index(t)
-        line = self.lines[idx]
-        next_line = self.lines[idx + 1]["text"] if idx + 1 < len(self.lines) else ""
-        return line.get("text", ""), self.highlight(line, t), next_line
-
-    @staticmethod
-    def highlight(line, t):
-        highlighted_tokens = []
-        for token, start, end, space in highlight_segments(line.get("words", [])):
-            if start <= t < end:
-                highlighted_tokens.append(f"[{token}]")
-            elif t >= end:
-                highlighted_tokens.append(token.upper())
-            else:
-                highlighted_tokens.append(token)
-            highlighted_tokens.append(space)
-        return "".join(highlighted_tokens).strip()
-
-
-def load_recording(path: Path, prefer_instrumental=True, *, migrate=True):
+def load_recording(path: Path, prefer_instrumental=True):
     """Read project data independently of the playback backend."""
-    lines, audio, _ = load_recording_with_markers(path, prefer_instrumental, migrate=migrate)
+    lines, audio, _ = load_recording_with_markers(path, prefer_instrumental)
     return lines, audio
 
 
-def load_recording_with_markers(path: Path, prefer_instrumental=True, *, migrate=True):
-    data = read_project(path, migrate=migrate)
+def load_recording_with_markers(path: Path, prefer_instrumental=True):
+    data = read_project(path)
     audio = _find_audio(path.resolve().parent.parent, data.get("audio", {}), prefer_instrumental)
     if audio is None:
         raise FileNotFoundError("No audio file found in the stems folder.")

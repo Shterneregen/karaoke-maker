@@ -67,7 +67,7 @@ class SyncRegressionTests(unittest.TestCase):
         else:
             recognize.assert_not_called()
             self.assertEqual(result["alignment_method"], "Forced Alignment")
-        return project_data(result)["lines"]
+        return project_data({"lines": result["segments"]})["lines"]
 
     def check_lines(self, lines, lyrics, expected, duration, tolerance=.001):
         self.assertEqual([line["text"] for line in lines], lyrics)

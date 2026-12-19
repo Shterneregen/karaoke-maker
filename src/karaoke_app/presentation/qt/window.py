@@ -92,7 +92,7 @@ def thumbnail(clip):
 
 def describe(path):
     try:
-        lines, audio = load_recording(path, migrate=False)
+        lines, audio = load_recording(path)
         with wave.open(str(audio)) as track:
             minutes, seconds = divmod(round(track.getnframes()/track.getframerate()), 60)
         return f"{minutes:02}:{seconds:02}   ·   {len(lines)} lines"

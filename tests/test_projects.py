@@ -20,8 +20,10 @@ class ProjectStoreTests(unittest.TestCase):
         path.write_text('{"lines":[]}')
         return path
 
-    def test_legacy_and_new_versions_survive_rename_and_restore(self):
+    def test_explicit_versions_survive_rename_and_restore(self):
         edited = self.make("Song - Edited (2)")
+        self.assertNotEqual(version_id(self.song), version_id(edited))
+        link_version(edited.parents[1], self.song, "Edited")
         other = self.make("Song (2)")
         groups = self.store.groups([self.song, edited, other])
         self.assertEqual(len(groups), 2)
@@ -59,6 +61,7 @@ class ProjectStoreTests(unittest.TestCase):
 
     def test_bulk_delete_rolls_back_if_another_version_is_locked(self):
         edited = self.make("Song - Edited")
+        link_version(edited.parents[1], self.song, "Edited")
         rename = Path.rename
 
         def lock_second(folder, target):

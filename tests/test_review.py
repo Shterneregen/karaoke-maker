@@ -76,26 +76,22 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(self.cfg.language, "en")
         self.assertIn(lyrics, (project / "transcript/karaoke.lrc").read_text(encoding="utf-8"))
 
-    @patch.object(player.pygame, "mixer")
-    def test_moved_project_and_legacy_paths(self, mixer):
+    def test_moved_project_and_legacy_paths(self):
         first = self.generate("first")
         moved = shutil.copytree(first, self.root / "moved")
         path = moved / "transcript/karaoke.words.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertTrue(all(not Path(s).is_absolute() for s in data["audio"].values()))
         audio = data["audio"]["instrumental"]
-        engine = player.KaraokePlayer()
-        engine.load_project(str(path))
-        mixer.music.load.assert_called_with(str(moved / audio))
+        self.assertEqual(player.load_recording(path)[1], moved / audio)
         data["audio"]["instrumental"] = str(first / audio)
         path.write_text(json.dumps(data), encoding="utf-8")
         for original_exists in (True, False):
             if not original_exists:
                 first.rename(self.root / "old")
-            engine.load_project(str(path))
-            mixer.music.load.assert_called_with(str(moved / audio))
-        engine.load_project(str(path), prefer_instrumental=False)
-        mixer.music.load.assert_called_with(str(moved / data["audio"]["vocals"]))
+            self.assertEqual(player.load_recording(path)[1], moved / audio)
+        self.assertEqual(player.load_recording(path, prefer_instrumental=False)[1],
+                         moved / data["audio"]["vocals"])
 
 
 class ReviewTests(unittest.TestCase):
@@ -146,23 +142,6 @@ class ReviewTests(unittest.TestCase):
             result = pipeline._cleanup_large_transcript(cfg, {"segments": original}, logs.append)
             self.assertEqual(result["segments"], corrected[:4] + original[4:8] + corrected[8:])
             self.assertTrue(any("rejected" in line for line in logs))
-
-    @patch.object(player.pygame, "mixer")
-    def test_pause_is_idempotent(self, mixer):
-        engine = player.KaraokePlayer()
-        engine.pause()
-        mixer.music.pause.assert_not_called()
-        with patch.object(player.time, "monotonic", return_value=100) as clock:
-            engine.play()
-            clock.return_value = 110
-            engine.pause()
-            clock.return_value = 115
-            engine.pause()
-            self.assertEqual(engine.get_time(), 10)
-            clock.return_value = 120
-            engine.play()
-            self.assertEqual(engine.get_time(), 10)
-            mixer.music.pause.assert_called_once()
 
     def test_unknown_llm_setting(self):
         raw = {"llm": {"extra": True, "model": "custom"}}

@@ -130,7 +130,7 @@ class WorkflowTests(unittest.TestCase):
             track.writeframes(bytes(32000))
         line = {"start": 0, "end": 1, "text": "A&B",
                 "words": [{"word": "A&B", "start": 0, "end": 1}]}
-        write_json(self.path, {"lines": [line], "alignment_method": "Forced Alignment"})
+        write_json(self.path, project_data({"lines": [line], "alignment_method": "Forced Alignment"}))
         return audio
 
     def test_forced_syllables_scope_history_and_stale_results(self):
@@ -140,7 +140,7 @@ class WorkflowTests(unittest.TestCase):
         self.make_recording()
         line = dict(text="Hello song", start=0, end=2, words=[
             dict(word="Hello", start=0, end=1), dict(word="song", start=1, end=2)])
-        write_json(self.path, {"lines": [line]})
+        write_json(self.path, project_data({"lines": [line]}))
         self.window.open_project(self.path)
         editor = self.window.editor
         self.wait(lambda: editor.jobs or not editor.play.isEnabled())
@@ -190,7 +190,7 @@ class WorkflowTests(unittest.TestCase):
 
         self.make_recording()
         line = dict(text="Hello!", start=0, end=2, words=[dict(word="Hello!", start=0, end=2)])
-        write_json(self.path, {"lines": [line]})
+        write_json(self.path, project_data({"lines": [line]}))
         self.window.open_project(self.path)
         editor = self.window.editor
         self.window.activateWindow()
@@ -252,6 +252,7 @@ class WorkflowTests(unittest.TestCase):
         self.lib.store.copy(self.path, "Unrelated")
         data = read_json(other)
         data["lines"][0]["words"][0]["start"] = .125
+        data["lines"][0]["words"][0]["syllables"][0]["start"] = .125
         write_json(other, data)
         self.lib.refresh()
         self.window.open_project(self.path)
@@ -294,8 +295,8 @@ class WorkflowTests(unittest.TestCase):
         from karaoke_app.presentation.qt.lyric_review import LyricReviewDialog
 
         self.make_recording()
-        write_json(self.path, {"lines": [dict(text="Go go", start=0, end=1, words=[
-            dict(word="Go", start=0, end=.5), dict(word="go", start=.5, end=1)])]})
+        write_json(self.path, project_data({"lines": [dict(text="Go go", start=0, end=1, words=[
+            dict(word="Go", start=0, end=.5), dict(word="go", start=.5, end=1)])]}))
         self.window.open_project(self.path)
         editor = self.window.editor
         self.wait(lambda: editor.jobs or not editor.play.isEnabled())
@@ -337,7 +338,8 @@ class WorkflowTests(unittest.TestCase):
         data = read_json(self.path)
         data["lines"].append(dict(text="A&B", start=1, end=2,
                                   words=[dict(word="A&B", start=1, end=2)]))
-        write_json(self.path, data)
+        data.pop("schema_version")
+        write_json(self.path, project_data(data))
         self.window.open_project(self.path)
         editor = self.window.editor
         self.window.activateWindow()
@@ -432,7 +434,7 @@ class WorkflowTests(unittest.TestCase):
         self.make_recording()
         lines = [dict(text=t, start=a, end=b, words=[dict(word=t, start=a, end=b)])
                  for t, a, b in [("Hello", .1, .3), ("again!", .45, .8)]]
-        write_json(self.path, {"lines": lines})
+        write_json(self.path, project_data({"lines": lines}))
         lines = project_data({"lines": lines})["lines"]
         self.window.open_project(self.path)
         editor = self.window.editor
@@ -500,7 +502,7 @@ class WorkflowTests(unittest.TestCase):
         self.make_recording()
         words = [dict(word=t, start=a, end=b) for t, a, b in
                  [("One", .1, .14), ("two", .5, .9), ("three", 1, 1.04)]]
-        write_json(self.path, {"lines": [dict(text="One two three", start=.1, end=1.04, words=words)]})
+        write_json(self.path, project_data({"lines": [dict(text="One two three", start=.1, end=1.04, words=words)]}))
         self.window.open_project(self.path)
         editor = self.window.editor
         self.wait(lambda: editor.jobs or not editor.play.isEnabled())
@@ -554,7 +556,7 @@ class WorkflowTests(unittest.TestCase):
             {"word": "First", "start": .1, "end": .15, "whisper_probability": .98},
             {"word": "second", "start": .2, "end": .7},
             {"word": "third", "start": .8, "end": 1.5}]}
-        write_json(self.path, {"lines": [line]})
+        write_json(self.path, project_data({"lines": [line]}))
         line = project_data({"lines": [line]})["lines"][0]
         self.window.open_project(self.path)
         editor = self.window.editor
@@ -764,7 +766,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIs(self.lib.stack.currentWidget(), self.lib.player)
         self.wait(lambda: self.lib.player.media.duration() == 0)
 
-    def test_classic_timing_actions_on_qt_editor(self):
+    def test_precise_timing_actions_on_qt_editor(self):
         self.make_recording()
         self.window.open_project(self.path)
         editor = self.window.editor

@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from karaoke_app.core.confidence import valid_score
 from karaoke_app.core.segments import segmented, retime_word
 from karaoke_app.core.syllables import divide_word, suggest_syllables
-from karaoke_app.infrastructure.transcript import migrated_draft_matches, project_data
+from karaoke_app.infrastructure.transcript import project_data, read_project
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media.instrumental import copy_maps
 from karaoke_app.infrastructure.media.pipeline import publish_project
@@ -66,7 +66,7 @@ def _timed_words(line, *, editing_line=False):
     previous = line["start"]
     for word in words:
         if not previous <= word["start"] < word["end"] <= line["end"]:
-            # Some legacy transcripts assign identical intervals to adjacent words.
+            # Some transcripts assign identical intervals to adjacent words.
             return _distribute([w["word"] for w in words], line["start"], line["end"])
         previous = word["end"]
     return words or _distribute(line["text"].split(), line["start"], line["end"])
@@ -648,7 +648,7 @@ class TimingEditor:
         return self._selection_after(command, after)
 
     def save(self, source: Path, audio: Path, output: Path) -> Path:
-        data = read_json(source)
+        data = read_project(source)
         original = source.parent.parent
         root = ensure_dir(output).resolve()
         with TemporaryDirectory(dir=root, prefix=".timings-") as work:
@@ -666,7 +666,6 @@ class TimingEditor:
                 shutil.copyfile(audio, stems / "instrumental.wav")
                 tracks["instrumental"] = "stems/instrumental.wav"
             copy_maps(original / "alignment", project / "alignment")
-            data.pop("segments", None)
             if self.markers or any(edit[-1][2] == "marker" for edit in self.history):
                 data["markers"] = self.markers
             data.update(lines=self.lines, audio=tracks)
@@ -685,7 +684,6 @@ class TimingDraft:
 
     def __init__(self, source):
         self.path = source.with_name("." + source.name + ".draft")
-        self.source = source
         self.digest = sha256(source.read_bytes()).hexdigest()
 
     def write(self, model):
@@ -703,8 +701,7 @@ class TimingDraft:
 
     def restore(self, original):
         data = read_json(self.path)
-        if not isinstance(data, dict) or (data.get("source") != self.digest and
-                                         not migrated_draft_matches(self.source, data.get("source"))):
+        if not isinstance(data, dict) or data.get("source") != self.digest:
             raise ValueError("The original transcript has changed.")
         restored = TimingEditor(original.lines, original.duration, original.markers)
         try:
