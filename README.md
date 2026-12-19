@@ -18,7 +18,7 @@ Use `.\run_qt.bat` for subsequent launches. The PySide6 desktop preview supports
 1. Open **New Project** and choose a recording with vocals or paste a YouTube link.
 2. Keep **Remove vocals automatically**. Paste lyrics, choose a UTF-8 text file or use **Auto transcription**.
 3. Click **Create karaoke**. The first run may download model weights.
-4. Review the highlighted words in **Editor** and [check for missing or repeated words](docs/EDITOR.md#review-missing-and-repeated-words). If you make changes, click **Save copy** to keep the original version.
+4. In **Editor**, [check for missing or repeated words](docs/EDITOR.md#review-missing-and-repeated-words) and [compare new timings for flagged regions](docs/EDITOR.md#realign-flagged-regions). Click **Save copy** to keep the original version.
 5. Open **Player** to sing along, or customize the video in **Design** and choose **Export → Preview 12 s** before exporting an MP4.
 
 ## Documentation

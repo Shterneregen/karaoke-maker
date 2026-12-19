@@ -137,6 +137,16 @@ Moving a word keeps its original observations. Replacing the word or pasting it 
 
 Fragment alignment supports English and Russian vocals and clips up to 60 seconds. If a short word gives poor results, include nearby words. Without `vocals.wav`, use **Player → Recalculate timings** with the original recording first.
 
+## Realign flagged regions
+
+1. Click **Realign flagged…** beside **Next issue**. The button requires flagged words and a project vocal stem. Wait for the vocal waveform to load to include vocal activity in the checks.
+2. Leave the regions you want to retry checked and click **Analyze checked**. The editor groups adjacent flagged words, separating them at passing words, long pauses and the clip length limit. It runs Forced Alignment on one region at a time using the current draft and settings.
+3. Select a row to compare each word's original and proposed boundaries, signed shifts in milliseconds, CTC scores and remaining warnings. Positive shifts mean later. A dash means no CTC score was available. Fewer warnings do not guarantee accurate timing. Failed regions show a reason and the queue continues.
+4. Results start unchecked. Check the changes you want to keep and click **Apply checked**. **Select all** includes every changed result, even if warnings remain. Failed, skipped and unchanged regions cannot be applied. **Cancel** discards all proposals and stops the queue. An active model run may finish in the background.
+5. Listen to the result. **Ctrl+Z** and **Ctrl+Y** undo and redo the batch as one edit. Applied changes participate in draft recovery. **Save copy** preserves the source project.
+
+The preview uses the same vocal timing maps and language restrictions as [single-fragment alignment](#review-and-realign-a-fragment). When a short region has too little space between neighboring words, select a wider range manually and use **Force align range**.
+
 ## Vocal snapping and tap sync
 
 - Enable **Snap to vocals** after the vocal waveform loads. Drag the beginning or end of a word to snap to an attack or release within 120 ms. Hold **Alt** while dragging for free movement. Snapping uses local changes in vocal intensity, so connected syllables may have no clear boundary. Projects without an isolated `vocals.wav` still support manual timing. When a project has an alignment map, the editor maps the vocal waveform to the backing track.

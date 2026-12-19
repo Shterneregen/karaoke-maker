@@ -26,6 +26,7 @@ from .forms import button
 from .find_replace import FindReplaceDialog
 from .lyric_review import LyricReviewDialog
 from .compare_versions import CompareVersionsDialog
+from .batch_alignment import BatchAlignmentDialog
 from .design_canvas import DesignCanvas
 
 
@@ -315,6 +316,8 @@ class Editor(QWidget):
         review.addWidget(self.quality)
         self.next_issue = button("Next issue", self.review_next)
         review.addWidget(self.next_issue)
+        self.retry_flagged = button("Realign flagged…", self.batch_alignment)
+        review.addWidget(self.retry_flagged)
         self.reason = QLabel(objectName="detail")
         self.reason.setMinimumWidth(1)
         review.addWidget(self.reason, 1)
@@ -637,6 +640,9 @@ class Editor(QWidget):
         self.quality.setToolTip("Share of words passing timing checks. Vocal activity is checked when available. "
                                 "This is a review aid, not a measured alignment accuracy.")
         self.next_issue.setEnabled(bool(issues))
+        self.retry_flagged.setEnabled(bool(issues and self.vocals))
+        self.retry_flagged.setToolTip("Compare new timings for flagged words before applying."
+                                      if self.vocals else "Requires vocals.wav. Recalculate timings in Player first.")
         self.timeline.update()
 
     def review_next(self):
@@ -767,6 +773,17 @@ class Editor(QWidget):
             self.show_shift(offset_ms)
         else:
             self.status.setText("Range unchanged. Check available space.")
+
+    def batch_alignment(self):
+        if self.alignment or self.timeline.drag or not self.vocals or not self.timeline.issues:
+            return
+        self.pause_range()
+        dialog = BatchAlignmentDialog(self)
+        if dialog.exec() and dialog.selection is not None:
+            self.edited()
+            self.select(*dialog.selection)
+            self.status.setText("Applied checked regions. Ctrl+Z to undo the batch.")
+        dialog.deleteLater()
 
     def start_alignment(self, *, syllables=False, whole_song=False):
         if self.alignment or not self.vocals:

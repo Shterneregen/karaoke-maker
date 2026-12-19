@@ -102,9 +102,9 @@ def _align_audio(path, vocals, words, start, end, cfg, *, characters=False):
     return result, project_time
 
 
-def align_fragment(path, vocals, words, start, end):
+def align_fragment(path, vocals, words, start, end, *, cfg=None):
     """Run only Forced Alignment. Never transcribe or replace the selected lyrics."""
-    segments, project_time = _align_audio(path, vocals, words, start, end, load_config())
+    segments, project_time = _align_audio(path, vocals, words, start, end, cfg or load_config())
     aligned = [w for line in segments for w in line["words"]]
     if [w["word"] for w in aligned] != words:
         raise ValueError("Alignment did not preserve all selected words.")

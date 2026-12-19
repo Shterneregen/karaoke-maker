@@ -458,6 +458,57 @@ class WorkflowTests(unittest.TestCase):
         finally:
             editor.model.history.clear()
 
+    def test_batch_alignment_preview_failure_and_stale_results(self):
+        from PySide6.QtCore import Qt
+        from karaoke_app.presentation.qt.batch_alignment import BatchAlignmentDialog
+
+        self.make_recording()
+        words = [dict(word=t, start=a, end=b) for t, a, b in
+                 [("One", .1, .14), ("two", .5, .9), ("three", 1, 1.04)]]
+        write_json(self.path, {"lines": [dict(text="One two three", start=.1, end=1.04, words=words)]})
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        editor.timeline.tracks["Vocals"] = [20]*200
+        editor.check_quality()
+        self.assertTrue(editor.retry_flagged.isEnabled())
+        worker = "karaoke_app.application.services.batch_alignment.align_fragment"
+        with patch(worker, side_effect=[ValueError("No matching vocals"), [(1.1, 1.3, .8)]]):
+            dialog = BatchAlignmentDialog(editor)
+            dialog.run.click()
+            self.wait(lambda: dialog.job is not None)
+            self.assertIn("No matching vocals", dialog.errors[0])
+            dialog.listing.setCurrentRow(1)
+            self.assertIn("Passed checks", dialog.details.toPlainText())
+            self.assertIn("80.0%", dialog.details.toPlainText())
+            self.assertFalse(dialog.apply_button.isEnabled())
+            self.assertFalse(editor.model.history)
+            dialog.all_button.click()
+            self.assertEqual(dialog.checked(), [1])
+            dialog.apply_button.click()
+            self.assertEqual(editor.model.lines[0]["words"][2]["end"], 1.3)
+            self.assertEqual(editor.model.lines[0]["words"][0]["end"], .14)
+            editor.model.undo()
+        with patch(worker, return_value=[(.1, .4)]) as align:
+            dialog = BatchAlignmentDialog(editor)
+            dialog.listing.item(1).setCheckState(Qt.Unchecked)
+            dialog.run.click()
+            editor.revision += 1
+            self.wait(lambda: dialog.job is not None)
+            self.assertIn("changed", dialog.status.text())
+            self.assertFalse(dialog.apply_button.isEnabled())
+            self.assertFalse(editor.model.history)
+            self.assertLessEqual(align.call_count, 1)
+            dialog.reject()
+        with patch(worker, return_value=[(.1, .4)]) as align:
+            dialog = BatchAlignmentDialog(editor)
+            dialog.run.click()
+            dialog.reject()
+            self.assertFalse(dialog.pending)
+            self.assertFalse(dialog.timer.isActive())
+            self.assertLessEqual(align.call_count, 1)
+            self.assertFalse(editor.model.history)
+
     def test_editor_reviews_range_and_discards_stale_alignment(self):
         from threading import Event
         from PySide6.QtCore import Qt, QPoint

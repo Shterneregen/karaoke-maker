@@ -1,5 +1,5 @@
 """Editable timing snapshots and non-destructive project export."""
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 from math import ceil, floor
@@ -593,6 +593,35 @@ class TimingEditor:
             self.redo_history.clear()
             self.lines[i:k+1] = after
 
+    def alignment_preview(self, regions):
+        """Validate on a private line list. apply_alignment copies every affected line."""
+        trial = copy(self)
+        trial.lines = self.lines.copy()
+        trial.history, trial.redo_history = [], []
+        previous = None
+        for first, last, times in regions:
+            first, last = tuple(first), tuple(last)
+            if previous is not None and first <= previous:
+                raise ValueError("Alignment regions overlap or are out of order.")
+            trial.apply_alignment(first, last, times)
+            previous = last
+        return trial
+
+    def apply_alignment_batch(self, regions):
+        if not regions:
+            return None
+        trial = self.alignment_preview(regions)
+        if not trial.history:
+            return None
+        first = tuple(regions[0][0])
+        start, stop = first[0], regions[-1][1][0]+1
+        before, after = self.lines[start:stop], trial.lines[start:stop]
+        command = (*first, "alignment_batch", regions)
+        self.history.append((start, before, after, command))
+        self.redo_history.clear()
+        self.lines[start:stop] = after
+        return first
+
     def undo(self):
         edit = self.history.pop()
         first, before, after, command = edit
@@ -680,6 +709,9 @@ class TimingDraft:
         restored = TimingEditor(original.lines, original.duration, original.markers)
         try:
             for command in data["edits"]:
+                if len(command) == 4 and command[2] == "alignment_batch":
+                    restored.apply_alignment_batch(command[3])
+                    continue
                 if len(command) == 4 and command[2] == "syllables":
                     restored.set_syllables(command[3])
                     continue

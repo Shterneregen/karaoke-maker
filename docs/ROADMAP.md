@@ -65,7 +65,7 @@ See the [README](../README.md) for setup and usage.
 - [x] [Measure word boundary errors](EDITOR.md#measure-word-timing-errors) against manually reviewed timings.
 - [x] Show [model confidence](EDITOR.md#model-confidence) separately from the existing heuristic sync checks.
 - [x] [Detect missing or repeated words](EDITOR.md#review-missing-and-repeated-words) and preview suggested fixes without overwriting supplied lyrics.
-- [ ] Retry flagged regions in a batch and compare alignment results before applying them.
+- [x] [Retry flagged regions in a batch](EDITOR.md#realign-flagged-regions) and compare alignment results before applying them.
 - [ ] Evaluate beat detection, additional languages and alignment across different arrangements.
 
 ## v1.0 · Prepare a stable Windows release
