@@ -261,7 +261,10 @@ class DesignPage(QWidget):
     def animate(self):
         if self.playing():
             if not self.audio_path:
-                self.position((self.seek.value()+33) % self.seek.maximum())
+                now = monotonic()
+                elapsed = round((now-self.position_stamp)*1000)
+                self.position_stamp += elapsed/1000
+                self.position((self.seek.value()+elapsed) % max(1, self.seek.maximum()))
             elif self.player.mediaStatus() == QMediaPlayer.BufferedMedia:
                 # Interpolate between sparse backend updates without running ahead during a stall.
                 elapsed = min(100, round((monotonic()-self.position_stamp)*1000))

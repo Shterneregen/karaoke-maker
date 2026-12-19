@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -118,6 +119,67 @@ class VideoTests(unittest.TestCase):
         with wave.open(str(self.root / "music.wav"), "wb") as track:
             track.setparams((1, 2, 16000, 0, "NONE", ""))
             track.writeframes(bytes(8 * 32000))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe")
+                         and importlib.util.find_spec("PySide6"), "Qt and FFmpeg required")
+    def test_design_matches_encoded_frames(self):
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QApplication
+        from karaoke_app.presentation.qt.design_canvas import DesignCanvas
+
+        app = QApplication.instance() or QApplication([])
+        canvas = DesignCanvas()
+        canvas.resize(1280, 720)
+        style = Appearance(size=75, position="Center", progress=False, highlight="#FF0000", stroke=0, shadow=0)
+        opts = video.VideoOptions(height=720, fps=25, encoder="CPU", source="Solid color",
+                                  background="#000000", appearance=style)
+        lines = lyrics()
+        lines[0]["words"][0]["syllables"] = [
+            dict(text="Hel", start=4, end=4.16), dict(text="lo", start=4.32, end=4.5)]
+        self.project.write_text(json.dumps(project_data({"lines": lines, "audio": {"instrumental": "music.wav"}})))
+        canvas.set_lines(lines, 8)
+        canvas.options = opts
+        result = video.export_video(self.project, opts, "MP4", lambda *_: None)
+
+        # Sample the countdown, both fades, syllable and word pauses, and the next row.
+        frames = [25, 26, 27, 28, 49, 50, 100, 102, 106, 110, 117, 137, 150, 151, 152, 153, 155]
+        select = "+".join(r"eq(n\,%d)" % i for i in frames)
+        pixels = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(result), "-vf", "select=" + select + ",crop=1280:260:0:180",
+            "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ])
+        stride = 1280 * 3
+        self.assertEqual(len(pixels), len(frames)*260*stride)
+
+        def measure(data):
+            red, green = data[::3], data[1::3]
+            # White text turns red, so red measures visibility throughout the fill.
+            coverage = sum(red)
+            if coverage < 5000:
+                return None
+            max_red = max(red)
+            ink = [i for i, value in enumerate(red) if value > max_red/2]
+            xs = [i % 1280 for i in ink]
+            return (min(xs), max(xs), ink[0]//1280, ink[-1]//1280), coverage, 1-sum(green)/coverage
+
+        for index, frame in enumerate(frames):
+            canvas.time = frame/25
+            image = QImage(1280, 720, QImage.Format_RGB888)
+            canvas.render(image)
+            preview = bytes(image.constBits())[180*stride:440*stride]
+            encoded = pixels[index*260*stride:(index+1)*260*stride]
+            for top, bottom in ((0, 95), (95, 173), (173, 260)):
+                with self.subTest(frame=frame, row=top):
+                    band = slice(top*stride, bottom*stride)
+                    qt, mp4 = measure(preview[band]), measure(encoded[band])
+                    self.assertEqual(qt is None, mp4 is None)
+                    if qt is None:
+                        continue
+                    for a, b in zip(qt[0], mp4[0]):
+                        self.assertAlmostEqual(a, b, delta=3)
+                    self.assertAlmostEqual(qt[1]/mp4[1], 1, delta=.18)
+                    self.assertAlmostEqual(qt[2], mp4[2], delta=.09)
+        canvas.close()
 
     def test_project_links_and_video_cache(self):
         url = video.project_links(self.project)["Original YouTube"]

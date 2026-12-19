@@ -3,11 +3,10 @@ from bisect import bisect_right
 from math import ceil
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from karaoke_app.core.segments import highlight_segments
-from karaoke_app.core.subtitles import alternating_cues, lyric_text
+from karaoke_app.core.subtitles import COUNT_IN_MS, COUNT_OUT_MS, alternating_cues, lyric_text, timed_segments
 
 
 class DesignCanvas(QWidget):
@@ -30,6 +29,7 @@ class DesignCanvas(QWidget):
         self.lines = lines
         self.ends = [line["end"] for line in lines]
         self.cues = alternating_cues(lines)
+        self.ends_cs = [round(end*100) for end in self.ends]
         self.duration = max(.001, duration)
         self.time = 0
         self.update()
@@ -114,11 +114,10 @@ class DesignCanvas(QWidget):
         p.fillRect(0, 0, 1920, 1080, QColor(0, 0, 0, round(options.darken*2.55)))
 
     def lyrics(self, p):
-        t = self.time
-        i = bisect_right(self.ends, t)
+        cs = round(self.time*100, 6)
+        i = bisect_right(self.ends_cs, cs)
         a = self.options.appearance
         if a.alternating:
-            cs = t*100
             for index in range(max(0, i-2), min(len(self.lines), i+2)):
                 cue = self.cues[index]
                 opacity = cue.opacity(cs)
@@ -129,15 +128,20 @@ class DesignCanvas(QWidget):
             return
         line = self.lines[i]
         slot = self.cues[i].slot if a.alternating else 0
-        start = line["start"]
-        if t < start:
-            last = self.ends[i-1] if i else 0
-            if start-t <= 3:
+        start = self.cues[i].start
+        if cs < start:
+            last = self.ends_cs[i-1] if i else 0
+            if start-cs <= 300:
                 if not a.alternating:
                     self.draw_row(p, line, slot)
-                if a.countdown and start-last >= 3:
-                    self.draw_text(p, str(ceil(start-t)), a.countdown_y, 104, True)
-            elif i and a.countdown and start-last >= 8 and t >= last+.5:
+                if a.countdown and start-last >= 300:
+                    digit = ceil((start-cs)/100)
+                    ms = (cs-start+digit*100)*10
+                    p.save()
+                    p.setOpacity(min(1., ms/COUNT_IN_MS, (1000-ms)/COUNT_OUT_MS))
+                    self.draw_text(p, str(digit), a.countdown_y, 104, True)
+                    p.restore()
+            elif i and a.countdown and start-last >= 800 and cs >= last+50:
                 self.draw_row(p, {"text": "Instrumental"}, slot, dim=True)
             return
         if a.alternating:
@@ -148,43 +152,62 @@ class DesignCanvas(QWidget):
 
     def draw_row(self, p, line, slot, singing=False, dim=False, opacity=1.):
         a = self.options.appearance
-        words = line.get("words", []) if singing and a.mode != "Line" else []
+        timed = singing and a.mode != "Line" and line.get("words")
         text = lyric_text(line, a.mode) if singing or a.alternating else line["text"]
         y, size = a.row_geometry(line["text"], slot, dim)
         p.save()
-        p.setOpacity(.73 if dim else opacity)
-        self.draw_text(p, text, y, size, singing, words, a.center_x)
+        p.setOpacity(1 - 0x44/255 if dim else opacity)
+        self.draw_text(p, text, y, size, singing, line if timed else None, a.center_x)
         p.restore()
 
-    def draw_text(self, p, text, y, size, singing, words=(), center=960):
+    def draw_text(self, p, text, y, size, singing, line=None, center=960):
         a = self.options.appearance
         font = QFont(a.font)
         font.setBold(True)
-        font.setPixelSize(size)
-        font.setPixelSize(max(1, round(size*size/QFontMetricsF(font).height())))
+        # ASS sizes describe the line height. Scale a large outline to keep
+        # fractional font sizes even when the preview widget is very small.
+        font.setPixelSize(256)
+        font.setHintingPreference(QFont.PreferNoHinting)
         metrics = QFontMetricsF(font)
-        x = center - metrics.horizontalAdvance(text)/2
+        scale = size / metrics.height()
+        x = center - metrics.horizontalAdvance(text)*scale/2
         path = QPainterPath()
-        path.addText(x, y+(metrics.ascent()-metrics.descent())/2, font, text)
+        path.addText(0, (metrics.ascent()-metrics.descent())/2, font, text)
+        path = QTransform.fromScale(scale, scale).map(path).translated(x, y)
         if a.shadow:
-            p.fillPath(path.translated(a.shadow, a.shadow), QColor(0, 0, 0, 120))
+            p.fillPath(path.translated(a.shadow, a.shadow), QColor(0, 0, 0, 102))
         if a.stroke:
             pen = QPen(QColor(a.outline), 2*a.stroke)
             pen.setJoinStyle(Qt.RoundJoin)
             p.strokePath(path, pen)
-        p.fillPath(path, QColor(a.highlight if singing and not words else a.text))
-        if not words:
+        if not line:
+            p.fillPath(path, QColor(a.highlight if singing else a.text))
             return
-        prefix = ""
-        for token, begin, end, space in highlight_segments(words, a.mode):
-            if self.time >= begin and (a.mode != "Word" or self.time < end):
-                left = x + metrics.horizontalAdvance(prefix)
-                right = x + metrics.horizontalAdvance(prefix + token)
+
+        # Paint each pixel once so the highlight fades with the rest of the line.
+        cs = round(self.time*100, 6)
+        offset = 0
+        left = right = 0.
+        for token, begin, end, space in timed_segments(line, a.mode):
+            if cs < begin:
+                break
+            # The ASS karaoke tag includes the space before the next word.
+            stop = min(len(text), offset + len(token) + len(space))
+            if cs >= end:
+                offset = stop
                 if a.mode != "Word":
-                    fraction = min(1., (self.time-begin)/max(.001, end-begin))
-                    right = left + fraction*(right-left)
+                    right = 1920 if stop == len(text) else x + metrics.horizontalAdvance(text[:stop])*scale
+                continue
+            start = x + metrics.horizontalAdvance(text[:offset])*scale
+            finish = x + metrics.horizontalAdvance(text[:stop])*scale
+            if a.mode == "Word":
+                left, right = start, finish
+            else:
+                right = start + (finish-start)*(cs-begin)/(end-begin)
+            break
+        for lo, hi, color in ((0, left, a.text), (left, right, a.highlight), (right, 1920, a.text)):
+            if hi > lo:
                 p.save()
-                p.setClipRect(QRectF(left, 0, right-left, 1080), Qt.IntersectClip)
-                p.fillPath(path, QColor(a.highlight))
+                p.setClipRect(QRectF(lo, 0, hi-lo, 1080), Qt.IntersectClip)
+                p.fillPath(path, QColor(color))
                 p.restore()
-            prefix += token + space

@@ -1055,6 +1055,12 @@ class WorkflowTests(unittest.TestCase):
         lib.navigate(page)
         self.app.processEvents()
         self.assertIsNone(page.path)
+        with patch("karaoke_app.presentation.qt.design.monotonic", side_effect=[1., 1.18, 1.18]):
+            page.toggle()
+            initial = page.seek.value()
+            page.animate()
+            self.assertEqual(page.seek.value(), initial + 180)
+            page.toggle()
         page.jump(3500)
         before = page.canvas.grab().toImage()
         export.preset("Ice")

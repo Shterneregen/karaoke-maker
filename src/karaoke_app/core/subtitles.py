@@ -4,6 +4,9 @@ import re
 
 from karaoke_app.core.segments import highlight_segments
 
+COUNT_IN_MS = 80
+COUNT_OUT_MS = 140
+
 
 @dataclass(frozen=True)
 class Appearance:
@@ -113,16 +116,23 @@ def escape(text: str) -> str:
     return " ".join(text.split()).translate(str.maketrans({"\\": "＼", "{": "｛", "}": "｝"}))
 
 
-def timed_text(line: dict, mode: str) -> str:
+def timed_segments(line, mode):
+    """Round and clamp segment boundaries once for both renderers, in centiseconds."""
     cursor = round(line["start"] * 100)
     limit = round(line["end"] * 100)
-    words = line.get("words", [])
-    if mode == "Line" or not words:
-        return escape(line["text"])
-    result = []
-    for token, begin, finish, space in highlight_segments(words, mode):
+    for token, begin, finish, space in highlight_segments(line["words"], mode):
         start = max(cursor, min(limit, round(begin * 100)))
         end = max(start, min(limit, round(finish * 100)))
+        yield token, start, end, space
+        cursor = end
+
+
+def timed_text(line: dict, mode: str) -> str:
+    if mode == "Line" or not line.get("words"):
+        return escape(line["text"])
+    cursor = round(line["start"] * 100)
+    result = []
+    for token, start, end, space in timed_segments(line, mode):
         if start > cursor:
             result.append(r"{\k%d}" % (start - cursor) + "\u200b")
         result.append(r"{\kf%d}" % (end - start) + escape(token) + space)
@@ -182,17 +192,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
             event(max(last, start - 300), start, "Read", row(line, slot, escape(line["text"])))
         if style.countdown and start - last >= 300:
             if i and start - last >= 800:
-                event(last + 50, start - 300, "Read", row(line, slot, "Instrumental", True))
+                event(last + 50, start - 300, "Read", row({"text": "Instrumental"}, slot, "Instrumental", True))
             y = style.countdown_y
             for n in (3, 2, 1):
                 event(start - n * 100, start - (n - 1) * 100, "Sing",
-                      r"{\pos(960,%d)\fs104\fad(80,140)}%d" % (y, n))
+                      r"{\pos(960,%d)\fs104\fad(%d,%d)}%d" % (y, COUNT_IN_MS, COUNT_OUT_MS, n))
         if style.mode == "Word" and line.get("words"):
             tokens = [escape(word["word"]) for word in line["words"]]
             cursor = start
-            for index, word in enumerate(line["words"]):
-                begin = max(cursor, round(word["start"] * 100))
-                stop = min(end, round(word["end"] * 100))
+            for index, (_, begin, stop, _) in enumerate(timed_segments(line, style.mode)):
+                stop = min(end, stop)
                 event(cursor, min(end, begin), "Read", row(line, slot, " ".join(tokens)))
                 marked = tokens.copy()
                 marked[index] = r"{\1c%s&}%s{\1c%s&}" % (active, tokens[index], normal)

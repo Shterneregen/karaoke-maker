@@ -10,7 +10,15 @@ Open **Design** from the sidebar or choose **Open Design** in Export. With no ac
 - Use a generated background, a local image, a local video or a cached YouTube clip. To cache a missing clip, run **Preview 12 s** in Export and return to Design. The preview uses a gradient until the clip is available. The optional timing map synchronizes the video to an external instrumental.
 - Click **Save as…** to create a named template. Select a name under **My templates** to apply it. **Update** replaces that template with the current settings. **Delete** removes it after confirmation.
 - Templates live in `video_templates.json` beside `config.json`. They preserve lyric styling, overlay choices, colors, darkening and generated background types. A template saved with a file or YouTube clip leaves the destination project's background source unchanged. Audio, file paths, URLs and encoding options are excluded.
-- Click **Export** to use the current settings without saving a template. The live preview uses Qt drawing, and the final video uses FFmpeg and libass. Font metrics, fades and timing can differ slightly. The live visualizer shows a waveform approximation of the exported spectrum. Use **Preview 12 s** for a rendered check before exporting the full video.
+- Click **Export** to use the current settings without saving a template.
+
+## Preview and rendered video
+
+Design and Export use a 1920 × 1080 layout. Font size controls the line height at 1080p. Individual letters can be shorter. Both renderers use the same segment boundaries rounded to 10 ms for display, including pauses between syllables. This rounding leaves project timestamps unchanged. Each countdown digit fades in over 80 ms and out over 140 ms.
+
+Use **Export → Preview 12 s** for a rendered check at 720p and 30 fps. Qt draws the live preview, while FFmpeg and libass render the video. Glyph edges and intermediate fade frames can still vary with font rasterization, frame rate and video compression. The live visualizer approximates the exported spectrum.
+
+The [frame comparison test](../tests/test_video.py) renders a 720p MP4 at 25 fps and compares 17 frames with the live canvas at the same timestamps. It checks row visibility, text bounds, fade intensity and highlight coverage during words and pauses.
 
 ## Lyrics layout and highlighting
 
