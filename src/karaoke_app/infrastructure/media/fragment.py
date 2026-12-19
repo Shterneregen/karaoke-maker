@@ -82,7 +82,8 @@ def align_fragment(path, vocals, words, start, end):
     aligned = [w for line in segments for w in line["words"]]
     if [w["word"] for w in aligned] != words:
         raise ValueError("Alignment did not preserve all selected words.")
-    return [(project_time(w["start"]), project_time(w["end"])) for w in aligned]
+    return [(project_time(w["start"]), project_time(w["end"])) +
+            ((w["ctc_score"],) if "ctc_score" in w else ()) for w in aligned]
 
 
 def _syllable_parts(word, texts, frames, project_time):

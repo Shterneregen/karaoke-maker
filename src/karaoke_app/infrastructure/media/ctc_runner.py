@@ -78,6 +78,12 @@ def align(path, words, language, device, *, characters=False):
     if len(matches) != len(tokens):
         raise ValueError("Incomplete CTC alignment")
 
+    def letter_score(match):
+        # Normalizing nearly silent clips can make noise look like a confident letter.
+        start, end = match.start * 320, match.end * 320
+        window = signal[max(0, start-640):end+640]
+        return float(match.score) if window.abs().max().item() >= .001 else 0.
+
     if characters:
         # Preserve the CTC word separators. Syllables must not introduce extra silence tokens.
         result = []
@@ -87,11 +93,7 @@ def align(path, words, language, device, *, characters=False):
                 continue
             row = []
             for match in matches[span[0]:span[1]]:
-                start, end = match.start * 320, match.end * 320
-                # Normalizing nearly silent clips can make noise look like a confident letter.
-                window = signal[max(0, start-640):end+640]
-                score = match.score if window.abs().max().item() >= .001 else 0.
-                row.append([match.start * .02, match.end * .02, score])
+                row.append([match.start * .02, match.end * .02, letter_score(match)])
             result.append(row)
         return result
 
@@ -119,6 +121,9 @@ def align(path, words, language, device, *, characters=False):
         following = starts[i + 1]
         stop = following if following - end < .55 else end + .18
         result.append([round(start, 3), round(min(duration, max(start + .065, stop)), 3)])
+        if span and span[1] - span[0] == sum(c.isalpha() for c in words[i].lower()):
+            letters = matches[span[0]:span[1]]
+            result[-1].append(sum(map(letter_score, letters)) / len(letters))
     return result
 
 

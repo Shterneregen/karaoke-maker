@@ -39,6 +39,9 @@ def main():
                     "start": float(w.start),
                     "end": float(w.end),
                 })
+                probability = getattr(w, "probability", None)
+                if probability is not None and 0 <= probability <= 1:
+                    words[-1]["whisper_probability"] = float(probability)
 
         segments.append({
             "start": float(seg.start),

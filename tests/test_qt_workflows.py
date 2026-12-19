@@ -428,7 +428,7 @@ class WorkflowTests(unittest.TestCase):
 
         self.make_recording()
         line = {"start": .1, "end": 1.5, "text": "First second third", "words": [
-            {"word": "First", "start": .1, "end": .15},
+            {"word": "First", "start": .1, "end": .15, "whisper_probability": .98},
             {"word": "second", "start": .2, "end": .7},
             {"word": "third", "start": .8, "end": 1.5}]}
         write_json(self.path, {"lines": [line]})
@@ -440,17 +440,20 @@ class WorkflowTests(unittest.TestCase):
         editor.next_issue.click()
         self.assertEqual(editor.word, 0)
         self.assertIn("65 ms", editor.reason.text())
+        self.assertIn("Whisper 98.0%", editor.confidence.text())
         timeline = editor.timeline
         point = QPoint(round(timeline.x(.4)), timeline.height()-20)
         QTest.mouseClick(timeline, Qt.LeftButton, Qt.ShiftModifier, point)
         self.assertEqual(timeline.interval, ((0, 0), (0, 1)))
         self.assertFalse(editor.apply_button.isEnabled())
         worker = "karaoke_app.presentation.qt.editor.align_fragment"
-        with patch(worker, return_value=[(.1, .3), (.35, .76)]) as align:
+        self.assertIn("Whisper 98.0% (1/2)", editor.confidence.text())
+        with patch(worker, return_value=[(.1, .3, .7), (.35, .76, .9)]) as align:
             editor.realign.click()
             self.wait(lambda: editor.alignment is not None)
             self.assertEqual(align.call_args.args[2], ["First", "second"])
         self.assertEqual(editor.model.lines[0]["words"][1]["end"], .76)
+        self.assertIn("CTC 80.0% (2/2)", editor.confidence.text())
         self.assertEqual(editor.model.lines[0]["words"][2], line["words"][2])
         editor.undo.click()
         self.assertEqual(editor.model.lines, [line])
@@ -463,6 +466,7 @@ class WorkflowTests(unittest.TestCase):
         with patch(worker, side_effect=delayed):
             editor.realign.click()
             editor.select(0, 2)
+            self.assertIn("Unavailable", editor.confidence.text())
             ready.set()
             self.wait(lambda: editor.alignment is not None)
         self.assertIn("discarded", editor.status.text())

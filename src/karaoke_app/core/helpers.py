@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .confidence import model_scores
+
 
 def ensure_dir(path: str | Path) -> Path:
     p = Path(path)
@@ -59,7 +61,7 @@ def transcript_to_lines(transcript: dict[str, Any]) -> list[KaraokeLine]:
                 continue
             start = word.get('start', seg.get('start', 0.0))
             end = word.get('end', start)
-            words.append({'word': token, 'start': float(start), 'end': float(end)})
+            words.append(dict(word=token, start=float(start), end=float(end), **model_scores(word)))
         start = float(seg.get('start', words[0]['start'] if words else 0.0))
         end = float(seg.get('end', words[-1]['end'] if words else start))
         lines.append(KaraokeLine(start=start, end=end, text=text, words=words))

@@ -8,6 +8,7 @@ import re
 import shutil
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+from karaoke_app.core.confidence import valid_score
 from karaoke_app.core.segments import segmented, retime_word
 from karaoke_app.core.syllables import divide_word, suggest_syllables
 from karaoke_app.infrastructure.transcript import migrated_draft_matches, project_data
@@ -571,11 +572,16 @@ class TimingEditor:
         before = self.lines[i:k+1]
         after = deepcopy(before)
         previous = start
-        for (row, col), (a, b) in zip(keys, times):
+        for (row, col), (a, b, *score) in zip(keys, times):
+            if score and (len(score) != 1 or not valid_score(score[0])):
+                raise ValueError("Invalid alignment score.")
             if not previous <= a < b <= end:
                 raise ValueError("Alignment overlaps another word or exceeds the selection.")
             line = after[row-i]
             line["words"][col] = retime_word(line["words"][col], a, b)
+            line["words"][col].pop("ctc_score", None)
+            if score:
+                line["words"][col]["ctc_score"] = score[0]
             if col == 0:
                 line["start"] = a
             if col == len(line["words"])-1:

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from karaoke_app.core.config import AppConfig
-from karaoke_app.core.helpers import read_json, write_json
+from karaoke_app.core.helpers import read_json, transcript_to_lines, write_json
 from karaoke_app.infrastructure.media import pipeline, retiming
 
 
@@ -28,6 +28,32 @@ class AlignmentTests(unittest.TestCase):
     def runner(cmd, log):
         assert Path(cmd[1]).name == "ctc_runner.py"
         Path(cmd[4]).write_text("[[1,1.4],[1.5,2]]")
+
+    def test_recognition_and_forced_scores_survive_generation_separately(self):
+        self.whisper["segments"][0]["words"] = [
+            dict(word=" Other", start=2, end=3, whisper_probability=.75),
+            dict(word=" words", start=3, end=4, whisper_probability=0)]
+        with (patch.object(pipeline, "_whisper", return_value=self.whisper),
+              patch.object(pipeline, "_ctc_times", return_value=[[2, 3, .92], [3, 4]])):
+            result = self.align(None)
+        words = transcript_to_lines(result)[0].words
+        self.assertEqual(words[0]["whisper_probability"], .75)
+        self.assertEqual(words[0]["ctc_score"], .92)
+        self.assertEqual(words[1]["whisper_probability"], 0)
+        self.assertNotIn("ctc_score", words[1])
+
+    def test_whisper_fallback_does_not_assign_joined_token_probability_to_lyrics(self):
+        self.whisper["segments"][0]["words"] = [
+            dict(word="turnaround", start=2, end=3, whisper_probability=.99),
+            dict(word="here", start=3, end=4, whisper_probability=.85)]
+        with (patch.object(pipeline, "_whisper", return_value=self.whisper),
+              patch.object(pipeline, "_ctc_times", side_effect=pipeline.PipelineError("Unavailable")),
+              patch.object(pipeline, "_trim_silent_starts")):
+            result = self.align("Turn around HERE!")
+        self.assertEqual(result["alignment_method"], "Whisper")
+        words = result["segments"][0]["words"]
+        self.assertEqual([w["word"] for w in words], ["Turn", "around", "HERE!"])
+        self.assertEqual([w.get("whisper_probability") for w in words], [None, None, .85])
 
     def test_direct_lyrics_skip_whisper(self):
         with patch.object(pipeline, "_run", side_effect=self.runner) as run:

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingDraft, TimingEditor, display_time
-from karaoke_app.application.services.timing_quality import timing_issues
+from karaoke_app.application.services.timing_quality import selection_confidence, timing_issues
 from karaoke_app.infrastructure.media.fragment import align_fragment, align_syllables
 from karaoke_app.core.config import APP_DIR, load_config
 from karaoke_app.core.syllables import divide_word
@@ -256,6 +256,13 @@ class Editor(QWidget):
         self.choice.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.choice.activated.connect(lambda j: self.select(self.index, j-1 if j else None))
         inspector.addWidget(self.choice, 1)
+        self.confidence = QLabel(objectName="detail")
+        self.confidence.setWordWrap(True)
+        self.confidence.setToolTip(
+            "Whisper estimates word recognition probability. CTC averages aligned letter scores.\n"
+            "Each mean covers only scored words in the selection (scored/total).\n"
+            "These saved scores do not measure boundary accuracy or affect Sync checks.")
+        side.addWidget(self.confidence)
         times = QHBoxLayout()
         side.addLayout(times)
         self.start, self.end = QDoubleSpinBox(), QDoubleSpinBox()
@@ -648,6 +655,7 @@ class Editor(QWidget):
 
     def selection_info(self):
         first, last = self.selected_range()
+        self.confidence.setText("Model confidence   ·   " + selection_confidence(self.model.lines, first, last))
         range_selected = bool(self.timeline.interval)
         single = self.word is not None and not range_selected
         scope = "range" if range_selected else "word" if single else "line"

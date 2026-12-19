@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from karaoke_app.core.config import AppConfig
+from karaoke_app.core.confidence import valid_score
 from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, sanitize_name, transcript_to_lines, write_json, read_json
 from karaoke_app.infrastructure.llm.llm_helper import cleanup_transcript_with_llm
@@ -225,6 +226,13 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
         try:
             cleaned = cleanup_transcript_with_llm(cfg, {"segments": chunk, "language": transcript.get("language")})
             _validate_cleanup(chunk, cleaned["segments"])
+            for original, revised in zip(chunk, cleaned["segments"]):
+                for old, new in zip(original.get("words", []), revised.get("words", [])):
+                    score = old.get("whisper_probability")
+                    new.pop("ctc_score", None)
+                    new.pop("whisper_probability", None)
+                    if old["word"].strip() == new["word"].strip() and valid_score(score):
+                        new["whisper_probability"] = score
             cleaned_segments.extend(cleaned["segments"])
         except Exception as e:
             # Keep the original batch if cleanup fails.
@@ -345,12 +353,13 @@ def _trim_silent_starts(lines: list[dict], vocals: Path) -> None:
 
 def _map_word_times(
     tokens: list[str], segments: list[dict], times: list[tuple[float, float]], log: LogFn
-) -> list[tuple[float, float]]:
+) -> list[dict]:
     """Align exact character runs for timing only, including split and joined words."""
     def normalize(word: str) -> str:
         return "".join(c for c in word.casefold() if c.isalnum()).replace("\u0451", "\u0435")
 
-    source = [normalize(w.get("word", "")) for seg in segments for w in seg.get("words", [])]
+    observations = [w for seg in segments for w in seg.get("words", [])]
+    source = [normalize(w.get("word", "")) for w in observations]
     target = [normalize(token) for token in tokens]
     # Give punctuation-only tokens a place without matching unrelated punctuation.
     target = [t or "!" for t in target]
@@ -399,14 +408,23 @@ def _map_word_times(
             i = right
         i += 1
     result = []
-    for a, b, edge in zip(boundaries, boundaries[1:], dst[1:]):
+    for token, normalized, a, b, edge in zip(tokens, target, boundaries, boundaries[1:], dst[1:]):
         # A transcription-only insertion separates the end of one word
         # from the start of the next, even at a shared lyric boundary.
         stop = ends.get(edge, b)
-        start, end = timestamp(a, False), timestamp(stop if a < stop <= b else b, True)
+        stop = stop if a < stop <= b else b
+        start, end = timestamp(a, False), timestamp(stop, True)
         if result:
-            start = max(start, result[-1][1])
-        result.append((start, max(start + 0.06, end)))
+            start = max(start, result[-1]["end"])
+        word = dict(word=token, start=start, end=max(start + 0.06, end))
+        # Only a complete one-to-one match owns the recognizer's probability.
+        index = bisect_right(src, a) - 1
+        if (0 <= index < len(source) and src[index] == a and src[index+1] == stop
+                and normalized == source[index]):
+            score = observations[index].get("whisper_probability")
+            if valid_score(score):
+                word["whisper_probability"] = score
+        result.append(word)
     return result
 
 
@@ -457,11 +475,8 @@ def _strict_segments_from_lyrics(whisper_segments: list[dict[str, Any]], lyrics_
                 })
                 continue
 
-            slice_times = mapped_word_times[cursor:cursor + len(tokens)]
+            words_payload = mapped_word_times[cursor:cursor + len(tokens)]
             cursor += len(tokens)
-            words_payload: list[dict[str, Any]] = []
-            for token, (w_start, w_end) in zip(tokens, slice_times):
-                words_payload.append({"word": token, "start": w_start, "end": w_end})
             strict_segments.append({
                 "start": words_payload[0]["start"],
                 "end": words_payload[-1]["end"],
@@ -824,10 +839,12 @@ def _forced_segments(text: str, language: str, vocals: Path, python: Path, devic
     for line in lines:
         timed = []
         for word in line.split():
-            start, end = times[cursor]
+            start, end, *score = times[cursor]
             if not (previous <= start < end and math.isfinite(end)):
                 raise PipelineError("Invalid CTC word timing.")
             timed.append({"word": word, "start": start, "end": end})
+            if len(score) == 1 and valid_score(score[0]):
+                timed[-1]["ctc_score"] = score[0]
             previous = end
             cursor += 1
         segments.append({"text": line, "start": timed[0]["start"], "end": previous, "words": timed})
@@ -865,6 +882,14 @@ def time_lyrics(vocals: Path, text: str | None, language: str, output: Path, cfg
         except (PipelineError, OSError, ValueError, TypeError) as exc:
             log(f"Forced Alignment failed. Falling back to Whisper: {exc}")
         else:
+            if transcript and not supplied:
+                for original, aligned in zip(transcript["segments"], segments):
+                    observed = original.get("words", [])
+                    if [w["word"].strip() for w in observed] == [w["word"] for w in aligned["words"]]:
+                        for old, new in zip(observed, aligned["words"]):
+                            score = old.get("whisper_probability")
+                            if valid_score(score):
+                                new["whisper_probability"] = score
             result = {"language": model_language, "segments": segments, "alignment_method": "Forced Alignment"}
             if supplied:
                 write_json(output, result)

@@ -109,6 +109,27 @@ class ProjectSchemaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project_data(self.data)
 
+    def test_model_scores_follow_word_alignment_and_draft_without_changing_lyrics(self):
+        self.word.update(whisper_probability=.9, ctc_score=.4)
+        write_json(self.path, self.data)
+        model = TimingEditor([self.line], 5)
+        model.apply_alignment((0, 0), (0, 0), [(0, 1, .83)])
+        self.assertEqual(model.lines[0]["words"][0]["ctc_score"], .83)
+        model.undo()
+        self.assertEqual(model.lines[0]["words"][0]["ctc_score"], .4)
+        model.redo()
+        draft = TimingDraft(self.path)
+        draft.write(model)
+        restored = draft.restore(TimingEditor([self.line], 5))
+        self.assertEqual(restored.lines, model.lines)
+        saved = restored.save(self.path, self.audio, self.root)
+        word = load_recording(saved / TRANSCRIPT)[0][0]["words"][0]
+        self.assertEqual((word["whisper_probability"], word["ctc_score"]), (.9, .83))
+        self.assertIn("Hello!", (saved / TRANSCRIPT).with_name("karaoke.lrc").read_text())
+        model.edit_text(0, 0, "word", "Changed")
+        for key in ("ctc_score", "whisper_probability"):
+            self.assertNotIn(key, model.lines[0]["words"][0])
+
     def test_edits_and_non_linear_mapping_keep_segment_boundaries(self):
         self.word["syllables"] = [dict(text="Hel", start=0, end=.25), dict(text="lo!", start=.25, end=1)]
         model = TimingEditor([self.line], 5)

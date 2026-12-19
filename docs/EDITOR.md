@@ -103,6 +103,20 @@ Word durations, pauses and line padding move together. Dragging stops at neighbo
 
 The entire fragment must fit before the next word and the end of the recording. A paste inside a long pause splits the destination line around the new lyrics. Existing words keep their timings. **Ctrl+Z** undoes the entire paste, including any split. Applied pastes are included in draft recovery and **Save copy**.
 
+## Model confidence
+
+Select a word, line or range in Editor. **Model confidence** appears below the word selector. For multiple words, each model shows its own average and coverage. For example, `Whisper 82.0% (3/5)` means Whisper scored three of the five selected words. The average excludes the other two.
+
+| Indicator | What it measures |
+| --- | --- |
+| Whisper | The recognizer's probability for the observed word. With supplied lyrics, only complete one-to-one matches receive a probability. |
+| CTC | The mean score of the letters aligned to the vocals by Forced Alignment. Letters in near silence contribute zero. |
+| Unavailable | No scores were saved for this selection. This is common in older projects and for newly typed words. |
+
+These scores describe different model outputs. Neither measures the accuracy of word boundaries. A confident word can still trigger **Sync checks**. Use [reviewed timings](#measure-word-timing-errors) to measure actual errors.
+
+Moving a word keeps its original observations. Replacing the word or pasting it at another position leaves the new word unscored. To obtain fresh CTC scores, select the fragment and use **Force align word**, **Force align line** or **Force align range**. This can change timings. Use **Undo** to restore the previous boundaries and scores, or **Save copy** to keep the result.
+
 ## Review and realign a fragment
 
 **Sync checks** shows the percentage of words that pass the editor's checks. The score is a heuristic. A word can pass even if the singer performed a different lyric at that time. The editor flags overlaps, invalid intervals, words outside their line, durations below 65 ms or above 2.5 seconds, and unusually quiet or late vocals. **Timing only** means the editor has no vocal waveform to compare yet.

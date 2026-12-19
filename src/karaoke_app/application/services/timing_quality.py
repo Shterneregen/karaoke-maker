@@ -1,5 +1,19 @@
-"""Review hints, not probabilities. An envelope sample represents 10 ms."""
+"""Independent model observations and timing checks. Each envelope sample spans 10 ms."""
 from math import ceil, isfinite
+
+from karaoke_app.core.confidence import model_scores
+
+
+def selection_confidence(lines, first, last):
+    observations = [model_scores(word) for i in range(first[0], last[0]+1)
+                    for j, word in enumerate(lines[i]["words"]) if first <= (i, j) <= last]
+    summaries = []
+    for key, name in (("whisper_probability", "Whisper"), ("ctc_score", "CTC")):
+        values = [item[key] for item in observations if key in item]
+        if values:
+            coverage = f" ({len(values)}/{len(observations)})" if len(observations) > 1 else ""
+            summaries.append(f"{name} {sum(values)/len(values):.1%}{coverage}")
+    return "   ·   ".join(summaries) or "Unavailable"
 
 
 def timing_issues(lines, duration, vocals=None):
