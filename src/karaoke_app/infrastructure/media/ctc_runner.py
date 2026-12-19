@@ -7,18 +7,22 @@ import torch
 import torchaudio
 
 
+def russian_files():
+    repo = "jonatasgrosman/wav2vec2-large-xlsr-53-russian"
+    # The safetensors conversion and its original vocabulary live in separate snapshots.
+    base = "2329100508896c6d9b157019803ab5601e6f3406"
+    weights = "ab9492f472b7de03e79117b4187ed7bf385af3e1"
+    return [(repo, "config.json", base), (repo, "vocab.json", base), (repo, "model.safetensors", weights)]
+
+
 def russian_model():
     from huggingface_hub import hf_hub_download
     from safetensors.torch import load_file
     from transformers import Wav2Vec2Config, Wav2Vec2ForCTC
 
-    repo = "jonatasgrosman/wav2vec2-large-xlsr-53-russian"
-    # The safetensors conversion and its original vocabulary live in separate snapshots.
-    base = "2329100508896c6d9b157019803ab5601e6f3406"
-    weights = "ab9492f472b7de03e79117b4187ed7bf385af3e1"
-    config = hf_hub_download(repo, "config.json", revision=base)
-    vocab = hf_hub_download(repo, "vocab.json", revision=base)
-    state = load_file(hf_hub_download(repo, "model.safetensors", revision=weights))
+    config, vocab, weights = [hf_hub_download(repo, name, revision=revision)
+                              for repo, name, revision in russian_files()]
+    state = load_file(weights)
     model = Wav2Vec2ForCTC(Wav2Vec2Config.from_json_file(config))
     # PyTorch 2.1 uses parametrizations for the convolution's weight normalization.
     if any("conv.parametrizations.weight" in key for key in model.state_dict()):
@@ -46,12 +50,16 @@ def emissions(model, audio, device):
     return torch.cat(chunks).log_softmax(-1)
 
 
+def language_bundle(language):
+    name = "WAV2VEC2_ASR_BASE_960H" if language == "en" else f"VOXPOPULI_ASR_BASE_10K_{language.upper()}"
+    return getattr(torchaudio.pipelines, name)
+
+
 def align(path, words, language, device, *, characters=False):
     if language == "ru":
         model, vocab = russian_model()
     elif language in ("en", "de", "es", "fr", "it"):
-        name = "WAV2VEC2_ASR_BASE_960H" if language == "en" else f"VOXPOPULI_ASR_BASE_10K_{language.upper()}"
-        bundle = getattr(torchaudio.pipelines, name)
+        bundle = language_bundle(language)
         model = bundle.get_model()
         vocab = {s.lower(): i for i, s in enumerate(bundle.get_labels())}
     else:

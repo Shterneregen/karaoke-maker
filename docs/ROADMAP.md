@@ -74,7 +74,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Require [schema v2](PROJECTS.md#transcript-format) and verify draft recovery and explicit version links.
 - [x] Retire Tkinter and ship only the PySide6 desktop interface.
 - [x] [Cancel generation and timing recalculation](CREATING.md#cancel-a-job) and clean up interrupted jobs.
-- [ ] Diagnose FFmpeg, processing environments, CUDA and model availability from Settings.
+- [x] [Diagnose FFmpeg, processing environments, CUDA and model availability](SETUP.md#system-diagnostics) from Settings.
 - [ ] Add cache and model storage controls, persistent UI preferences and diagnostic logs.
 - [ ] Test full-screen output on two physical monitors, including unplugging the selected display.
 - [ ] Compare Design previews with rendered clips for font sizing, fades and timing.

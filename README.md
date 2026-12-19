@@ -25,7 +25,7 @@ Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6. The de
 
 | Guide | What you can do |
 | --- | --- |
-| [Installation and settings](docs/SETUP.md) | Check dependencies, configure processing and troubleshoot setup. |
+| [Installation and settings](docs/SETUP.md) | Run [system diagnostics](docs/SETUP.md#system-diagnostics), configure processing and troubleshoot setup. |
 | [Create a project](docs/CREATING.md) | Use local audio or YouTube, [match a backing track in another key](docs/CREATING.md#external-instrumentals) and [choose an alignment language](docs/CREATING.md#lyrics-alignment). |
 | [Projects and versions](docs/PROJECTS.md) | Manage versions, [compare lyrics and timings](docs/EDITOR.md#compare-versions), [measure timing errors](docs/EDITOR.md#measure-word-timing-errors) and learn about [the schema v2 project format](docs/PROJECTS.md#transcript-format). |
 | [Editor 3.0](docs/EDITOR.md) | [Show beats and tempo](docs/EDITOR.md#beat-guides), [inspect model confidence](docs/EDITOR.md#model-confidence), [align syllables to vocals](docs/EDITOR.md#align-syllables-to-vocals), [edit syllables](docs/EDITOR.md#time-syllables), [find and replace lyrics](docs/EDITOR.md#find-and-replace), [mark sections](docs/EDITOR.md#section-markers), [copy a chorus](docs/EDITOR.md#copy-a-timed-fragment) and [shift a range](docs/EDITOR.md#move-a-word-range). |

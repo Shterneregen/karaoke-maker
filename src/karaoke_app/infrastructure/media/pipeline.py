@@ -133,6 +133,12 @@ def _find_python310_interpreter() -> str | None:
     return candidate if candidate else None
 
 
+def preferred_runtime(cuda_available: bool, cpu_installed: bool) -> str | None:
+    if cuda_available:
+        return "cuda"
+    return "cpu" if cpu_installed else None
+
+
 def detect_best_runtime(base_dir: Path) -> Path:
     cuda_python = base_dir / "runtimes" / "cuda" / "Scripts" / "python.exe"
     cpu_python = base_dir / "runtimes" / "cpu" / "Scripts" / "python.exe"
@@ -149,11 +155,9 @@ def detect_best_runtime(base_dir: Path) -> Path:
         except Exception:
             return False
 
-    if cuda_python.exists() and has_cuda(cuda_python):
-        return cuda_python
-
-    if cpu_python.exists():
-        return cpu_python
+    selected = preferred_runtime(cuda_python.exists() and has_cuda(cuda_python), cpu_python.exists())
+    if selected:
+        return cuda_python if selected == "cuda" else cpu_python
 
     raise PipelineError(
         "Python runtime not found. Expected runtimes/cuda/Scripts/python.exe "

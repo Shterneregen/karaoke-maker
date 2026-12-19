@@ -179,7 +179,7 @@ class Library(QWidget):
         self.player = PlayerPage(self.jobs, self.open_project, self.refresh, self.export.options)
         self.design = DesignPage(self.export, lambda: self.navigate(self.export))
         self.export.design_button.clicked.connect(lambda: self.navigate(self.design))
-        self.settings = SettingsPage(cfg, self.saved)
+        self.settings = SettingsPage(cfg, self.saved, self.pool)
         self.player.selected.connect(self.activate)
         self.export.selected.connect(self.activate)
         self.export.finished.connect(self.export_finished)
@@ -677,6 +677,7 @@ class Window(QWidget):
         self.library.design.release()
         self.library.design.canvas.shutdown()
         self.library.player.audience.stage.shutdown()
+        self.library.settings.close_diagnostics()
         self.library.pool.shutdown(wait=False, cancel_futures=True)
 
 

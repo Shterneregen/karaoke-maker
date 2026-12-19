@@ -54,6 +54,44 @@ class WorkflowTests(unittest.TestCase):
                 self.fail("Background job did not finish")
             time.sleep(.01)
 
+    def test_settings_diagnostics_snapshot_and_repeat(self):
+        from threading import Event
+        from karaoke_app.application.services import diagnostics
+
+        page = self.lib.settings
+        self.lib.navigate(page)
+        initial = load_config().whisper_model
+        release = Event()
+        snapshots = []
+
+        def probe(kind, options, stop):
+            snapshots.append(options)
+            release.wait(5)
+            return None
+
+        with patch.object(diagnostics, "check_tool", return_value="8.1"), \
+                patch.object(diagnostics, "check_runtime", side_effect=probe):
+            try:
+                page.whisper.setText("medium")
+                page.run_checks.click()
+                self.assertFalse(page.run_checks.isEnabled())
+                page.whisper.setText("tiny")
+            finally:
+                release.set()
+            self.wait(lambda: page.diagnostic_job)
+            self.assertEqual([opt.whisper for opt in snapshots], ["medium", "medium"])
+            self.assertTrue(page.results.isHidden())
+            self.assertIn("changed", page.summary.text())
+            page.run_checks.click()
+            self.wait(lambda: page.diagnostic_job)
+            self.assertTrue(page.run_checks.isEnabled())
+            self.assertTrue(page.results.isVisible())
+            self.assertEqual(page.results.item(0, 0).text(), "FFmpeg")
+            self.assertEqual(page.results.item(4, 1).text(), "Error")
+            page.device.setCurrentText("cpu")
+            self.assertTrue(page.results.isHidden())
+            self.assertEqual(load_config().whisper_model, initial)
+
     def test_project_actions_and_active_version(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox, QPushButton
 

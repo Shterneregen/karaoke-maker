@@ -25,6 +25,19 @@ For an existing installation, update the desktop dependencies from the project r
 .\runtimes\app_env\Scripts\python.exe -m pip install -r requirements_app.txt
 ```
 
+## System diagnostics
+
+Open **Settings** and select **Run diagnostics** under **System diagnostics**. The checks run in the background using the values currently shown in the audio settings. You can try different settings without saving them. Run the checks again after editing those fields.
+
+| Component | What the report checks |
+| --- | --- |
+| FFmpeg and FFprobe | Executable paths, versions, the ASS subtitle filter and the libx264 and AAC encoders used by MP4 export. |
+| CPU and CUDA runtimes | Python, PyTorch, TorchAudio, Demucs, faster-whisper and CTranslate2 imports in each environment. The CPU check also covers yt-dlp and librosa. A CPU-only installation can skip CUDA. |
+| GPU and generation | The GPU detected by PyTorch, the CUDA build, the runtime selected for generation and support for the requested Whisper compute type. With automatic device selection, CPU uses int8. |
+| Whisper, Demucs and alignment | Local files for the selected models. Automatic language selection checks every supported alignment language. Choosing one language narrows the check. Whisper mode skips alignment weights. |
+
+**Cached** means the expected files exist and are nonempty. Diagnostics do not download weights, run inference or verify file contents. **Not cached** means a model may need a download on first use. You only need the alignment model for the language you use. For an error, review the details in the last column and follow the [troubleshooting steps](#troubleshooting).
+
 ## Processing settings
 
 The project configuration in `config.json` uses automatic language detection, the `small` Whisper model, `htdemucs`, automatic device selection and `float16` compute precision. The CPU path falls back to `int8` when needed. Try `medium` for more accurate transcription if you can afford longer processing times. Changes apply to new jobs. Running jobs keep their original settings. See [lyrics alignment](CREATING.md#lyrics-alignment) for timing options.

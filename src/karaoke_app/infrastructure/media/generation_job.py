@@ -135,7 +135,7 @@ def scratch_directory():
     return TemporaryDirectory(dir=job.workspace if job else None)
 
 
-def _stop_tree(process):
+def stop_process_tree(process):
     if process.poll() is not None:
         return
     try:
@@ -167,7 +167,7 @@ def media_process(cmd, **kwargs):
         def watch():
             while not done.wait(.05):
                 if job.cancelled.is_set():
-                    _stop_tree(process)
+                    stop_process_tree(process)
                     return
 
         watcher = Thread(target=watch, name="media-cancellation", daemon=True)
@@ -178,7 +178,7 @@ def media_process(cmd, **kwargs):
             done.set()
             watcher.join()
             if process.poll() is None:
-                _stop_tree(process)
+                stop_process_tree(process)
                 process.wait()
     checkpoint()
 

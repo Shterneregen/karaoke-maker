@@ -1,13 +1,17 @@
 from copy import deepcopy
 
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QLineEdit, QTableWidget, QTableWidgetItem
+
+from karaoke_app.application.services.diagnostics import DiagnosticOptions, Diagnostics
 
 from karaoke_app.application.services import SettingsInput, SettingsService
 from .forms import FileField, Page, button, check, combo, row, section
 
 
 class SettingsPage(Page):
-    def __init__(self, cfg, saved):
+    def __init__(self, cfg, saved, pool):
         super().__init__("Settings", "Changes apply to new jobs. Running jobs keep their original settings.")
         self.cfg = cfg
         self.saved = saved
@@ -41,6 +45,110 @@ class SettingsPage(Page):
         folder.addRow("Output folder", self.output)
         self.content.addWidget(storage)
         self.content.addLayout(row(button("Save settings", self.save, True), self.status))
+
+        self.pool = pool
+        self.diagnostic_job = None
+        self.checked = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll_diagnostics)
+        self.reveal = QTimer(self)
+        self.reveal.setSingleShot(True)
+        self.reveal.timeout.connect(self.reveal_results)
+        diagnostics, checks = section("System diagnostics")
+        self.run_checks = button("Run diagnostics", self.start_diagnostics)
+        self.summary = QLabel("Check these settings without saving or downloading models.", wordWrap=True)
+        self.summary.setTextFormat(Qt.PlainText)
+        checks.addRow(self.run_checks, self.summary)
+        self.results = QTableWidget(0, 3)
+        self.results.setHorizontalHeaderLabels(["Component", "Status", "Details"])
+        self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.results.verticalHeader().hide()
+        self.results.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.results.setColumnWidth(0, 156)
+        self.results.setColumnWidth(1, 120)
+        self.results.setMinimumHeight(300)
+        self.results.setStyleSheet("""
+            QTableWidget {background:#191c28; gridline-color:#393949; selection-background-color:#513478}
+            QTableWidget::item {padding:5px}
+            QHeaderView::section {background:#292638; color:#dfd7ff; padding:6px; border:none}
+        """)
+        self.results.hide()
+        checks.addRow(self.results)
+        self.content.addWidget(diagnostics)
+        for field in (self.whisper, self.language):
+            field.textChanged.connect(self.invalidate_checks)
+        for field in (self.demucs, self.device, self.compute, self.alignment):
+            field.currentTextChanged.connect(self.invalidate_checks)
+
+    def options(self):
+        return DiagnosticOptions(self.whisper.text().strip() or "small",
+                                 self.demucs.currentText().strip() or "htdemucs",
+                                 self.language.text().strip() or "en", self.alignment.currentText(),
+                                 self.device.currentText().strip() or "auto",
+                                 self.compute.currentText().strip() or "float16")
+
+    def invalidate_checks(self):
+        if self.checked and self.checked != self.options():
+            self.results.hide()
+            self.summary.setText("Settings changed. Run diagnostics again.")
+            self.checked = None
+
+    def start_diagnostics(self):
+        if self.diagnostic_job:
+            return
+        self.run_checks.setEnabled(False)
+        self.results.hide()
+        self.checked = None
+        self.diagnostic_job = Diagnostics(self.pool, self.options())
+        self.timer.start(150)
+        self.poll_diagnostics()
+
+    def poll_diagnostics(self):
+        job = self.diagnostic_job
+        pending = job.pending()
+        if pending:
+            self.summary.setText("Checking " + ", ".join(pending) + "...")
+            return
+        self.timer.stop()
+        self.diagnostic_job = None
+        self.run_checks.setEnabled(True)
+        self.checked = job.options
+        if self.checked != self.options():
+            self.invalidate_checks()
+            return
+        try:
+            rows = job.results()
+        except Exception as exc:
+            self.summary.setText(f"Could not read diagnostics. {exc}")
+            return
+        issues = sum(item.status in ("Missing", "Error", "Unavailable") for item in rows)
+        downloads = sum(item.status == "Not cached" for item in rows)
+        self.summary.setText(f"{len(rows)} checks finished. Issues: {issues}. Models not cached: {downloads}.")
+        self.results.setRowCount(len(rows))
+        colors = {"OK": "#76e5b4", "Cached": "#76e5b4", "Optional": "#b9bfd2",
+                  "Info": "#b9bfd2", "Not cached": "#ffd580", "Unavailable": "#ffd580"}
+        for index, result in enumerate(rows):
+            for column, value in enumerate((result.name, result.status, result.detail)):
+                item = QTableWidgetItem(value)
+                item.setToolTip(value)
+                if column == 1:
+                    item.setForeground(QColor(colors.get(value, "#ff93a5")))
+                self.results.setItem(index, column, item)
+        self.results.show()
+        # Wait for the scroll area's layout pass before revealing the new rows.
+        self.reveal.start(0)
+
+    def reveal_results(self):
+        self.results.resizeRowsToContents()
+        self.results.scrollToTop()
+        if self.results.isVisible():
+            self.ensureWidgetVisible(self.results)
+
+    def close_diagnostics(self):
+        self.timer.stop()
+        if self.diagnostic_job:
+            self.diagnostic_job.close()
 
     def save(self):
         data = SettingsInput(
