@@ -12,8 +12,8 @@ for planned work. Open roadmap items describe proposals, not existing behavior.
 - Target Windows 11. The installer uses Python 3.10, FFmpeg and separate environments
   under `runtimes`. Run desktop tools from `app_env`. Let the runtime selector choose
   the CPU or CUDA environment for ML jobs. Keep CPU-only installations usable.
-- Use `.\run_qt.bat` for the PySide6 UI and `.\run_app.bat` for classic Tkinter.
-  Both use `src/karaoke_app/__main__.py`. The Qt launcher passes `--qt`.
+- Use `.\run_app.bat` or `.\KaraokeMaker.exe` for PySide6. Append `--classic` for Tkinter.
+  Both use `src/karaoke_app/__main__.py`. Keep `.\run_qt.bat` and `--qt` as compatible shortcuts.
   Keep the entry point, launchers and `build_exe.bat` consistent when changing startup.
 - Keep personal settings, API keys, generated media, caches, runtimes and build outputs
   out of commits. Check changes to the tracked `config.json` before staging.

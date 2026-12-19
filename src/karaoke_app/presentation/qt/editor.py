@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QListWidget, QMessageBox, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingDraft, TimingEditor, display_time
+from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingDraft, TimingEditor, display_time, parse_time
 from karaoke_app.application.services.timing_quality import selection_confidence, timing_issues
 from karaoke_app.infrastructure.media.fragment import align_fragment, align_syllables
 from karaoke_app.infrastructure.media.instrumental import analyze_beats
@@ -296,6 +296,14 @@ class Editor(QWidget):
         self.preview_button = button("▶  Preview selection", self.preview)
         self.preview_button.setEnabled(False)
         actions.addWidget(self.preview_button)
+        self.timing_menu = button("Shift", lambda: None)
+        menu = QMenu(self.timing_menu)
+        for ms in (-250, -50, 50, 250):
+            menu.addAction(f"{ms:+d} ms", lambda checked=False, offset=ms: self.nudge(offset))
+        menu.addSeparator()
+        menu.addAction("Enter start and end…", self.enter_times)
+        self.timing_menu.setMenu(menu)
+        actions.addWidget(self.timing_menu)
         self.apply_button = button("Apply timing", lambda: self.change(self.start.value(), self.end.value()), True)
         actions.addWidget(self.apply_button)
         self.shift_button = button("Shift range", lambda: self.shift_range(self.offset.value()), True)
@@ -723,6 +731,7 @@ class Editor(QWidget):
             control.setEnabled(not range_selected)
         self.adjust.setVisible(not range_selected)
         self.apply_button.setVisible(not range_selected)
+        self.timing_menu.setVisible(not range_selected)
         for control in (self.offset_label, self.offset, self.shift_button):
             control.setVisible(range_selected)
         issues = [reason for key, reason in self.timeline.issues.items() if first <= key <= last]
@@ -1191,6 +1200,23 @@ class Editor(QWidget):
             self.edited()
             self.select(*selection)
             self.status.setText("Lyrics updated. Ctrl+Z to undo.")
+
+    def nudge(self, ms):
+        self.change(round(self.start.value() + ms/1000, 3), round(self.end.value() + ms/1000, 3))
+
+    def enter_times(self):
+        current = f"{display_time(self.start.value())}  {display_time(self.end.value())}"
+        value, accepted = QInputDialog.getText(self, "Apply timing",
+                                               "Start and end in seconds or mm:ss.sss, separated by a space",
+                                               text=current)
+        if not accepted:
+            return
+        try:
+            start, end = map(parse_time, value.split())
+        except (ValueError, OverflowError):
+            self.status.setText("Enter two times, for example 01:10.000 01:12.500.")
+            return
+        self.change(start, end)
 
     def change(self, start, end):
         try:

@@ -8,10 +8,10 @@ On **Windows 11**, install Git, Python 3.10 and FFmpeg. Make sure `ffmpeg` and `
 
 ```powershell
 .\install.bat
-.\run_qt.bat
+.\run_app.bat
 ```
 
-Use `.\run_qt.bat` for subsequent launches. The PySide6 desktop preview supports CPU processing and optional NVIDIA CUDA acceleration. The [classic interface](docs/CLASSIC.md) is available through `.\run_app.bat`.
+Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6 by default. The desktop app supports CPU processing and optional NVIDIA CUDA acceleration. Add `--classic` to either command for the [Tkinter interface](docs/CLASSIC.md). The previous `.\run_qt.bat` shortcut still works.
 
 ## Make your first karaoke track
 
@@ -31,7 +31,7 @@ Use `.\run_qt.bat` for subsequent launches. The PySide6 desktop preview supports
 | [Editor 3.0](docs/EDITOR.md) | [Show beats and tempo](docs/EDITOR.md#beat-guides), [inspect model confidence](docs/EDITOR.md#model-confidence), [align syllables to vocals](docs/EDITOR.md#align-syllables-to-vocals), [edit syllables](docs/EDITOR.md#time-syllables), [find and replace lyrics](docs/EDITOR.md#find-and-replace), [mark sections](docs/EDITOR.md#section-markers), [copy a chorus](docs/EDITOR.md#copy-a-timed-fragment) and [shift a range](docs/EDITOR.md#move-a-word-range). |
 | [Player and mixer](docs/PLAYER.md) | Mix vocals and backing, enter full screen and send lyrics to another display. |
 | [Design and export](docs/DESIGN_AND_EXPORT.md) | Choose [lyrics layout and highlighting](docs/DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting), save templates and export MP4 or ASS. |
-| [Classic interface](docs/CLASSIC.md) | Follow the Tkinter workflow for generation, playback and editing. |
+| [Classic interface](docs/CLASSIC.md) | Follow the Tkinter workflow or [find the equivalent PySide6 controls](docs/UI_PARITY.md). |
 | [Development and builds](docs/DEVELOPMENT.md) | Explore the source, run [synchronization regressions](docs/DEVELOPMENT.md#synchronization-regressions) and build `KaraokeMaker.exe`. |
 | [Contributor guide](AGENTS.md) | Review shared rules for contributors and coding assistants. |
 | [Roadmap](docs/ROADMAP.md) | Check completed features and planned milestones. |

@@ -70,7 +70,7 @@ See the [README](../README.md) for setup and usage.
 
 ## Next milestone — v1.0 · Prepare a stable Windows release
 
-- [ ] Verify feature parity with the classic UI and make PySide6 the default in `run_app.bat` and the EXE.
+- [x] [Verify feature parity with the classic UI](UI_PARITY.md) and make PySide6 the default in `run_app.bat` and the EXE.
 - [ ] Test migration and recovery of older projects before retiring Tkinter.
 - [ ] Add generation cancellation and clean up interrupted jobs.
 - [ ] Diagnose FFmpeg, processing environments, CUDA and model availability from Settings.

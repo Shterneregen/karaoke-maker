@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#documentation)
 
-Launch the Tkinter interface with `.\run_app.bat`. For PySide6, see [Create a project](CREATING.md).
+Launch the Tkinter interface with `.\run_app.bat --classic` or `.\KaraokeMaker.exe --classic`. Both launchers use PySide6 by default. See the [workflow comparison](UI_PARITY.md) for the corresponding controls in PySide6.
 
 ## Create and play a local project
 

@@ -24,7 +24,7 @@ Supplied lyrics keep their wording and order. Blank lines are skipped. Choose **
 
 ## Generate and review
 
-Enter an optional project name and click **Create karaoke**. The first run may download model weights. Stay on the page with **Open in editor when ready** checked to [review the timing](EDITOR.md). You can also reopen the result in [Projects](PROJECTS.md).
+Enter an optional project name. Enable **Open when ready** and choose **Editor** or **Player**. Click **Create karaoke** and stay on this page to open the result automatically. The first run may download model weights. You can also use **Open in editor**, **Open in player** or [Projects](PROJECTS.md) after generation.
 
 For `Song.txt`, automatic removal creates a `Song` project and an external track creates `Song - Instrumental`. Both modes retain the original YouTube video ID for export when a link is used.
 

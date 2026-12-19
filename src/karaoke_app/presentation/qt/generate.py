@@ -34,12 +34,13 @@ class GenerationJobs:
         if not result.started:
             return
         self.active = page
-        self.auto_open = page.auto.isChecked()
+        self.auto_open = page.destination.currentText() if page.auto.isChecked() else None
         page.log.clear()
         page.bar.setRange(0, 0)
         page.inputs.setEnabled(False)
         page.create.setEnabled(False)
         page.open.setEnabled(False)
+        page.play.setEnabled(False)
         page.folder.setEnabled(False)
         self.timer.start(100)
 
@@ -101,6 +102,7 @@ class GenerationJobs:
         page.project = project
         page.status.setText(f"Saved to {project}")
         page.open.setEnabled(True)
+        page.play.setEnabled(True)
         page.folder.setEnabled(True)
         self.completed(page, self.auto_open)
 
@@ -126,7 +128,7 @@ def recording(value, label):
 
 
 class NewProjectPage(Page):
-    def __init__(self, jobs, open_project):
+    def __init__(self, jobs, open_project, open_player):
         super().__init__("New Project", "Choose a recording or reuse the timings of an existing project.")
         self.inputs, self.form = section("Source")
         self.inputs.setMaximumWidth(1050)
@@ -146,7 +148,9 @@ class NewProjectPage(Page):
         self.language.setToolTip("Forced Alignment supports en, ru, de, es, fr and it. Other languages use Whisper.")
         self.model = combo(["htdemucs", "mdx_extra"], editable=True)
         self.advanced = check("Advanced settings", False)
-        self.auto = check("Open in editor when ready")
+        self.auto = check("Open when ready")
+        self.destination = combo(["Editor", "Player"])
+        self.auto.toggled.connect(self.destination.setEnabled)
         self.form.addRow("Original song", self.original)
         self.form.addRow("Project name", self.title)
         sources = row(self.remove_vocals, self.external)
@@ -160,14 +164,16 @@ class NewProjectPage(Page):
         self.form.addRow("Song language", self.language)
         self.form.addRow(self.advanced)
         self.form.addRow("Demucs model", self.model)
-        self.form.addRow(self.auto)
+        self.form.addRow(self.auto, self.destination)
 
         self.create = button("Create karaoke", lambda: jobs.start(self), True)
         self.open = button("Open in editor", lambda: open_project(self.transcript))
+        self.play = button("Open in player", lambda: open_player(self.transcript))
+        self.play.setEnabled(False)
         self.folder = button("Open output folder", lambda: open_local(self, self.project))
         self.open.setEnabled(False)
         self.folder.setEnabled(False)
-        actions = row(self.create, self.open, self.folder)
+        actions = row(self.create, self.open, self.play, self.folder)
         actions.addStretch()
         self.content.addLayout(actions)
         self.bar = QProgressBar(value=0)

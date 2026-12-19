@@ -174,7 +174,7 @@ class Library(QWidget):
         self.editor_page = QWidget()
         QVBoxLayout(self.editor_page).setContentsMargins(0, 0, 0, 0)
         self.jobs = GenerationJobs(cfg, self.completed)
-        self.generate = NewProjectPage(self.jobs, self.open_project)
+        self.generate = NewProjectPage(self.jobs, self.open_project, self.open_player)
         self.export = ExportPage(cfg.output_dir, self.open_project)
         self.player = PlayerPage(self.jobs, self.open_project, self.refresh, self.export.options)
         self.design = DesignPage(self.export, lambda: self.navigate(self.export))
@@ -331,13 +331,20 @@ class Library(QWidget):
         self.export.output = cfg.output_dir
         self.refresh()
 
+    def open_player(self, path):
+        self.activate(path)
+        self.navigate(self.player)
+
     def completed(self, page, auto_open):
         self.refresh()
         # A background job must not replace a project currently being edited or played.
         if page.isVisible() or not self.active_path:
             self.activate(page.transcript)
         if auto_open and page.isVisible():
-            self.open_project(page.transcript)
+            if auto_open == "Player":
+                self.open_player(page.transcript)
+            else:
+                self.open_project(page.transcript)
 
     def browse(self, folder=False):
         if folder:

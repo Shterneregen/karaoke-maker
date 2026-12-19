@@ -10,6 +10,16 @@ from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.helpers import read_json, write_json
 
 
+def close_editor(editor):
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    editor.model.history.clear()
+    editor.leave()
+    editor.close()
+    editor.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "Requires the app environment")
 class EditorTests(unittest.TestCase):
     def test_drag_range_offset_and_reopen(self):
@@ -85,9 +95,7 @@ class EditorTests(unittest.TestCase):
                 self.assertEqual(read_json(path)["lines"], lines)
                 self.assertIn("[00:03.17] C D", editor.path.with_name("karaoke.lrc").read_text())
             finally:
-                editor.model.history.clear()
-                editor.leave()
-                editor.close()
+                close_editor(editor)
 
     def test_edit_lyrics_recover_and_export(self):
         from PySide6.QtMultimedia import QMediaPlayer
@@ -138,9 +146,7 @@ class EditorTests(unittest.TestCase):
                             self.assertIn("Three!", lrc)
                             self.assertEqual(read_json(path), project_data({"lines": [line]}))
                     finally:
-                        editor.model.history.clear()
-                        editor.leave()
-                        editor.close()
+                        close_editor(editor)
                         app.processEvents()
 
     def test_vocal_boundaries_follow_alignment(self):
@@ -219,9 +225,7 @@ class EditorTests(unittest.TestCase):
                         editor.revert()
                         self.assertFalse(editor.draft.path.exists())
                 finally:
-                    editor.model.history.clear()
-                    editor.leave()
-                    editor.close()
+                    close_editor(editor)
 
     def test_drag_undo_and_save_copy(self):
         from PySide6.QtCore import Qt, QPoint
@@ -299,6 +303,4 @@ class EditorTests(unittest.TestCase):
                 self.assertEqual(read_json(path), project_data({"lines": [line]}))
                 self.assertEqual(read_json(editor.path)["lines"][0]["words"][0]["end"], 2.8)
             finally:
-                editor.model.history.clear()
-                editor.leave()
-                editor.close()
+                close_editor(editor)

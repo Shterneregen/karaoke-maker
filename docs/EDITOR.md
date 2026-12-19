@@ -80,6 +80,8 @@ Weak or incomplete matches and results that would leave a syllable shorter than 
 
 ## Adjust timings
 
+Use **Shift** to move a line or word by ±50 or ±250 ms. **Shift → Enter start and end** accepts two times separated by a space, such as `01:10.000 01:12.500`. Both actions apply immediately and respect **Adjust neighbors**.
+
 - Select a line in the lyrics panel or click a word on the timeline. Drag the middle of a block to move it, or drag an edge to resize it. Moving a line moves its words with it. For precise changes, enter the start and end in seconds and click **Apply timing**. **Adjust neighbors** allows adjacent intervals to shrink.
 - Scroll over the timeline to zoom around the pointer. Hold **Shift** while scrolling to pan. **Reset** restores the 12-second view.
 - Use **Prev** and **Next** to step through lines. Set playback speed from 0.5× to 2× and click **Preview selection** to audition the timing fields before applying them. Enable **Loop preview** to repeat. **Space** pauses playback or resumes normal playback at the selected speed. Preview speed does not affect the exported song.

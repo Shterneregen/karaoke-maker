@@ -19,8 +19,10 @@ The installer creates separate environments for the desktop app and CPU processi
 
 | Interface | PowerShell command |
 | --- | --- |
-| PySide6 desktop preview | `.\run_qt.bat` |
-| Classic Tkinter | `.\run_app.bat` |
+| PySide6 (default) | `.\run_app.bat` or `.\KaraokeMaker.exe` |
+| Classic Tkinter | `.\run_app.bat --classic` or `.\KaraokeMaker.exe --classic` |
+
+The existing `.\run_qt.bat` launcher and `--qt` option still select PySide6. [Rebuild the executable](DEVELOPMENT.md#building-an-executable) after updating the source. Older builds retain their original default interface.
 
 For an existing installation, update the desktop dependencies from the project root.
 

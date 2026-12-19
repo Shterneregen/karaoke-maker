@@ -13,7 +13,14 @@ if not exist "%APP_PYTHON%" (
     exit /b 1
 )
 
-"%APP_PYTHON%" "src\karaoke_app\__main__.py"
+if not "%~1"=="--classic" (
+    "%APP_PYTHON%" -c "from PySide6 import QtWidgets, QtMultimedia, QtSvg" || (
+        echo Update the app environment with create_app_env.bat or use run_app.bat --classic.
+        pause
+        exit /b 1
+    )
+)
+"%APP_PYTHON%" "src\karaoke_app\__main__.py" %*
 set "RESULT=%ERRORLEVEL%"
 if not "%RESULT%"=="0" pause
 exit /b %RESULT%

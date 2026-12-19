@@ -31,11 +31,20 @@ class WorkflowTests(unittest.TestCase):
         self.window.setAttribute(Qt.WA_DontShowOnScreen)
         self.window.show()
         self.lib = self.window.library
-        self.addCleanup(self.window.close)
+        self.addCleanup(self.close_window)
         self.project = self.root / "song"
         self.path = self.project / "transcript/karaoke.words.json"
         self.path.parent.mkdir(parents=True)
         write_json(self.path, {"lines": [], "reference_id": "abcdefghijk"})
+
+    def close_window(self):
+        from PySide6.QtCore import QEvent
+
+        # These tests pump events without app.exec(). Release native media objects
+        # on the GUI thread before the next test constructs another window.
+        self.window.close()
+        self.window.deleteLater()
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
 
     def wait(self, busy):
         deadline = time.monotonic() + 5
@@ -734,6 +743,45 @@ class WorkflowTests(unittest.TestCase):
             self.wait(lambda: self.lib.jobs.active)
         self.assertIn("Invalid backing", page.status.text())
         self.assertTrue(page.create.isEnabled())
+
+    def test_open_generated_project_in_player(self):
+        page = self.lib.generate
+        self.lib.navigate(page)
+        self.make_recording()
+        page.original.edit.setText("https://youtu.be/abcdefghijk")
+        page.destination.setCurrentText("Player")
+        self.assertFalse(page.play.isEnabled())
+        with patch("karaoke_app.application.services.generation_service.generate_pair", return_value=self.project):
+            page.create.click()
+            page.destination.setCurrentText("Editor")
+            self.wait(lambda: self.lib.jobs.active)
+        self.assertIs(self.lib.stack.currentWidget(), self.lib.player)
+        self.assertEqual(self.lib.player.path, self.path)
+        self.assertIsNone(self.window.editor)
+        self.wait(lambda: self.lib.player.media.duration() == 0)
+        self.lib.navigate(page)
+        page.play.click()
+        self.assertIs(self.lib.stack.currentWidget(), self.lib.player)
+        self.wait(lambda: self.lib.player.media.duration() == 0)
+
+    def test_classic_timing_actions_on_qt_editor(self):
+        self.make_recording()
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        actions = {a.text(): a for a in editor.timing_menu.menu().actions()}
+        actions["+250 ms"].trigger()
+        self.assertEqual(editor.model.lines[0]["start"], .25)
+        editor.select(0, 0)
+        actions["-50 ms"].trigger()
+        self.assertEqual(editor.model.lines[0]["words"][0]["start"], .2)
+        with patch("PySide6.QtWidgets.QInputDialog.getText", return_value=("00:00.150 00:01.100", True)):
+            editor.enter_times()
+        self.assertEqual((editor.start.value(), editor.end.value()), (.15, 1.1))
+        for _ in range(3):
+            editor.undo.click()
+        self.assertFalse(editor.model.history)
+        self.assertEqual(editor.model.lines[0]["start"], 0)
 
     def test_local_generation_and_editor_export(self):
         page = self.lib.generate

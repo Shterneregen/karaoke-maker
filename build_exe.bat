@@ -7,7 +7,7 @@ if not exist "%APP_PYTHON%" (
     goto failed
 )
 
-"%APP_PYTHON%" -c "import PyInstaller, pygame, requests, tkinterdnd2" || (
+"%APP_PYTHON%" -c "import PyInstaller, pygame, requests, tkinterdnd2; from PySide6 import QtWidgets, QtMultimedia, QtSvg" || (
     echo Missing build dependencies. Run create_app_env.bat first.
     goto failed
 )
