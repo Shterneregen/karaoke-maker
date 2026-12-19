@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import read_json
 from karaoke_app.core.syllables import suggest_syllables
-from .pipeline import _ctc_times, _detect_device, _forced_segments, _run, detect_best_runtime, get_app_dir
+from .pipeline import _ctc_times, _detect_device, _forced_segments, _run, _whisper, detect_best_runtime, get_app_dir
 
 
 def timing_maps(folder):
@@ -34,6 +34,32 @@ def convert_time(t, maps):
             ratio = (t - src[i-1]) / (src[i] - src[i-1])
             t = dst[i-1] + ratio * (dst[i] - dst[i-1])
     return t
+
+
+def recognize_vocals(path, vocals, cfg):
+    """Read independent Whisper observations without writing to the project."""
+    maps = timing_maps(path.parent.parent / "alignment")
+    forward = [(src, dst) for dst, src in reversed(maps)]
+    language = read_json(path).get("language") or cfg.language
+    python = detect_best_runtime(get_app_dir())
+
+    def log(_):
+        pass
+
+    device, compute = _detect_device(cfg, python, log)
+    with TemporaryDirectory() as work:
+        data = _whisper(vocals, language, Path(work) / "review.json", cfg, python, device, compute, log)
+    observations = []
+    for segment in data["segments"]:
+        for word in segment.get("words", []):
+            token = word["word"].strip()
+            if len(token.split()) != 1 or not 0 <= word["start"] <= word["end"]:
+                continue
+            midpoint = (word["start"] + word["end"]) / 2
+            observations.append((convert_time(midpoint, forward), token))
+    if not observations:
+        raise ValueError("Whisper returned no timed words.")
+    return observations
 
 
 def _align_audio(path, vocals, words, start, end, cfg, *, characters=False):

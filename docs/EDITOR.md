@@ -103,6 +103,15 @@ Word durations, pauses and line padding move together. Dragging stops at neighbo
 
 The entire fragment must fit before the next word and the end of the recording. A paste inside a long pause splits the destination line around the new lyrics. Existing words keep their timings. **Ctrl+Z** undoes the entire paste, including any split. Applied pastes are included in draft recovery and **Save copy**.
 
+## Review missing and repeated words
+
+1. Open **Lyrics → Review missing and repeated words**. The editor checks adjacent repeats within each line, ignoring case and punctuation. Repeated chorus lines are kept separate.
+2. Select **Compare with vocals** to run Whisper on the isolated vocals. The editor uses the project's timing maps and compares the recognized words with the current draft. It reuses recognition results while the same recording and settings remain open. If the project has no vocal stem, only text checks are available.
+3. Check the line number, time and **Before** and **After** text. Select one suggestion and click **Apply selected change** to edit the draft. The editor adjusts nearby word timings. **Cancel** closes the preview without editing lyrics.
+4. Listen to the result. Use **Ctrl+Z** to undo or **Ctrl+Y** to redo. Reopen the review for another suggestion. **Save copy** creates a linked version and preserves the original.
+
+Whisper can miss intentional repeats or hear extra words in backing vocals. The review suggests insertions of up to three words next to matching lyrics. It skips substitutions, lines without matching timed words and differences caused solely by splitting or joining words. A suggestion is a prompt to listen to that passage.
+
 ## Model confidence
 
 Select a word, line or range in Editor. **Model confidence** appears below the word selector. For multiple words, each model shows its own average and coverage. For example, `Whisper 82.0% (3/5)` means Whisper scored three of the five selected words. The average excludes the other two.

@@ -24,6 +24,7 @@ from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from .timeline import Timeline, aligned_vocals, envelope
 from .forms import button
 from .find_replace import FindReplaceDialog
+from .lyric_review import LyricReviewDialog
 from .compare_versions import CompareVersionsDialog
 from .design_canvas import DesignCanvas
 
@@ -86,6 +87,7 @@ class Editor(QWidget):
         self.marks = None
         self.alignment = None
         self.revision = 0
+        self.vocal_review = None
         self.vocals = next((path.parent.parent / "stems").rglob("vocals.wav"), None)
         self.player = QMediaPlayer(self)
         self.sound = QAudioOutput(self)
@@ -170,6 +172,7 @@ class Editor(QWidget):
         self.copied_fragment = None
         menu.addAction("Find and replace…\tCtrl+H", self.find_replace)
         menu.addAction("Compare versions…", self.compare_versions)
+        menu.addAction("Review missing and repeated words…", self.review_words)
         self.find_shortcut = QShortcut("Ctrl+H", self)
         self.find_shortcut.activated.connect(self.find_replace)
         menu.addSeparator()
@@ -1083,6 +1086,18 @@ class Editor(QWidget):
             self.selection_info()
             self.show_parts.setChecked(True)
             self.status.setText("Syllables updated. Ctrl+Z to undo.")
+
+    def review_words(self):
+        if self.timeline.drag or self.alignment:
+            self.status.setText("Finish dragging or alignment before reviewing lyrics.")
+            return
+        self.pause_range()
+        dialog = LyricReviewDialog(self)
+        if dialog.exec() and dialog.selection is not None:
+            self.edited()
+            self.select(*dialog.selection)
+            self.status.setText("Lyrics updated. Ctrl+Z to undo.")
+        dialog.deleteLater()
 
     def find_replace(self):
         if self.timeline.drag:

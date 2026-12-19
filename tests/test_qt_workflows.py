@@ -281,6 +281,43 @@ class WorkflowTests(unittest.TestCase):
         finally:
             editor.undo.click()
 
+    def test_lyric_suggestions_require_explicit_confirmation(self):
+        from karaoke_app.presentation.qt.lyric_review import LyricReviewDialog
+
+        self.make_recording()
+        write_json(self.path, {"lines": [dict(text="Go go", start=0, end=1, words=[
+            dict(word="Go", start=0, end=.5), dict(word="go", start=.5, end=1)])]})
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        before = self.path.read_bytes()
+        dialog = LyricReviewDialog(editor)
+        self.assertEqual(dialog.results.count(), 1)
+        self.assertFalse(dialog.apply_button.isEnabled())
+        dialog.results.setCurrentRow(0)
+        dialog.reject()
+        self.assertFalse(editor.model.history)
+        worker = "karaoke_app.presentation.qt.lyric_review.recognize_vocals"
+        with patch(worker, return_value=[(.1, "Go"), (.4, "and"), (.7, "go")]) as recognize:
+            dialog = LyricReviewDialog(editor)
+            dialog.scan.click()
+            self.wait(lambda: dialog.job is not None)
+            self.assertIn("Go and go", dialog.results.item(0).text())
+            dialog.results.setCurrentRow(0)
+            self.assertFalse(editor.model.history)
+            dialog.apply_button.click()
+            self.assertEqual(editor.model.lines[0]["text"], "Go and go")
+            editor.model.undo()
+            self.assertEqual(editor.model.lines[0]["text"], "Go go")
+            dialog = LyricReviewDialog(editor)
+            dialog.scan.click()
+            editor.revision += 1
+            self.wait(lambda: dialog.job is not None)
+            self.assertIn("changed", dialog.status.text())
+            recognize.assert_called_once()
+            dialog.reject()
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_find_replace_preview_selection_and_save(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
