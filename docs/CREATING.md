@@ -32,6 +32,8 @@ For `Song.txt`, automatic removal creates a `Song` project and an external track
 
 KaraokeMaker converts the backing track with FFmpeg and matches pitch patterns using chroma features and dynamic time warping. The new project includes the backing WAV, lyrics and alignment data.
 
+Automatic synchronization compares all 12 pitch shifts on a coarse timeline before matching the full tracks. When one shift clearly improves the match, the aligner uses it to account for a backing track in another key. It leaves the audio pitch unchanged. The estimated shift from reference to backing appears in `alignment/alignment_report.json` as `pitch_shift_semitones`. Ambiguous matches use zero. This works best with the same section order, even if the intro or tempo differs. Reordered verses and missing choruses still need manual review.
+
 Check the timing by ear, especially when sections repeat or the arrangement changes. The first
 run can take longer while the CPU environment compiles audio routines. Both tracks must be
 between 3 seconds and 10 minutes long. There is also a limit of 16 million frame pairs.
@@ -40,11 +42,11 @@ between 3 seconds and 10 minutes long. There is also a limit of 16 million frame
 
 Select **Settings > Lyrics alignment** and click **Save settings**. The choice applies to new songs and recalculation.
 
-- **Automatic** uses Wav2Vec2 CTC for Russian and English. With automatic language detection, predominantly Russian lyrics can go straight to alignment. For other scripts, Whisper can identify the language first.
-- **Forced Alignment** also treats Latin ASCII lyrics as English when the language is set to auto. Set the song language explicitly for other languages.
+- **Automatic** and **Forced Alignment** support English (`en`), Russian (`ru`), German (`de`), Spanish (`es`), French (`fr`) and Italian (`it`). Select **Song language** explicitly to skip language detection when supplying lyrics.
+- With **Auto**, predominantly Russian lyrics can go straight to alignment. For other supplied lyrics Whisper identifies the language first, including when the text uses only ASCII letters.
 - **Whisper** uses the original transcript matching algorithm without loading a CTC model.
 
-The first alignment may download model weights. Russian uses jonatasgrosman/wav2vec2-large-xlsr-53-russian and English uses TorchAudio WAV2VEC2_ASR_BASE_960H. Unsupported languages and model failures fall back to Whisper. Check the generation log or the `alignment_method` field in `karaoke.words.json` for the method used.
+The first alignment may download model weights for each language. Russian uses jonatasgrosman/wav2vec2-large-xlsr-53-russian, English uses TorchAudio WAV2VEC2_ASR_BASE_960H and the other four languages use their respective VoxPopuli models. Generation falls back to Whisper for unsupported languages and model failures. Check the generation log or the `alignment_method` field in `karaoke.words.json` for the method used.
 
 ## YouTube audio cache
 

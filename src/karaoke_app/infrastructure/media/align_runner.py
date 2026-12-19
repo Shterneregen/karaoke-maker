@@ -11,6 +11,38 @@ RATE = 11025
 HOP = 1024
 
 
+def detect_beats(path, output):
+    """Keep the original time origin, including silence before the first beat."""
+    duration = librosa.get_duration(path=path)
+    if not 3 <= duration <= 600:
+        raise ValueError("Beat analysis requires 3 seconds to 10 minutes of audio.")
+    samples, _ = librosa.load(path, sr=RATE, mono=True)
+    _, beats = librosa.beat.beat_track(y=samples, sr=RATE, hop_length=128, units="time")
+    result = {}
+    if len(beats) >= 4:
+        result = {"bpm": round(60 / float(np.median(np.diff(beats))), 1), "beats": beats.tolist()}
+    output.write_text(json.dumps(result), encoding="utf-8")
+
+
+def transpose_for_match(x, y):
+    """Compare all pitch rotations on a bounded coarse path before full DTW."""
+    # Keep short tracks at full resolution. Limit long tracks to 240 frames per side.
+    stride = max(1, (max(x.shape[1], y.shape[1])+239)//240)
+    left, right = x[:, ::stride], y[:, ::stride]
+    costs = []
+    for semitones in range(12):
+        distance = librosa.sequence.dtw(
+            X=np.roll(left, semitones, axis=0), Y=right, metric="euclidean",
+            weights_add=np.array([0., .18, .18]), backtrack=False,
+        )
+        costs.append(float(distance[-1, -1]))
+    best, second = sorted(range(12), key=costs.__getitem__)[:2]
+    # Prefer the original key when repeated chords give several similar matches.
+    if costs[best] >= .85 * costs[0] or costs[best] >= .95 * costs[second]:
+        return 0
+    return best if best <= 6 else best - 12
+
+
 def features(path):
     duration = librosa.get_duration(path=path)
     if not 3 <= duration <= 600:
@@ -32,6 +64,10 @@ def align(reference, target, folder):
 
     # Penalize insertions and deletions so repeated chords do not dominate the path.
     print("Matching the two performances...", flush=True)
+    shift = transpose_for_match(x, y)
+    if shift:
+        print(f"Matching the backing track at {shift:+d} semitones.", flush=True)
+        x = np.roll(x, shift, axis=0)
     distances, path = librosa.sequence.dtw(
         X=x, Y=y, metric="euclidean", weights_add=np.array([0., .18, .18])
     )
@@ -55,10 +91,14 @@ def align(reference, target, folder):
         "reference_seconds": duration_x, "instrumental_seconds": duration_y,
         "mean_cost": float(distances[-1, -1] / len(path)),
         "matched_frames": len(points),
+        "pitch_shift_semitones": shift,
     }
     (folder / "time_mapping.json").write_text(json.dumps(points.tolist()), encoding="utf-8")
     (folder / "alignment_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    align(sys.argv[1], sys.argv[2], Path(sys.argv[3]))
+    if sys.argv[1] == "--beats":
+        detect_beats(sys.argv[2], Path(sys.argv[3]))
+    else:
+        align(sys.argv[1], sys.argv[2], Path(sys.argv[3]))

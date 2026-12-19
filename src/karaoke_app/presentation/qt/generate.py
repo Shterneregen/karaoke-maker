@@ -143,6 +143,7 @@ class NewProjectPage(Page):
         self.pasted = QPlainTextEdit(placeholderText="Paste lyrics here, one line per row.")
         self.pasted.setMaximumHeight(160)
         self.language = combo("Auto en ru uk de fr es it pt ja ko zh".split(), editable=True)
+        self.language.setToolTip("Forced Alignment supports en, ru, de, es, fr and it. Other languages use Whisper.")
         self.model = combo(["htdemucs", "mdx_extra"], editable=True)
         self.advanced = check("Advanced settings", False)
         self.auto = check("Open in editor when ready")

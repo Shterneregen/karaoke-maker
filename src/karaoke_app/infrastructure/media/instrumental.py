@@ -17,6 +17,23 @@ from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_
 from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
 
 
+def analyze_beats(audio: Path):
+    python = get_app_dir() / "runtimes/cpu/Scripts/python.exe"
+    if not python.is_file():
+        raise PipelineError("Install the CPU runtime to analyze beats.")
+    with TemporaryDirectory() as work:
+        output = Path(work) / "beats.json"
+        messages = []
+        try:
+            _run([python, Path(__file__).with_name("align_runner.py"), "--beats", audio, output], messages.append)
+        except PipelineError as exc:
+            raise PipelineError(messages[-1] if messages else "Beat analysis failed.") from exc
+        data = read_json(output)
+    if not data:
+        raise PipelineError("No steady beat detected in this recording.")
+    return data["bpm"], data["beats"]
+
+
 def youtube_url(value: str) -> str:
     url = urlsplit(value)
     video = ""

@@ -59,16 +59,16 @@ See the [README](../README.md) for setup and usage.
 - [x] [Align syllable boundaries to vocals](EDITOR.md#align-syllables-to-vocals) for selected words, lines, ranges or the whole song.
 - [x] Share segment-based progressive highlighting across Editor, Player, Design, ASS and MP4.
 
-## Next milestone — v0.9 · Improve automatic synchronization
+## v0.9 · Improve automatic synchronization
 
 - [x] Build a [regression set](DEVELOPMENT.md#synchronization-regressions) covering quiet vocals, repeated lyrics, long notes and alternate arrangements.
 - [x] [Measure word boundary errors](EDITOR.md#measure-word-timing-errors) against manually reviewed timings.
 - [x] Show [model confidence](EDITOR.md#model-confidence) separately from the existing heuristic sync checks.
 - [x] [Detect missing or repeated words](EDITOR.md#review-missing-and-repeated-words) and preview suggested fixes without overwriting supplied lyrics.
 - [x] [Retry flagged regions in a batch](EDITOR.md#realign-flagged-regions) and compare alignment results before applying them.
-- [ ] Evaluate beat detection, additional languages and alignment across different arrangements.
+- [x] Evaluate [beat detection](EDITOR.md#beat-guides), [additional languages](CREATING.md#lyrics-alignment) and [alignment across different arrangements](CREATING.md#external-instrumentals).
 
-## v1.0 · Prepare a stable Windows release
+## Next milestone — v1.0 · Prepare a stable Windows release
 
 - [ ] Verify feature parity with the classic UI and make PySide6 the default in `run_app.bat` and the EXE.
 - [ ] Test migration and recovery of older projects before retiring Tkinter.

@@ -73,6 +73,7 @@ class Timeline(QWidget):
         self.span = 12
         self.time = self.left = 0
         self.tracks = {}
+        self.beats = []
         self.selection = (0, None)
         self.issues = {}
         self.interval = None
@@ -229,6 +230,12 @@ class Timeline(QWidget):
                 i = int((self.left + (x-90)/self.scale)*100)
                 a = min(int(h*.46), int(max(samples[i:i+1+int(200/self.scale)], default=0)*h/135))
                 p.drawLine(x, mid-a, x, mid+a)
+        p.setPen(QColor(84, 232, 183, 155))
+        for beat in self.beats:
+            if self.left <= beat <= self.left + self.span:
+                x = round(self.x(beat))
+                p.drawLine(x, top, x, bottom-79)
+                p.drawLine(x-2, top, x+2, top)
         for key, item, rect in self.blocks():
             active = key == self.selection
             if active and self.drag and not self.range_drag and not self.syllable_drag:

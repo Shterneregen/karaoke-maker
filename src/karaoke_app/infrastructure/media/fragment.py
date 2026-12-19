@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import read_json
 from karaoke_app.core.syllables import suggest_syllables
-from .pipeline import _ctc_times, _detect_device, _forced_segments, _run, _whisper, detect_best_runtime, get_app_dir
+from .pipeline import CTC_LANGUAGES, _ctc_times, _detect_device, _forced_segments, _run, _whisper, detect_best_runtime, get_app_dir
 
 
 def timing_maps(folder):
@@ -76,8 +76,8 @@ def _align_audio(path, vocals, words, start, end, cfg, *, characters=False):
         language = "ru"
     elif language == "auto" and all(c.isascii() for c in letters):
         language = "en"
-    if language not in ("ru", "en"):
-        raise ValueError("Forced Alignment supports English and Russian vocals.")
+    if language not in CTC_LANGUAGES:
+        raise ValueError("Forced Alignment supports these language codes: " + ", ".join(CTC_LANGUAGES))
     if any(len(w.split()) != 1 or not any(c.isalpha() for c in w) for w in words):
         raise ValueError("Select words containing letters, without standalone numbers or punctuation.")
 

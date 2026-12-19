@@ -49,8 +49,9 @@ def emissions(model, audio, device):
 def align(path, words, language, device, *, characters=False):
     if language == "ru":
         model, vocab = russian_model()
-    elif language == "en":
-        bundle = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
+    elif language in ("en", "de", "es", "fr", "it"):
+        name = "WAV2VEC2_ASR_BASE_960H" if language == "en" else f"VOXPOPULI_ASR_BASE_10K_{language.upper()}"
+        bundle = getattr(torchaudio.pipelines, name)
         model = bundle.get_model()
         vocab = {s.lower(): i for i, s in enumerate(bundle.get_labels())}
     else:

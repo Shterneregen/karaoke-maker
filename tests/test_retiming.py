@@ -55,6 +55,29 @@ class AlignmentTests(unittest.TestCase):
         self.assertEqual([w["word"] for w in words], ["Turn", "around", "HERE!"])
         self.assertEqual([w.get("whisper_probability") for w in words], [None, None, .85])
 
+    def test_voxpopuli_languages_preserve_supplied_tokens(self):
+        for language, text in [("de", "Schön hier!"), ("es", "Niño azul"),
+                               ("fr", "Un été"), ("it", "Città mia")]:
+            with (self.subTest(language=language), patch.object(pipeline, "_whisper") as whisper,
+                  patch.object(pipeline, "_run", side_effect=self.runner) as run):
+                result = self.align(text, language)
+                self.assertEqual(run.call_args.args[0][5], language)
+                self.assertEqual(result["alignment_method"], "Forced Alignment")
+                self.assertEqual([w["word"] for w in result["segments"][0]["words"]], text.split())
+                whisper.assert_not_called()
+
+    def test_auto_latin_detection_and_unavailable_model_reuse_whisper(self):
+        self.cfg.alignment = "Forced Alignment"
+        self.whisper["language"] = "es"
+        with (patch.object(pipeline, "_whisper", return_value=self.whisper) as whisper,
+              patch.object(pipeline, "_ctc_times", side_effect=pipeline.PipelineError("Offline")) as ctc,
+              patch.object(pipeline, "_trim_silent_starts")):
+            result = self.align("Hola mundo", "auto")
+        self.assertEqual(ctc.call_args.args[1], "es")
+        whisper.assert_called_once()
+        self.assertEqual(result["alignment_method"], "Whisper")
+        self.assertEqual(result["segments"][0]["text"], "Hola mundo")
+
     def test_direct_lyrics_skip_whisper(self):
         with patch.object(pipeline, "_run", side_effect=self.runner) as run:
             data = self.align("\u0428\u0430\u0433\n\u0432\u043f\u0435\u0440\u0451\u0434!", "auto")

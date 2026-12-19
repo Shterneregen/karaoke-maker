@@ -21,6 +21,7 @@ from karaoke_app.core.helpers import build_lrc, ensure_dir, sanitize_name, trans
 from karaoke_app.infrastructure.llm.llm_helper import cleanup_transcript_with_llm
 
 LogFn = Callable[[str], None]
+CTC_LANGUAGES = ("ru", "en", "de", "es", "fr", "it")
 
 
 class PipelineError(RuntimeError):
@@ -868,14 +869,12 @@ def time_lyrics(vocals: Path, text: str | None, language: str, output: Path, cfg
         letters = [c for c in text.lower() if c.isalpha()]
         if sum("\u0430" <= c <= "\u044f" or c == "\u0451" for c in letters) > len(letters) * .8:
             model_language = "ru"
-        elif cfg.alignment == "Forced Alignment" and letters and all(c.isascii() for c in letters):
-            model_language = "en"
         elif supplied and cfg.alignment != "Whisper":
             # Latin script alone cannot distinguish English from other languages.
             transcript = _whisper(vocals, language, output, cfg, python, device, compute_type, log)
             model_language = transcript.get("language") or language
 
-    if cfg.alignment != "Whisper" and model_language in ("ru", "en"):
+    if cfg.alignment != "Whisper" and model_language in CTC_LANGUAGES:
         log(f"Forced Alignment: Wav2Vec2 ({model_language}, {device})")
         try:
             segments = _forced_segments(text, model_language, vocals, python, device, log)

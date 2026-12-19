@@ -40,7 +40,7 @@ $env:PYTHONPATH = "src"
 .\runtimes\app_env\Scripts\python.exe -m unittest discover -s tests -p test_sync_regression.py -v
 ```
 
-Set `$env:KARAOKE_TEST_DTW = "1"` before running the command to include the CPU integration test. It runs the actual DTW aligner from `runtimes/cpu` on two synthesized melodies and checks the mapped word boundaries within two analysis hops (186 ms). The default suite checks the same words against a fixed time map. These synthetic checks do not measure model accuracy on real vocals.
+Set `$env:KARAOKE_TEST_DTW = "1"` before running the command to include CPU integration tests. A 120 BPM click track with a silent intro checks beat positions within 50 ms. The DTW test uses a longer intro and a slower middle section, both in the original key and three semitones higher. It checks mapped word boundaries within two analysis hops (186 ms). The default suite checks the same words against a fixed time map. These synthetic checks do not measure model accuracy on real vocals.
 
 ### Adding a case
 

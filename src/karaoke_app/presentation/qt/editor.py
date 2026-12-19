@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from karaoke_app.application.services.timing_editor import MARKER_KINDS, TimingDraft, TimingEditor, display_time
 from karaoke_app.application.services.timing_quality import selection_confidence, timing_issues
 from karaoke_app.infrastructure.media.fragment import align_fragment, align_syllables
+from karaoke_app.infrastructure.media.instrumental import analyze_beats
 from karaoke_app.core.config import APP_DIR, load_config
 from karaoke_app.core.syllables import divide_word
 from karaoke_app.infrastructure.media.player import load_recording_with_markers
@@ -347,6 +348,11 @@ class Editor(QWidget):
         self.syllable_button.setMenu(menu)
         self.syllable_button.setToolTip("Suggest divisions for unsplit words or edit a selected word.")
         tools.addWidget(self.syllable_button)
+        self.beat_times = []
+        self.beats = QCheckBox("Beats")
+        self.beats.setToolTip("Analyze the playback track and show beat guides without moving lyrics.")
+        self.beats.toggled.connect(self.toggle_beats)
+        tools.addWidget(self.beats)
         self.snap = QCheckBox("Snap to vocals")
         self.snap.setEnabled(False)
         self.snap.setToolTip("Requires an isolated vocals.wav track.")
@@ -410,10 +416,39 @@ class Editor(QWidget):
             self.video.mediaStatusChanged.disconnect(self.video_ready)
             self.sync(self.player.playbackState())
 
+    def toggle_beats(self, enabled):
+        if enabled and not self.beat_times:
+            self.beats.setEnabled(False)
+            self.beats.setText("Finding beats…")
+            self.beat_target = self.path, self.revision
+            self.jobs["Beats"] = self.pool.submit(analyze_beats, self.audio)
+            self.timer.start(100)
+            return
+        self.timeline.beats = self.beat_times if enabled else []
+        self.timeline.update()
+
+    def finish_beats(self, job):
+        self.beats.setEnabled(True)
+        self.beats.setText("Beats")
+        if self.beat_target != (self.path, self.revision):
+            self.beats.setChecked(False)
+            self.status.setText("Project changed. Run beat analysis again.")
+        elif job.exception():
+            self.beats.setChecked(False)
+            self.status.setText(str(job.exception())[:120])
+            self.status.setToolTip(str(job.exception()))
+        else:
+            bpm, self.beat_times = job.result()
+            self.beats.setText(f"Beats · {bpm:g} BPM")
+            self.toggle_beats(self.beats.isChecked())
+
     def poll(self):
         for label, job in list(self.jobs.items()):
             if job.done():
                 del self.jobs[label]
+                if label == "Beats":
+                    self.finish_beats(job)
+                    continue
                 if job.exception():
                     self.status.setText(f"{label} waveform unavailable.")
                     self.status.setToolTip(str(job.exception()))

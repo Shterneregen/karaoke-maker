@@ -119,19 +119,40 @@ class SyncRegressionTests(unittest.TestCase):
         self.assertEqual(changes, [(0, 0, [dict(text=t, start=a, end=b) for t, a, b in case["syllables"]])])
 
     @unittest.skipUnless(os.environ.get("KARAOKE_TEST_DTW") == "1", "Set KARAOKE_TEST_DTW=1 for CPU alignment")
+    def test_detect_beats_with_leading_silence(self):
+        clicks = [1 + i * .5 for i in range(24)]
+        synthesize(self.vocals, 14, [(t, t+.04, 13000, 700) for t in clicks])
+        python = CASES.parents[2] / "runtimes/cpu/Scripts/python.exe"
+        runner = Path(instrumental.__file__).with_name("align_runner.py")
+        output = self.root / "beats.json"
+        subprocess.run([python, runner, "--beats", self.vocals, output], check=True, timeout=120)
+        result = read_json(output)
+        self.assertAlmostEqual(result["bpm"], 120, delta=2)
+        self.assertGreaterEqual(len(result["beats"]), 20)
+        for beat in result["beats"]:
+            self.assertLess(min(abs(t-beat) for t in clicks), .05)
+
+    @unittest.skipUnless(os.environ.get("KARAOKE_TEST_DTW") == "1", "Set KARAOKE_TEST_DTW=1 for CPU alignment")
     def test_real_dtw_with_changed_intro_and_tempo(self):
+        for shift in (0, 3):
+            with self.subTest(shift=shift):
+                self.check_arrangement(shift)
+
+    def check_arrangement(self, shift):
         case = read_json(CASES / "alternate_arrangement.json")
         track = case["arrangement"]
         paths = []
         for name, duration in (("source", case["duration"]), ("target", track["duration"])):
             edges = track[name]
-            tones = [(a, b, 8000, pitch) for a, b, pitch in
+            ratio = 2 ** (shift/12) if name == "target" else 1
+            tones = [(a, b, 8000, pitch*ratio) for a, b, pitch in
                      zip(edges[:-1], edges[1:], track["pitches"], strict=True)]
             paths.append(self.root / (name + ".wav"))
             synthesize(paths[-1], duration, tones)
         python = CASES.parents[2] / "runtimes/cpu/Scripts/python.exe"
         runner = Path(instrumental.__file__).with_name("align_runner.py")
         subprocess.run([python, runner, *paths, self.root], check=True, timeout=120)
+        self.assertEqual(read_json(self.root / "alignment_report.json")["pitch_shift_semitones"], shift)
         lines = self.replay(case)
         instrumental.remap(lines, read_json(self.root / "time_mapping.json"), track["duration"])
         # Chroma features are sampled roughly every 93 ms. Allow two analysis hops.

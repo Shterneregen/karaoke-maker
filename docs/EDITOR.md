@@ -74,7 +74,7 @@ Automatic splitting uses Russian and English spelling rules and initially assign
 2. Select a word, line or range and choose **Syllables → Force align syllables in word**, **line** or **range**. To process every timed word at once, choose **Force align syllables in entire song**. You can start with unsplit words.
 3. Keep the selection and edits unchanged until processing finishes. Review the updated and skipped counts above the timeline. Use **Progressive** highlighting and **Preview selection** to listen, then [adjust dividers](#time-syllables) if needed. **Ctrl+Z** undoes the entire run. Applied changes are included in draft recovery and **Save copy**.
 
-The editor uses the existing text divisions where present and suggests missing ones from spelling. Wav2Vec2 CTC aligns letters to English or Russian vocals. The first letter of each following syllable estimates its onset. The editor maps those times to the backing track, preserving word boundaries, lyrics and internal pauses. This can move previously hand-timed dividers. Save a copy first if you want to compare versions.
+The editor uses the existing text divisions where present and suggests missing ones from spelling. For German, Spanish, French and Italian, check the syllable divisions manually before aligning. Wav2Vec2 CTC aligns letters to the vocals. The first letter of each following syllable estimates its onset. The editor maps those times to the backing track, preserving word boundaries, lyrics and internal pauses. This can move previously hand-timed dividers. Save a copy first if you want to compare versions.
 
 Weak or incomplete matches and results that would leave a syllable shorter than 35 ms keep their previous timings. If many words are skipped, check the word timings and vocal track first. For long or dense recordings, align smaller sections. The vocal window including context must fit within 10 minutes.
 
@@ -135,7 +135,7 @@ Moving a word keeps its original observations. Replacing the word or pasting it 
 3. Click **Force align line**, **Force align word** or **Force align range**. The editor runs Wav2Vec2 in the background on the isolated vocals. It uses up to 350 ms of free space on either side, respects neighboring words and applies saved instrumental timing maps. Leave the selection and timings unchanged until processing finishes.
 4. Preview the result. **Ctrl+Z** undoes the entire alignment. Applied changes participate in draft recovery and **Save copy**.
 
-Fragment alignment supports English and Russian vocals and clips up to 60 seconds. If a short word gives poor results, include nearby words. Without `vocals.wav`, use **Player → Recalculate timings** with the original recording first.
+Fragment alignment uses the project's [alignment language](CREATING.md#lyrics-alignment) and supports clips up to 60 seconds. If a short word gives poor results, include nearby words. Without `vocals.wav`, use **Player → Recalculate timings** with the original recording first.
 
 ## Realign flagged regions
 
@@ -146,6 +146,12 @@ Fragment alignment supports English and Russian vocals and clips up to 60 second
 5. Listen to the result. **Ctrl+Z** and **Ctrl+Y** undo and redo the batch as one edit. Applied changes participate in draft recovery. **Save copy** preserves the source project.
 
 The preview uses the same vocal timing maps and language restrictions as [single-fragment alignment](#review-and-realign-a-fragment). When a short region has too little space between neighboring words, select a wider range manually and use **Force align range**.
+
+## Beat guides
+
+Enable **Beats** above the timeline to analyze the current playback track in the CPU runtime. Green lines mark detected beats on the waveforms. The BPM estimate uses the median interval between beats. Toggle the guides off and on to reuse the result while the editor is open.
+
+Analysis supports tracks from 3 seconds to 10 minutes. A sparse or irregular rhythm can produce no guides or a half-time or double-time estimate. Guides leave lyric timings, snapping and export unchanged.
 
 ## Vocal snapping and tap sync
 

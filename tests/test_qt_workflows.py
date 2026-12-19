@@ -458,6 +458,32 @@ class WorkflowTests(unittest.TestCase):
         finally:
             editor.model.history.clear()
 
+    def test_beat_guides_toggle_without_editing_and_ignore_stale_results(self):
+        self.make_recording()
+        self.window.open_project(self.path)
+        editor = self.window.editor
+        self.wait(lambda: editor.jobs or not editor.play.isEnabled())
+        before = self.path.read_bytes()
+        times = [.1, .6, 1.1, 1.6]
+        with patch("karaoke_app.presentation.qt.editor.analyze_beats", return_value=(120, times)) as analyze:
+            editor.beats.click()
+            editor.revision += 1
+            self.wait(lambda: editor.jobs)
+            self.assertFalse(editor.beats.isChecked())
+            self.assertFalse(editor.timeline.beats)
+            editor.beats.click()
+            self.wait(lambda: editor.jobs)
+            self.assertIn("120 BPM", editor.beats.text())
+            self.assertEqual(editor.timeline.beats, times)
+            image = editor.timeline.grab().toImage()
+            editor.beats.click()
+            self.assertFalse(editor.timeline.beats)
+            self.assertNotEqual(image, editor.timeline.grab().toImage())
+            editor.beats.click()
+            self.assertEqual(analyze.call_count, 2)
+        self.assertFalse(editor.model.history)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_batch_alignment_preview_failure_and_stale_results(self):
         from PySide6.QtCore import Qt
         from karaoke_app.presentation.qt.batch_alignment import BatchAlignmentDialog
