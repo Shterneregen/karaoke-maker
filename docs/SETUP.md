@@ -38,6 +38,31 @@ Open **Settings** and select **Run diagnostics** under **System diagnostics**. T
 
 **Cached** means the expected files exist and are nonempty. Diagnostics do not download weights, run inference or verify file contents. **Not cached** means a model may need a download on first use. You only need the alignment model for the language you use. For an error, review the details in the last column and follow the [troubleshooting steps](#troubleshooting).
 
+## Local storage
+
+Open **Settings** and select **Manage cache and models**. Wait for generation, export, diagnostics and other active jobs to finish first. The list shows the size of recognized files. Select an entry to open its folder. **Refresh** scans the folders again.
+
+### YouTube cache
+
+Audio and video for the same video ID appear separately. **Remove selected** asks for confirmation before permanently removing the selected files. Removing audio also removes its downloaded source and metadata. Existing projects keep their own audio, but recalculation may need the original recording. Removing a video can disable clip previews until the next download. Files without matching cache metadata and incomplete downloads are excluded.
+
+### Model storage
+
+KaraokeMaker starts with the shared PyTorch and Hugging Face caches. Shared entries are read-only in the manager because other applications may use them.
+
+1. Select **Choose model location** and select a parent folder. KaraokeMaker creates a dedicated `KaraokeMaker-models` subfolder or reopens one it created there previously.
+2. Confirm the change. Future generation, alignment and diagnostics use this location. Existing weights stay where they are. Missing weights may download again when needed. Explicit local Whisper model paths still point to the selected files.
+3. Select **Run diagnostics** to check the selected models. To reclaim space, select an individual entry in the dedicated store and choose **Remove selected**. Some Demucs models use several checkpoints.
+4. Choose **Use shared caches** to switch back. The dedicated files stay on disk. Select the same parent folder to manage them again.
+
+### Interface preferences
+
+On normal exit, KaraokeMaker saves window size and maximized state, sidebar visibility, project sorting, generation details, automatic opening and its destination, editor zoom, preview speed and neighbor adjustment in `ui_settings.json` beside the application. This file also records the model location when changed. It is separate from `config.json`. To reset these preferences and return to shared caches, close the application and rename `ui_settings.json`.
+
+### Diagnostic logs
+
+**Open diagnostic logs** opens the local `logs` directory. Each line in `diagnostics.jsonl` is a timestamped JSON record. Logs include component status, runtime and GPU details, and the outcome of generation, recalculation and export. The app omits raw commands, exception messages, song content, source links and API keys. When the log reaches 1 MiB, the next entry starts a new file and retains one previous file, `diagnostics.previous.jsonl`.
+
 ## Processing settings
 
 The project configuration in `config.json` uses automatic language detection, the `small` Whisper model, `htdemucs`, automatic device selection and `float16` compute precision. The CPU path falls back to `int8` when needed. Try `medium` for more accurate transcription if you can afford longer processing times. Changes apply to new jobs. Running jobs keep their original settings. See [lyrics alignment](CREATING.md#lyrics-alignment) for timing options.

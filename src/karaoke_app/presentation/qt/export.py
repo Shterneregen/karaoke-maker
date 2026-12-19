@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from karaoke_app.core.subtitles import Appearance
 from karaoke_app.infrastructure.media.video import VideoOptions, export_video, project_links
+from karaoke_app.infrastructure.desktop import record_event
 from .forms import PROJECT, FileField, Page, button, check, combo, open_local, row, section
 
 
@@ -281,6 +282,7 @@ class ExportPage(Page):
         self.message("Cancelling export…")
 
     def finish(self, result, message):
+        record_event("export", "completed" if result else "cancelled" if self.cancel.is_set() else "failed")
         self.busy = False
         self.controls.setEnabled(True)
         self.stop.setEnabled(False)

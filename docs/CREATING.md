@@ -60,4 +60,4 @@ After an unexpected exit, the next generation or recalculation in the same outpu
 
 KaraokeMaker reuses recordings in `downloads/youtube/<video_id>/` beside the application. Each folder contains the downloaded audio in its original format, a converted `audio.wav` and `metadata.json` with SHA-256 checksums. Different YouTube links to the same video share one entry. Local files bypass the cache.
 
-Once converted, recordings remain available even if a later generation step fails. A missing or damaged WAV is rebuilt from the cached source when possible. To reclaim space or force a fresh download, close the app and delete the corresponding video folder. The cache has no automatic size limit. Completed projects keep independent audio copies.
+Once converted, recordings remain available even if a later generation step fails. A missing or damaged WAV is rebuilt from the cached source when possible. To reclaim space or force a fresh download, use [Manage cache and models](SETUP.md#local-storage) in Settings. The cache has no automatic size limit. Completed projects keep independent audio copies.

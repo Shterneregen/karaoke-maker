@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 import subprocess
 from threading import Event, Lock, Thread
 
+from karaoke_app.infrastructure.storage import model_environment
+
 
 class GenerationCancelled(Exception):
     pass
@@ -23,6 +25,7 @@ class GenerationJob:
     def __init__(self, output):
         self.output = Path(output).resolve()
         self.workspace = None
+        self.model_env = None
         self.cancelled = Event()
         self._lock = Lock()
         self._finished = False
@@ -44,9 +47,15 @@ class GenerationJob:
         token = _current.set(self)
         try:
             checkpoint()
+            self.model_env = model_environment()
             yield
         finally:
             _current.reset(token)
+
+
+def job_model_environment():
+    job = _current.get()
+    return job.model_env if job else model_environment()
 
 
 def checkpoint():

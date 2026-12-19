@@ -54,6 +54,64 @@ class WorkflowTests(unittest.TestCase):
                 self.fail("Background job did not finish")
             time.sleep(.01)
 
+    def test_storage_and_preferences(self):
+        from PySide6.QtWidgets import QMessageBox
+        from karaoke_app.infrastructure import desktop, storage
+        from karaoke_app.presentation.qt.storage import StorageDialog
+        from karaoke_app.presentation.qt.window import Window
+
+        lib = self.lib
+        lib.toggle_sidebar()
+        lib.sort.setCurrentText("Name")
+        lib.generate.destination.setCurrentText("Player")
+        lib.generate.details.setChecked(True)
+        self.make_recording()
+        self.window.open_project(self.path)
+        self.window.editor.zoom.setValue(39)
+        self.window.editor.speed.setCurrentIndex(1)
+        self.window.editor.adjust.setChecked(False)
+        lib.navigate(lib.settings)
+        lib.export.busy = True
+        try:
+            lib.settings.manage.click()
+            self.assertIn("Wait", lib.settings.status.text())
+        finally:
+            lib.export.busy = False
+        storage.change_store(self.root)
+        torch, _ = storage.model_roots()
+        torch.mkdir(parents=True)
+        weights = torch / "demo.th"
+        weights.write_bytes(b"demo")
+        dialog = StorageDialog(lib.settings, lib.pool)
+        self.wait(lambda: dialog.job)
+        self.assertEqual(dialog.table.rowCount(), 1)
+        dialog.table.selectRow(0)
+        self.assertTrue(dialog.remove.isEnabled())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            dialog.remove.click()
+        self.assertTrue(weights.exists())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            dialog.remove.click()
+        self.wait(lambda: dialog.job)
+        self.assertFalse(weights.exists())
+        dialog.reject()
+        self.window.close()
+        self.assertNotIn(str(self.path), desktop.preferences_path().read_text())
+        reopened = Window()
+        try:
+            self.assertTrue(reopened.library.collapsed)
+            self.assertEqual(reopened.library.sort.currentText(), "Name")
+            self.assertTrue(reopened.library.generate.details.isChecked())
+            self.assertEqual(reopened.library.generate.destination.currentText(), "Player")
+            reopened.open_project(self.path)
+            self.assertEqual(reopened.editor.zoom.value(), 39)
+            self.assertEqual(reopened.editor.speed.currentIndex(), 1)
+            self.assertFalse(reopened.editor.adjust.isChecked())
+            self.assertTrue(storage.private_root())
+        finally:
+            reopened.close()
+            reopened.deleteLater()
+
     def test_settings_diagnostics_snapshot_and_repeat(self):
         from threading import Event
         from karaoke_app.application.services import diagnostics

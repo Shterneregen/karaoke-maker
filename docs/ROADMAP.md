@@ -75,7 +75,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Retire Tkinter and ship only the PySide6 desktop interface.
 - [x] [Cancel generation and timing recalculation](CREATING.md#cancel-a-job) and clean up interrupted jobs.
 - [x] [Diagnose FFmpeg, processing environments, CUDA and model availability](SETUP.md#system-diagnostics) from Settings.
-- [ ] Add cache and model storage controls, persistent UI preferences and diagnostic logs.
+- [x] Add [cache and model storage controls, persistent UI preferences and diagnostic logs](SETUP.md#local-storage).
 - [ ] Test full-screen output on two physical monitors, including unplugging the selected display.
 - [ ] Compare Design previews with rendered clips for font sizing, fades and timing.
 - [ ] Run automated tests and EXE smoke tests in CI. Verify the installer on a clean Windows machine.

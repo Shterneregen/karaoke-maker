@@ -20,7 +20,8 @@ from karaoke_app.core.helpers import build_lrc, ensure_dir, sanitize_name, trans
 from karaoke_app.infrastructure.llm.llm_helper import cleanup_transcript_with_llm
 
 from .generation_job import (
-    GenerationCancelled, checkpoint, media_process, probe_runtime, publish, scratch_directory, staging,
+    GenerationCancelled, checkpoint, job_model_environment, media_process, probe_runtime, publish,
+    scratch_directory, staging,
 )
 
 LogFn = Callable[[str], None]
@@ -42,6 +43,8 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     cmd = [str(x) for x in cmd]
     log('$ ' + ' '.join(cmd))
     env = os.environ.copy()
+    if "demucs" in cmd or any(Path(arg).name in ("ctc_runner.py", "fw_runner.py") for arg in cmd):
+        env.update(job_model_environment())
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     with media_process(

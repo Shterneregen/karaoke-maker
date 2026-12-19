@@ -1,0 +1,170 @@
+"""Inventory and remove individual cache entries without touching project trees."""
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import stat
+
+from karaoke_app.core import config
+from .desktop import preferences, update_preferences
+
+
+MARKER = ".karaokemaker-models"
+
+
+def linked(path):
+    info = path.lstat()
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def private_root():
+    value = preferences().get("model_store")
+    return Path(value) if isinstance(value, str) and value and Path(value).is_absolute() else None
+
+
+def verify_root(root):
+    marker = root / MARKER
+    if (root.name != "KaraokeMaker-models" or root.resolve() != root or linked(root) or linked(marker)
+            or marker.read_text(encoding="utf-8") != str(root)):
+        raise ValueError("Choose the original KaraokeMaker model storage folder again.")
+
+
+def change_store(parent):
+    if parent is None:
+        update_preferences(model_store="")
+        return
+    root = Path(parent).resolve(strict=True) / "KaraokeMaker-models"
+    if not root.exists():
+        root.mkdir()
+        with (root / MARKER).open("x", encoding="utf-8") as file:
+            file.write(str(root))
+    verify_root(root)
+    update_preferences(model_store=str(root))
+
+
+def model_environment():
+    root = private_root()
+    if not root:
+        return {}
+    verify_root(root)
+    for subdir in ("huggingface", "huggingface/hub", "torch", "torch/hub", "torch/hub/checkpoints"):
+        path = root / subdir
+        if path.resolve() != path or (path.exists() and linked(path)):
+            raise ValueError("Model storage cannot contain linked cache folders.")
+    hub = str(root / "huggingface" / "hub")
+    return dict(TORCH_HOME=str(root / "torch"), HF_HUB_CACHE=hub,
+                HUGGINGFACE_HUB_CACHE=hub, TRANSFORMERS_CACHE=hub)
+
+
+def model_roots():
+    env = {**os.environ, **model_environment()}
+    cache = Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    torch = Path(env.get("TORCH_HOME") or cache / "torch").expanduser()
+    hf = Path(env.get("HF_HOME") or cache / "huggingface").expanduser()
+    hub = Path(env.get("HF_HUB_CACHE") or env.get("HUGGINGFACE_HUB_CACHE") or hf / "hub").expanduser()
+    return torch / "hub/checkpoints", hub
+
+
+@dataclass(frozen=True)
+class Entry:
+    kind: str
+    label: str
+    folder: Path
+    files: tuple
+    removable: bool
+
+    @property
+    def size(self):
+        return sum(size for _, size, _, _ in self.files)
+
+
+def snapshot(kind, label, folder, paths, removable=True):
+    files = []
+    for path in sorted(paths):
+        info = path.lstat()
+        if linked(path) or not stat.S_ISREG(info.st_mode):
+            raise ValueError("Linked cache files cannot be removed.")
+        files.append((path, info.st_size, info.st_mtime_ns, info.st_ino))
+    return Entry(kind, label, folder, tuple(files), removable)
+
+
+def youtube_entries():
+    root = config.CONFIG_PATH.parent / "downloads/youtube"
+    if not root.is_dir() or root.resolve() != root.absolute():
+        return
+    for folder in root.iterdir():
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", folder.name) or linked(folder) or not folder.is_dir():
+            continue
+        for kind, filename, media in (("Audio", "metadata.json", "audio.wav"), ("Video", "video.json", "video.mp4")):
+            manifest = folder / filename
+            try:
+                if linked(manifest) or manifest.stat().st_size > 65536:
+                    continue
+                meta = json.loads(manifest.read_bytes())
+                if not isinstance(meta, dict) or meta.get("video_id") != folder.name:
+                    continue
+                files = {manifest, folder / media}
+                ext = meta.get("source_ext")
+                if kind == "Audio" and isinstance(ext, str) and ext.lower() in {
+                        "wav", "opus", "mp3", "m4a", "webm", "ogg", "aac", "mp4", "flac"}:
+                    files.add(folder / ("audio." + ext))
+                yield snapshot(kind, folder.name, folder, (p for p in files if p.exists()))
+            except (OSError, ValueError):
+                continue
+
+
+def hub_files(folder):
+    # Include only normal Hugging Face cache objects. Never follow links out of the store.
+    for directory, children, names in os.walk(folder):
+        current = Path(directory)
+        parts = current.relative_to(folder).parts
+        children[:] = [name for name in children if not linked(current / name) and (
+            (not parts and name in ("blobs", "refs", "snapshots")) or
+            (parts == ("snapshots",) and re.fullmatch("[0-9a-f]{40}", name)))]
+        for name in names:
+            path = current / name
+            if linked(path) or not parts:
+                continue
+            if (parts == ("refs",) and name == "main" or
+                    parts == ("blobs",) and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", name) or
+                    parts[0] == "snapshots" and len(parts) == 2 and
+                    (name in {"model.bin", "config.json", "tokenizer.json", "model.safetensors",
+                              "vocab.json", "preprocessor_config.json"} or name.startswith("vocabulary."))):
+                yield path
+
+
+def model_entries():
+    managed = private_root()
+    torch, hub = model_roots()
+    for root in (torch, hub):
+        if not root.is_dir() or root.resolve() != root.absolute():
+            continue
+        for path in root.iterdir():
+            if linked(path):
+                continue
+            if root == torch and path.is_file() and path.suffix in (".th", ".pth", ".pt"):
+                yield snapshot("Torch", path.name, root, [path], bool(managed))
+            elif root == hub and path.name.startswith("models--") and path.is_dir():
+                files = list(hub_files(path))
+                if files:
+                    yield snapshot("Hugging Face", path.name[8:].replace("--", "/"), path, files, bool(managed))
+
+
+def inventory():
+    return [*youtube_entries(), *model_entries()]
+
+
+def remove_entry(entry):
+    if not entry.removable:
+        raise ValueError("Shared model files are read-only.")
+    entries = youtube_entries() if entry.kind in ("Audio", "Video") else model_entries()
+    if entry not in entries:
+        raise ValueError("Storage changed. Refresh and select the entry again.")
+    # Only remove files from the verified snapshot. Keep unrelated files and directories.
+    for path, size, modified, inode in entry.files:
+        info = path.lstat()
+        if (path.resolve() != path.absolute() or linked(path)
+                or (info.st_size, info.st_mtime_ns, info.st_ino) != (size, modified, inode)):
+            raise ValueError("Storage changed during cleanup. Refresh the list.")
+        path.unlink()

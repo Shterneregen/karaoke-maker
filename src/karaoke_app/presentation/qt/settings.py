@@ -7,11 +7,13 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QLineEdit,
 from karaoke_app.application.services.diagnostics import DiagnosticOptions, Diagnostics
 
 from karaoke_app.application.services import SettingsInput, SettingsService
-from .forms import FileField, Page, button, check, combo, row, section
+from karaoke_app.infrastructure.desktop import log_folder, record_event
+from .storage import StorageDialog
+from .forms import FileField, Page, button, check, combo, open_local, row, section
 
 
 class SettingsPage(Page):
-    def __init__(self, cfg, saved, pool):
+    def __init__(self, cfg, saved, pool, storage_busy=lambda: False):
         super().__init__("Settings", "Changes apply to new jobs. Running jobs keep their original settings.")
         self.cfg = cfg
         self.saved = saved
@@ -46,7 +48,12 @@ class SettingsPage(Page):
         self.content.addWidget(storage)
         self.content.addLayout(row(button("Save settings", self.save, True), self.status))
 
+        self.storage_busy = storage_busy
         self.pool = pool
+        local, controls = section("Local storage")
+        self.manage = button("Manage cache and models", self.manage_storage)
+        controls.addRow(self.manage, button("Open diagnostic logs", self.show_logs))
+        self.content.addWidget(local)
         self.diagnostic_job = None
         self.checked = None
         self.timer = QTimer(self)
@@ -80,6 +87,25 @@ class SettingsPage(Page):
             field.textChanged.connect(self.invalidate_checks)
         for field in (self.demucs, self.device, self.compute, self.alignment):
             field.currentTextChanged.connect(self.invalidate_checks)
+
+    def show_logs(self):
+        try:
+            log_folder().mkdir(exist_ok=True)
+            open_local(self, log_folder())
+        except OSError as exc:
+            self.status.setText(str(exc))
+
+    def manage_storage(self):
+        if self.diagnostic_job or self.storage_busy():
+            self.status.setText("Wait for active jobs to finish before managing storage.")
+            return
+        dialog = StorageDialog(self, self.pool)
+        dialog.exec()
+        if dialog.changed:
+            self.checked = None
+            self.results.hide()
+            self.summary.setText("Storage changed. Run diagnostics again.")
+        dialog.deleteLater()
 
     def options(self):
         return DiagnosticOptions(self.whisper.text().strip() or "small",
@@ -125,6 +151,8 @@ class SettingsPage(Page):
         issues = sum(item.status in ("Missing", "Error", "Unavailable") for item in rows)
         downloads = sum(item.status == "Not cached" for item in rows)
         self.summary.setText(f"{len(rows)} checks finished. Issues: {issues}. Models not cached: {downloads}.")
+        if not record_event("diagnostics", "issues" if issues else "completed", rows):
+            self.summary.setText(self.summary.text() + " Could not save the log.")
         self.results.setRowCount(len(rows))
         colors = {"OK": "#76e5b4", "Cached": "#76e5b4", "Optional": "#b9bfd2",
                   "Info": "#b9bfd2", "Not cached": "#ffd580", "Unavailable": "#ffd580"}

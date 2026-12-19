@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from karaoke_app.core.config import load_config
+from karaoke_app.infrastructure.desktop import preferences, update_preferences
 from karaoke_app.infrastructure.media.player import load_recording
 from karaoke_app.infrastructure.projects import ProjectStore
 from .design import DesignPage
@@ -146,6 +147,7 @@ class Library(QWidget):
     def __init__(self, window):
         super().__init__()
         self.controller = window
+        self.outstanding = []
         self.open_project = window.open_project
         self.active_path = None
         self.recent = []
@@ -179,7 +181,7 @@ class Library(QWidget):
         self.player = PlayerPage(self.jobs, self.open_project, self.refresh, self.export.options)
         self.design = DesignPage(self.export, lambda: self.navigate(self.export))
         self.export.design_button.clicked.connect(lambda: self.navigate(self.design))
-        self.settings = SettingsPage(cfg, self.saved, self.pool)
+        self.settings = SettingsPage(cfg, self.saved, self.pool, self.storage_busy)
         self.player.selected.connect(self.activate)
         self.export.selected.connect(self.activate)
         self.export.finished.connect(self.export_finished)
@@ -244,14 +246,28 @@ class Library(QWidget):
         filters.addWidget(self.search, 1)
         self.sort = QComboBox()
         self.sort.addItems(["Last modified", "Name"])
-        self.sort.currentIndexChanged.connect(self.render)
         filters.addWidget(self.sort)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         content.addWidget(self.scroll)
         self.info = QLabel()
         content.addWidget(self.info)
+        prefs = window.prefs
+        if prefs.get("collapsed") is True:
+            self.toggle_sidebar()
+        if prefs.get("sort") == "Name":
+            self.sort.setCurrentText("Name")
+        self.sort.currentIndexChanged.connect(self.render)
+        self.generate.details.setChecked(prefs.get("details") is True)
+        self.generate.auto.setChecked(prefs.get("auto_open") is not False)
+        if prefs.get("destination") == "Player":
+            self.generate.destination.setCurrentText("Player")
         self.refresh()
+
+    def storage_busy(self):
+        self.outstanding = [job for job in self.outstanding if not job.done()]
+        return bool(self.jobs.active or self.export.busy or self.copy_job or self.outstanding
+                    or any(not job.done() for job in self.covers.values()))
 
     def toggle_sidebar(self):
         self.collapsed = not self.collapsed
@@ -602,7 +618,12 @@ class Window(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("KaraokeMaker")
-        self.resize(1340, 800)
+        self.prefs = preferences()
+        width, height = self.prefs.get("width"), self.prefs.get("height")
+        if type(width) is int and type(height) is int and 640 <= width <= 16384 and 420 <= height <= 16384:
+            self.resize(width, height)
+        else:
+            self.resize(1340, 800)
         self.editor = None
         self.library = Library(self)
         QVBoxLayout(self).addWidget(self.library)
@@ -628,6 +649,12 @@ class Window(QWidget):
             QMessageBox.warning(self, "Cannot open project", str(exc))
             return
         self.editor = editor
+        zoom, speed = self.prefs.get("zoom"), self.prefs.get("speed")
+        if type(zoom) is int and 2 <= zoom <= 60:
+            editor.zoom.setValue(zoom)
+        if type(speed) is int and 0 <= speed < editor.speed.count():
+            editor.speed.setCurrentIndex(speed)
+        editor.adjust.setChecked(self.prefs.get("adjust") is not False)
         self.from_player = lib.stack.currentWidget() is lib.player
         lib.activate(path)
         lib.editor_page.layout().addWidget(editor)
@@ -648,12 +675,32 @@ class Window(QWidget):
     def back(self):
         self.library.navigate(self.library.player if self.from_player else self.library.projects)
 
+    def remember_editor(self):
+        self.prefs.update(zoom=self.editor.zoom.value(), speed=self.editor.speed.currentIndex(),
+                          adjust=self.editor.adjust.isChecked())
+        if self.editor.alignment and not self.editor.alignment.done():
+            self.library.outstanding.append(self.editor.alignment)
+
+    def save_preferences(self):
+        lib = self.library
+        geometry = self.normalGeometry()
+        changes = {key: self.prefs[key] for key in ("zoom", "speed", "adjust") if key in self.prefs}
+        try:
+            update_preferences(**changes, width=geometry.width(), height=geometry.height(),
+                               maximized=self.isMaximized(), collapsed=lib.collapsed,
+                               sort=lib.sort.currentText(), details=lib.generate.details.isChecked(),
+                               auto_open=lib.generate.auto.isChecked(),
+                               destination=lib.generate.destination.currentText())
+        except OSError as exc:
+            QMessageBox.warning(self, "Preferences", f"Could not save interface preferences. {exc}")
+
     def close_editor(self):
         if not self.editor:
             return True
         position = self.editor.scrub.value()
         if not self.editor.leave():
             return False
+        self.remember_editor()
         if self.library.player.path == self.editor.path:
             self.library.player.resume_at(position)
         self.editor.hide()
@@ -673,6 +720,9 @@ class Window(QWidget):
         if self.editor and not self.editor.leave():
             event.ignore()
             return
+        if self.editor:
+            self.remember_editor()
+        self.save_preferences()
         self.library.player.clear_project()
         self.library.design.release()
         self.library.design.canvas.shutdown()
@@ -686,5 +736,8 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     window = Window()
-    window.showMaximized()
+    if window.prefs.get("maximized") is False:
+        window.show()
+    else:
+        window.showMaximized()
     return app.exec()

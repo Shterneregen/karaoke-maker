@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from time import monotonic
 
+from karaoke_app.infrastructure.storage import model_environment
 from .generation_job import stop_process_tree
 from .pipeline import get_app_dir
 
@@ -14,6 +15,8 @@ def _run(command, stop, timeout):
     if stop.is_set():
         raise InterruptedError("Check stopped.")
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8")
+    if len(command) > 2 and Path(command[2]).name == "diagnostics_runner.py":
+        env.update(model_environment())
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                           stdin=subprocess.DEVNULL, env=env) as process:

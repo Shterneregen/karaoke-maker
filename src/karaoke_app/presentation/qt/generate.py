@@ -5,6 +5,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QProgressBar, QRadioButton
 
 from karaoke_app.application.services.generation_service import GenerationService, PairUpdate, RetimingResult
+from karaoke_app.infrastructure.desktop import record_event
 from karaoke_app.infrastructure.media.instrumental import SongPair, youtube_url
 from karaoke_app.infrastructure.media.pipeline import PipelineError
 from .forms import AUDIO, PROJECT, FileField, Page, button, check, combo, open_local, row, section
@@ -81,6 +82,7 @@ class GenerationJobs:
                     self.cancelling = False
                     page.cancel.setVisible(False)
                     page.retime.setVisible(True)
+                    self.log_result("retiming", event)
                     page.retiming_finished(event)
                     return
                 elif not self.cancelling:
@@ -97,7 +99,13 @@ class GenerationJobs:
             elif not self.cancelling:
                 page.log.appendPlainText(event)
 
+    @staticmethod
+    def log_result(operation, event):
+        outcome = "cancelled" if event.cancelled else "completed" if event.project else "failed"
+        record_event(operation, outcome)
+
     def finish(self, event):
+        self.log_result("generation", event)
         project, message = event.project, event.message
         self.cancelling = False
         self.timer.stop()
