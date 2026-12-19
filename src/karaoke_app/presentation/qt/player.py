@@ -60,7 +60,9 @@ class PlayerPage(QWidget):
         self.projects.activated.connect(lambda i: self.load_project(self.projects.itemData(i)))
         self.edit = button("Edit timings", lambda: open_editor(self.path, self.index))
         self.retime = button("Recalculate timings", self.recalculate)
-        header = row(self.projects, button("Open project…", self.browse), self.edit, self.retime)
+        self.cancel = button("Cancel recalculation", jobs.cancel)
+        self.cancel.setVisible(False)
+        header = row(self.projects, button("Open project…", self.browse), self.edit, self.retime, self.cancel)
         header.setStretch(0, 1)
         layout.addLayout(header)
         self.placeholder = QLabel("Choose a project to start", objectName="stage")
@@ -310,7 +312,10 @@ class PlayerPage(QWidget):
             self.status.setText(str(exc))
 
     def retiming_finished(self, result):
-        self.retime.setEnabled(True)
+        self.retime.setEnabled(bool(self.path))
+        if result.cancelled:
+            self.status.setText("Timing recalculation cancelled.")
+            return
         if not result.project:
             self.status.setText(result.error)
             return

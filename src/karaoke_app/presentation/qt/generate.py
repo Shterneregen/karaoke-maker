@@ -17,6 +17,7 @@ class GenerationJobs:
         self.service = GenerationService(cfg, self.queue)
         self.completed = completed
         self.active = None
+        self.cancelling = False
         self.retiming = False
         self.timer = QTimer()
         self.timer.timeout.connect(self.poll)
@@ -39,6 +40,7 @@ class GenerationJobs:
         page.bar.setRange(0, 0)
         page.inputs.setEnabled(False)
         page.create.setEnabled(False)
+        page.cancel.setEnabled(True)
         page.open.setEnabled(False)
         page.play.setEnabled(False)
         page.folder.setEnabled(False)
@@ -51,10 +53,18 @@ class GenerationJobs:
         result = self.service.start_retiming(page.path, reference)
         page.status.setText(result.message)
         if result.started:
-            page.retime.setEnabled(False)
+            page.retime.setVisible(False)
+            page.cancel.setVisible(True)
+            page.cancel.setEnabled(True)
             self.active = page
             self.retiming = True
             self.timer.start(100)
+
+    def cancel(self):
+        if self.active and self.service.cancel():
+            self.cancelling = True
+            self.active.cancel.setEnabled(False)
+            self.active.status.setText("Cancelling and cleaning up temporary files...")
 
     def poll(self):
         page = self.active
@@ -68,33 +78,39 @@ class GenerationJobs:
                     self.timer.stop()
                     self.active = None
                     self.retiming = False
+                    self.cancelling = False
+                    page.cancel.setVisible(False)
+                    page.retime.setVisible(True)
                     page.retiming_finished(event)
                     return
-                page.status.setText(str(event))
+                elif not self.cancelling:
+                    page.status.setText(str(event))
             elif isinstance(event, PairUpdate):
+                if self.cancelling and not (event.cancelled or event.error or event.project):
+                    continue
                 page.bar.setRange(0, 100)
                 page.bar.setValue(event.percent)
                 page.status.setText(event.message)
-                if event.project or event.error:
-                    self.finish(event.project, event.message)
+                if event.project or event.error or event.cancelled:
+                    self.finish(event)
                     return
-            elif event.startswith("__DONE__::"):
-                self.finish(Path(event.split("::", 1)[1]), "")
-                return
-            elif event.startswith("__ERROR__::"):
-                self.finish(None, event.split("::", 1)[1])
-                return
-            else:
+            elif not self.cancelling:
                 page.log.appendPlainText(event)
 
-    def finish(self, project, message):
+    def finish(self, event):
+        project, message = event.project, event.message
+        self.cancelling = False
         self.timer.stop()
         page = self.active
         self.active = None
         page.inputs.setEnabled(True)
         page.create.setEnabled(True)
+        page.cancel.setEnabled(False)
         page.bar.setRange(0, 100)
         page.bar.setValue(100 if project else 0)
+        if event.cancelled:
+            page.log.appendPlainText(message)
+            return
         if not project:
             page.status.setText("Generation failed. " + message)
             page.log.appendPlainText(message)
@@ -167,13 +183,15 @@ class NewProjectPage(Page):
         self.form.addRow(self.auto, self.destination)
 
         self.create = button("Create karaoke", lambda: jobs.start(self), True)
+        self.cancel = button("Cancel", jobs.cancel)
+        self.cancel.setEnabled(False)
         self.open = button("Open in editor", lambda: open_project(self.transcript))
         self.play = button("Open in player", lambda: open_player(self.transcript))
         self.play.setEnabled(False)
         self.folder = button("Open output folder", lambda: open_local(self, self.project))
         self.open.setEnabled(False)
         self.folder.setEnabled(False)
-        actions = row(self.create, self.open, self.play, self.folder)
+        actions = row(self.create, self.cancel, self.open, self.play, self.folder)
         actions.addStretch()
         self.content.addLayout(actions)
         self.bar = QProgressBar(value=0)

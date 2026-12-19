@@ -170,4 +170,6 @@ The editor automatically writes applied edits to `.karaoke.words.json.draft` bes
 2. The app reuses the saved vocals or a linked original recording. If an older project has neither, choose the original song with vocals, an isolated vocals.wav, or the original recording's audio.wav under `downloads/youtube/`. Use the same performance that supplied the original timings.
 3. The app applies saved instrumental timing maps to the new vocal timings. It saves a separate **- Retimed** project in the configured output folder and loads it if the original project is still selected.
 
+To stop a running job, select [Cancel recalculation](CREATING.md#cancel-a-job) in Player.
+
 New external instrumental projects retain the isolated vocal track for recalculation. This uses additional disk space and avoids another download or separation pass. Recalculating timings preserves the lyrics and backing track. It does not repair an incorrect instrumental timing map.

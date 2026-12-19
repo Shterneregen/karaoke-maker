@@ -3,13 +3,13 @@ import json
 from pathlib import Path
 import re
 import shutil
-from tempfile import TemporaryDirectory
 
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.segments import retime_word, segmented
 from karaoke_app.infrastructure.projects import link_version
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, transcript_to_lines, write_json
+from .generation_job import checkpoint, staging
 from .instrumental import copy_maps, reference_audio, remap, _valid
 from .pipeline import (
     LogFn, PipelineError, _detect_device, detect_best_runtime, get_app_dir, publish_project,
@@ -54,7 +54,7 @@ def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | 
     output = ensure_dir(cfg.output_dir).resolve()
     python = detect_best_runtime(get_app_dir())
     device, compute = _detect_device(cfg, python, log)
-    with TemporaryDirectory(dir=output, prefix=".retime-") as work:
+    with staging(output, ".retime-", log) as work:
         temp = Path(work)
         project = temp / "project"
         stems = ensure_dir(project / "stems")
@@ -90,7 +90,9 @@ def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | 
             duration = read_json(folder / "alignment_report.json")["instrumental_seconds"]
             remap(lines, points, duration)
 
+        checkpoint()
         shutil.copyfile(vocals, stems / "vocals.wav")
+        checkpoint()
         shutil.copyfile(backing, stems / "instrumental.wav")
         for old, new in zip(data["lines"], lines):
             for i, target in enumerate(new.get("words", [])):

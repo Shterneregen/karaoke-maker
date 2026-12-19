@@ -17,7 +17,7 @@ Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6. The de
 
 1. Open **New Project** and choose a recording with vocals or paste a YouTube link.
 2. Keep **Remove vocals automatically**. Paste lyrics, choose a UTF-8 text file or use **Auto transcription**.
-3. Click **Create karaoke**. The first run may download model weights.
+3. Click **Create karaoke**. The first run may download model weights. To stop a job, use [Cancel](docs/CREATING.md#cancel-a-job).
 4. In **Editor**, [check for missing or repeated words](docs/EDITOR.md#review-missing-and-repeated-words) and [compare new timings for flagged regions](docs/EDITOR.md#realign-flagged-regions). Click **Save copy** to keep the original version.
 5. Open **Player** to sing along, or customize the video in **Design** and choose **Export → Preview 12 s** before exporting an MP4.
 

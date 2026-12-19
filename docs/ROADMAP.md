@@ -73,7 +73,7 @@ See the [README](../README.md) for setup and usage.
 - [x] [Verify feature parity with the classic UI](UI_PARITY.md) and make PySide6 the default in `run_app.bat` and the EXE.
 - [x] Require [schema v2](PROJECTS.md#transcript-format) and verify draft recovery and explicit version links.
 - [x] Retire Tkinter and ship only the PySide6 desktop interface.
-- [ ] Add generation cancellation and clean up interrupted jobs.
+- [x] [Cancel generation and timing recalculation](CREATING.md#cancel-a-job) and clean up interrupted jobs.
 - [ ] Diagnose FFmpeg, processing environments, CUDA and model availability from Settings.
 - [ ] Add cache and model storage controls, persistent UI preferences and diagnostic logs.
 - [ ] Test full-screen output on two physical monitors, including unplugging the selected display.

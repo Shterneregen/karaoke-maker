@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#documentation)
 
-Open **New Project** in the [PySide6 interface](SETUP.md#choose-an-interface). Use recordings you have permission to download and use.
+Open **New Project** in the [PySide6 interface](SETUP.md#launch-karaokemaker). Use recordings you have permission to download and use.
 
 ## Choose the recordings
 
@@ -48,8 +48,16 @@ Select **Settings > Lyrics alignment** and click **Save settings**. The choice a
 
 The first alignment may download model weights for each language. Russian uses jonatasgrosman/wav2vec2-large-xlsr-53-russian, English uses TorchAudio WAV2VEC2_ASR_BASE_960H and the other four languages use their respective VoxPopuli models. Generation falls back to Whisper for unsupported languages and model failures. Check the generation log or the `alignment_method` field in `karaoke.words.json` for the method used.
 
+## Cancel a job
+
+Select **Cancel** next to **Create karaoke** in New Project. For a timing recalculation, return to **Player** and select **Cancel recalculation**. Wait for the cancellation message before starting another job or closing the app. A file copy or an optional LLM request already in progress may need to finish first.
+
+Cancellation stops media tools and removes the unfinished project and partial downloads. It preserves the original files, existing projects and completed cache entries. Once the final project folder has been published, the job is complete and cancellation cannot undo it.
+
+After an unexpected exit, the next generation or recalculation in the same output folder checks for abandoned workspaces. Interrupted YouTube downloads are checked when the same video is requested again. Cleanup only targets marked, unlocked folders in their original location.
+
 ## YouTube audio cache
 
-Both interfaces reuse recordings in `downloads/youtube/<video_id>/` beside the application. Each folder contains the downloaded audio in its original format, a converted `audio.wav` and `metadata.json` with SHA-256 checksums. Different YouTube links to the same video share one entry. Local files bypass the cache.
+KaraokeMaker reuses recordings in `downloads/youtube/<video_id>/` beside the application. Each folder contains the downloaded audio in its original format, a converted `audio.wav` and `metadata.json` with SHA-256 checksums. Different YouTube links to the same video share one entry. Local files bypass the cache.
 
 Once converted, recordings remain available even if a later generation step fails. A missing or damaged WAV is rebuilt from the cached source when possible. To reclaim space or force a fresh download, close the app and delete the corresponding video folder. The cache has no automatic size limit. Completed projects keep independent audio copies.

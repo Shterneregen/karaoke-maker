@@ -667,7 +667,7 @@ class Window(QWidget):
             event.ignore()
             return
         if self.library.jobs.active or self.library.export.busy:
-            QMessageBox.information(self, "Processing", "Wait for generation to finish or cancel the active export.")
+            QMessageBox.information(self, "Processing", "Cancel the active job or wait for it to finish before closing.")
             event.ignore()
             return
         if self.editor and not self.editor.leave():

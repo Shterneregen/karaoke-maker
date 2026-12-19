@@ -805,6 +805,49 @@ class WorkflowTests(unittest.TestCase):
             self.assertIs(self.lib.stack.currentWidget(), self.lib.export)
             self.assertEqual(self.lib.export.path, self.path)
 
+    def test_cancel_generation_and_retiming(self):
+        from threading import Event
+        from karaoke_app.infrastructure.media.generation_job import checkpoint
+
+        for retiming in (False, True):
+            started, release = Event(), Event()
+
+            def run(*args):
+                started.set()
+                release.wait(4)
+                checkpoint()
+                return self.project
+
+            page = self.lib.player if retiming else self.lib.generate
+            self.lib.navigate(page)
+            target = "recalculate" if retiming else "generate_pair"
+            with patch("karaoke_app.application.services.generation_service." + target, side_effect=run):
+                if retiming:
+                    self.make_recording()
+                    self.lib.open_player(self.path)
+                    page.retime.click()
+                else:
+                    page.original.edit.setText("https://youtu.be/abcdefghijk")
+                    page.create.click()
+                try:
+                    self.wait(lambda: not started.is_set())
+                    self.assertTrue(page.cancel.isEnabled())
+                    page.cancel.click()
+                    self.assertFalse(page.cancel.isEnabled())
+                    self.assertIn("Cancelling", page.status.text())
+                finally:
+                    release.set()
+                self.wait(lambda: self.lib.jobs.active)
+                self.assertIn("cancelled", page.status.text())
+                self.assertEqual(self.lib.active_path, self.path if retiming else None)
+                if retiming:
+                    self.assertTrue(page.retime.isEnabled())
+                    self.assertTrue(page.cancel.isHidden())
+                else:
+                    self.assertTrue(page.create.isEnabled())
+                    self.assertFalse(page.open.isEnabled())
+                    self.assertEqual(page.bar.value(), 0)
+
     def test_new_project_link_and_pasted_lyrics(self):
         page = self.lib.generate
         self.lib.navigate(page)

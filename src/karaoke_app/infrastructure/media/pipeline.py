@@ -10,7 +10,6 @@ import shutil
 import wave
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -19,6 +18,10 @@ from karaoke_app.core.confidence import valid_score
 from karaoke_app.infrastructure.transcript import project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, sanitize_name, transcript_to_lines, write_json, read_json
 from karaoke_app.infrastructure.llm.llm_helper import cleanup_transcript_with_llm
+
+from .generation_job import (
+    GenerationCancelled, checkpoint, media_process, probe_runtime, publish, scratch_directory, staging,
+)
 
 LogFn = Callable[[str], None]
 CTC_LANGUAGES = ("ru", "en", "de", "es", "fr", "it")
@@ -41,7 +44,7 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-    process = subprocess.Popen(
+    with media_process(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -50,12 +53,11 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
         errors="ignore",
         env=env,
         cwd=cwd,
-    )
-    assert process.stdout is not None
-    for line in process.stdout:
-        log(line.rstrip())
-
-    code = process.wait()
+    ) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            log(line.rstrip())
+        code = process.wait()
     if code != 0:
         raise PipelineError(f"Command exited with code {code}: {' '.join(cmd)}")
 
@@ -84,9 +86,8 @@ def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, st
     )
 
     try:
-        probe = subprocess.run(
+        probe = probe_runtime(
             [python_exe, '-c', probe_code],
-            capture_output=True,
             text=True,
             encoding='utf-8',
             errors='ignore',
@@ -100,6 +101,8 @@ def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, st
             if detected_device == 'cuda':
                 return 'cuda', cfg.compute_type
             return 'cpu', suggested_compute
+    except GenerationCancelled:
+        raise
     except Exception as e:
         log(f'Could not check CUDA availability using {python_exe}: {e}')
 
@@ -114,14 +117,15 @@ def _find_python310_interpreter() -> str | None:
         return None
 
     try:
-        probe = subprocess.run(
+        probe = probe_runtime(
             [launcher, '-3.10', '-c', 'import sys; print(sys.executable)'],
-            capture_output=True,
             text=True,
             encoding='utf-8',
             errors='ignore',
             check=True,
         )
+    except GenerationCancelled:
+        raise
     except Exception:
         return None
 
@@ -135,12 +139,13 @@ def detect_best_runtime(base_dir: Path) -> Path:
 
     def has_cuda(python_exe):
         try:
-            r = subprocess.run(
+            r = probe_runtime(
                 [str(python_exe), "-c", "import torch; print(torch.cuda.is_available())"],
-                capture_output=True,
                 text=True
             )
             return "True" in r.stdout
+        except GenerationCancelled:
+            raise
         except Exception:
             return False
 
@@ -223,6 +228,7 @@ def _cleanup_large_transcript(cfg: AppConfig, transcript: dict[str, Any], log: L
 
     cleaned_segments: list[dict[str, Any]] = []
     for i, chunk in enumerate(chunks):
+        checkpoint()
         log(f"LLM chunk {i + 1}/{len(chunks)}")
         try:
             cleaned = cleanup_transcript_with_llm(cfg, {"segments": chunk, "language": transcript.get("language")})
@@ -657,7 +663,7 @@ def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_n
     output_root = ensure_dir(cfg.output_dir).resolve()
     name = sanitize_name(source.stem).rstrip(". ") or "track"
     # Stage on the destination volume so publication is a single rename.
-    with TemporaryDirectory(dir=output_root, prefix=".karaoke-") as temp:
+    with staging(output_root, ".karaoke-", log) as temp:
         job_dir = ensure_dir(Path(temp) / "project")
         _generate_project(source, cfg, log, model_name, job_dir, explicit_language, on_transcribe)
         destination = publish_project(job_dir, output_root, name)
@@ -672,7 +678,7 @@ def publish_project(job_dir: Path, output_root: Path, name: str) -> Path:
     while True:
         if not destination.exists():
             try:
-                return job_dir.rename(destination)
+                return publish(job_dir, destination)
             except OSError:
                 if not destination.exists():
                     raise
@@ -817,7 +823,7 @@ def _whisper(vocals, language, transcript_json, cfg, tools_python, device, compu
 def _ctc_times(words, language, vocals, python, device, log, *, characters=False):
     if not words:
         raise PipelineError("No lyrics to align.")
-    with TemporaryDirectory() as work:
+    with scratch_directory() as work:
         request, output = Path(work) / "words.json", Path(work) / "times.json"
         request.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
         cmd = [python, Path(__file__).with_name("ctc_runner.py"), vocals, request, output, language, device]

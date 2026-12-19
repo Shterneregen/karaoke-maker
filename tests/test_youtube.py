@@ -133,6 +133,29 @@ class YouTubeKaraokeTests(unittest.TestCase):
         self.assertEqual(len(self.downloads), 3)
         self.assertEqual(wav.read_bytes(), expected)
 
+    def test_cancel_second_download_preserves_first_cache_and_removes_partial_files(self):
+        from karaoke_app.infrastructure.media.generation_job import GenerationJob, GenerationCancelled, checkpoint
+
+        job = GenerationJob(self.cfg.output_dir)
+        run_tool = self.run_tool
+
+        def download(cmd, log, cwd=None):
+            if "yt_dlp" in cmd and self.downloads:
+                (Path(cwd) / "download.webm.part").write_bytes(b"partial")
+                job.cancel()
+                checkpoint()
+            run_tool(cmd, log, cwd)
+
+        with patch.object(self, "run_tool", side_effect=download), job.scope():
+            with self.assertRaises(GenerationCancelled):
+                self.generate(True)
+        cache = self.root / "downloads/youtube"
+        self.assertTrue((cache / "abcdefghijk/audio.wav").is_file())
+        self.assertEqual(list((cache / "YXiaFBt_pXs").iterdir()), [])
+        self.assertEqual(list(Path(self.cfg.output_dir).iterdir()), [])
+        self.assertTrue(self.generate(False).is_dir())
+        self.assertEqual(len(self.downloads), 2)
+
     def test_incomplete_download_never_publishes_cache(self):
         def partial(cmd, log, cwd=None):
             (Path(cwd) / "download.webm.part").write_bytes(b"partial")

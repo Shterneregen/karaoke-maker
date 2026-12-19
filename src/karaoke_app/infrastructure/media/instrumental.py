@@ -14,6 +14,7 @@ from typing import Callable
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
+from .generation_job import checkpoint, clean_interrupted, staging as job_staging
 from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
 
 
@@ -80,6 +81,7 @@ def _checksum(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checkpoint()
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -100,11 +102,12 @@ def _cached_audio(url: str, python: Path, log: LogFn) -> Path:
     if not isinstance(meta, dict) or meta.get("video_id") != video_id:
         meta = {}
     if _valid(wav, meta.get("wav_sha256")):
+        clean_interrupted(folder, log)
         log(f"YouTube cache hit: {video_id}")
         return wav
 
     # Stage on the cache volume. Publish the checksums last, after conversion succeeds.
-    with TemporaryDirectory(dir=folder, prefix=".pending-") as work:
+    with job_staging(folder, ".pending-", log) as work:
         staging = Path(work)
         ext = meta.get("source_ext")
         source = None
@@ -123,6 +126,7 @@ def _cached_audio(url: str, python: Path, log: LogFn) -> Path:
         meta = {"video_id": video_id, "url": url, "source_ext": ext,
                 "source_sha256": _checksum(source), "wav_sha256": _checksum(converted)}
         write_json(staging / "metadata.json", meta)
+        checkpoint()
         if source.parent == staging and ext.lower() != "wav":
             source.replace(folder / f"audio.{ext}")
         converted.replace(wav)
@@ -134,6 +138,7 @@ def _cached_audio(url: str, python: Path, log: LogFn) -> Path:
 def prepare_audio(value: str, python: Path, dest: Path, log: LogFn) -> None:
     if "://" in value:
         cached = _cached_audio(youtube_url(value), python, log)
+        checkpoint()
         shutil.copyfile(cached, dest)
     else:
         source = Path(value).resolve()
@@ -233,6 +238,7 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
                          *, lyrics: str | None = None, title: str = "", synchronize: bool = True,
                          progress: Callable[[int, str], None] | None = None) -> Path:
     def stage(percent: int, message: str) -> None:
+        checkpoint()
         if progress:
             progress(percent, message)
 
@@ -245,7 +251,7 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
     if ref is not None and not ref.is_file():
         raise PipelineError("Select the original song or karaoke.words.json.")
     root = ensure_dir(cfg.output_dir).resolve()
-    with TemporaryDirectory(dir=root, prefix=".alternative-") as work:
+    with job_staging(root, ".alternative-", log) as work:
         temp = Path(work)
         project = temp / "project"
         if ref is None:
