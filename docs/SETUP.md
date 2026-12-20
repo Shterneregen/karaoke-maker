@@ -2,6 +2,21 @@
 
 [← All guides](../README.md#documentation)
 
+## Thin Portable preview
+
+Extract the [portable build](DEVELOPMENT.md#thin-portable-build) to a writable folder on Windows 11 x64. Keep `portable.json` next to `KaraokeMaker.exe` and launch the EXE. The standard CI executable alone does not enable portable mode.
+
+Copy existing schema v2 project folders into `projects` beside the executable or use **Open project**. You can play local WAV projects, edit lyrics and timings manually, and export ASS from PCM WAV sources without installing Git, Python or FFmpeg. Use the full installation for generation, beat detection and forced alignment until processing runtimes are available.
+
+**Settings → Portable components** lets you install tools in advance. Preview and MP4 export also prompt for missing tools and continue after installation.
+
+- **Install media tools** downloads FFmpeg and FFprobe for rendering, thumbnails and waveforms. Reopen an existing editor after installation to load waveforms.
+- **Install YouTube tools** downloads standalone yt-dlp and Deno for YouTube video backgrounds. Rendering also needs the media tools.
+
+Downloads use GitHub Releases. Each package is verified before it appears in `tools`. Cancelling discards the current partial download. Completed packages remain available. No system PATH changes are required.
+
+Move the entire folder to keep installed tools, cached downloads, preferences and local projects together. External media and custom storage locations may still refer to the original drive.
+
 ## Install and launch
 
 Install Git, Python 3.10 and FFmpeg. Make sure FFmpeg is on PATH. From the project root in PowerShell, check the prerequisites and run the installer.

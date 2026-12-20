@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from time import monotonic
 
+from karaoke_app.infrastructure import components
 from karaoke_app.infrastructure.storage import model_environment
 from .generation_job import stop_process_tree
 from .pipeline import get_app_dir
@@ -36,8 +37,10 @@ def _run(command, stop, timeout):
 
 
 def check_tool(name, stop):
-    path = shutil.which(name)
+    path = shutil.which(components.media_tool(name))
     if not path:
+        if components.config.PORTABLE:
+            raise ValueError("Select Install media tools in Settings.")
         raise ValueError(f"Install {name} and add its folder to PATH.")
     version = _run([path, "-version"], stop, 8).split()
     if len(version) < 3 or version[:2] != [name, "version"]:
@@ -54,7 +57,7 @@ def check_tool(name, stop):
 
 
 def check_runtime(kind, options, stop):
-    python = get_app_dir() / "runtimes" / kind / "Scripts" / "python.exe"
+    python = components.runtime(get_app_dir(), kind)
     if not python.is_file():
         return None
     script = Path(__file__).with_name("diagnostics_runner.py")

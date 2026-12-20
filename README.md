@@ -4,7 +4,9 @@ Turn a local recording or YouTube video into karaoke with synchronized, word-by-
 
 ## Quick start
 
-On **Windows 11**, install Git, Python 3.10 and FFmpeg. Make sure `ffmpeg` and `ffprobe` are on PATH. Open PowerShell in the project root and run the installer once.
+**Thin Portable preview** — Extract [KaraokeMaker-Portable.zip](docs/SETUP.md#thin-portable-preview) to a writable folder and run `KaraokeMaker.exe` to work with existing projects. Media tools download on demand. New song generation still requires the full installation.
+
+**Full installation** — On Windows 11, install Git, Python 3.10 and FFmpeg. Make sure `ffmpeg` and `ffprobe` are on PATH. Open PowerShell in the project root and run the installer once.
 
 ```powershell
 .\install.bat

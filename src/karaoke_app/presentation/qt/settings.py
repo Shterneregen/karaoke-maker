@@ -4,6 +4,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QLineEdit, QTableWidget, QTableWidgetItem
 
+from karaoke_app.core import config
+from karaoke_app.infrastructure.components import MEDIA, YOUTUBE
+from .components import ensure_tools
 from karaoke_app.application.services.diagnostics import DiagnosticOptions, Diagnostics
 
 from karaoke_app.application.services import SettingsInput, SettingsService
@@ -54,6 +57,11 @@ class SettingsPage(Page):
         self.manage = button("Manage cache and models", self.manage_storage)
         controls.addRow(self.manage, button("Open diagnostic logs", self.show_logs))
         self.content.addWidget(local)
+        if config.PORTABLE:
+            tools, form = section("Portable components")
+            form.addRow(button("Install media tools", lambda: ensure_tools(self, (MEDIA,), manual=True)),
+                        button("Install YouTube tools", lambda: ensure_tools(self, YOUTUBE, manual=True)))
+            self.content.addWidget(tools)
         self.diagnostic_job = None
         self.checked = None
         self.timer = QTimer(self)

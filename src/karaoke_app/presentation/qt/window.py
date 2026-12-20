@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QLineEdit, QMenu, QMessageBox, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from karaoke_app.infrastructure import components
 from karaoke_app.core.config import load_config
 from karaoke_app.infrastructure.desktop import preferences, update_preferences
 from karaoke_app.infrastructure.media.player import load_recording
@@ -85,7 +86,7 @@ QSlider::handle:horizontal {background:#bc93ff;width:13px;margin:-4px 0;border-r
 
 def thumbnail(clip):
     return subprocess.run(
-        ["ffmpeg", "-v", "error", "-ss", "15", "-i", str(clip), "-frames:v", "1",
+        [components.media_tool("ffmpeg"), "-v", "error", "-ss", "15", "-i", str(clip), "-frames:v", "1",
          "-vf", "scale=640:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-"],
         capture_output=True, timeout=15, check=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout

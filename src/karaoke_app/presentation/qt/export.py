@@ -7,6 +7,9 @@ from PySide6.QtWidgets import (
     QColorDialog, QFileDialog, QFontComboBox, QLabel, QProgressBar, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from karaoke_app.core import config
+from karaoke_app.infrastructure.components import MEDIA, YOUTUBE
+from .components import ensure_tools
 from karaoke_app.core.subtitles import Appearance
 from karaoke_app.infrastructure.media.video import VideoOptions, export_video, project_links
 from karaoke_app.infrastructure.desktop import record_event
@@ -254,6 +257,10 @@ class ExportPage(Page):
         if action != "ASS" and self.location.isEnabled() and not options.location:
             self.message("Choose a background file or paste a YouTube URL.")
             return
+        if action != "ASS":
+            tools = (MEDIA, *YOUTUBE) if "YouTube" in options.source else (MEDIA,)
+            if not ensure_tools(self, tools) or self.path != path:
+                return
         self.busy = True
         self.cancel.clear()
         self.controls.setEnabled(False)

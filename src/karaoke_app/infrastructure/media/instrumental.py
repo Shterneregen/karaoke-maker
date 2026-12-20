@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from typing import Callable
 
+from karaoke_app.infrastructure import components
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
@@ -19,7 +20,7 @@ from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, 
 
 
 def analyze_beats(audio: Path):
-    python = get_app_dir() / "runtimes/cpu/Scripts/python.exe"
+    python = components.runtime(get_app_dir(), "cpu")
     if not python.is_file():
         raise PipelineError("Install the CPU runtime to analyze beats.")
     with TemporaryDirectory() as work:
@@ -54,10 +55,15 @@ def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = F
     kind = "video" if video else "audio"
     log(f"Downloading {kind} from YouTube...")
     selection = "bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[height<=1080]" if video else "bestaudio/best"
-    cmd = [python, "-m", "yt_dlp", "--ignore-config", "--no-playlist", "--no-progress",
+    launcher = [python, "-m", "yt_dlp"]
+    if components.config.PORTABLE:
+        launcher = [components.YTDLP.folder / "yt-dlp.exe", "--no-cache-dir",
+                    "--js-runtimes", f"deno:{components.DENO.folder / 'deno.exe'}",
+                    "--ffmpeg-location", components.MEDIA.folder]
+    cmd = [*launcher, "--ignore-config", "--no-playlist", "--no-progress",
            "--socket-timeout", "20", "--retries", "2", "--match-filter", "!is_live & duration <= 600",
            "-f", selection, "-o", "download.%(ext)s"]
-    if shutil.which("node"):
+    if not components.config.PORTABLE and shutil.which("node"):
         cmd.extend(["--js-runtimes", "node"])
     try:
         _run([*cmd, "--", url], log, cwd=str(temp))
@@ -73,7 +79,7 @@ def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = F
 
 
 def _convert(source: Path, dest: Path, log: LogFn) -> None:
-    _run(["ffmpeg", "-nostdin", "-v", "error", "-i", source, "-vn", "-ac", "2",
+    _run([components.media_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", source, "-vn", "-ac", "2",
           "-ar", "44100", "-c:a", "pcm_s16le", dest], log)
 
 
@@ -242,9 +248,10 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
         if progress:
             progress(percent, message)
 
-    python = get_app_dir() / "runtimes/cpu/Scripts/python.exe"
-    needs_cpu = "://" in reference or (instrumental is not None and (synchronize or "://" in instrumental))
-    if (needs_cpu and not python.is_file()) or not shutil.which("ffmpeg"):
+    python = components.runtime(get_app_dir(), "cpu")
+    online = "://" in reference or "://" in (instrumental or "")
+    needs_cpu = (instrumental is not None and synchronize) or (not components.config.PORTABLE and online)
+    if (needs_cpu and not python.is_file()) or not components.has_tool("ffmpeg"):
         raise PipelineError("Install the CPU runtime and add FFmpeg to PATH.")
     # A named job stages its own source so transcription cannot pick up an unrelated sidecar.
     ref = None if title else Path(reference).resolve()

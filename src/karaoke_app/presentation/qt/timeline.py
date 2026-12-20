@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt, QRectF, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
+from karaoke_app.infrastructure import components
 from karaoke_app.application.services.timing_editor import display_time
 from karaoke_app.core.syllables import move_boundary
 from karaoke_app.infrastructure.media.fragment import convert_time, timing_maps
@@ -46,7 +47,7 @@ def envelope(path):
     # Decode low-rate mono samples in a separate process, independent of WAV encoding.
     import subprocess
     result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "4000", "-f", "u8", "-"],
+        [components.media_tool("ffmpeg"), "-v", "error", "-i", str(path), "-ac", "1", "-ar", "4000", "-f", "u8", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=60,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     data = result.stdout

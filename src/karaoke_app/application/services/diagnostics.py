@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from threading import Event
 
+from karaoke_app.core import config
+from karaoke_app.infrastructure.components import YOUTUBE
 from karaoke_app.infrastructure.media.diagnostics import check_runtime, check_tool
 from karaoke_app.infrastructure.media.pipeline import CTC_LANGUAGES, preferred_runtime
 
@@ -61,10 +63,16 @@ class Diagnostics:
                 rows.append(Check(label, "OK", result))
             elif result is None:
                 rows.append(Check(label, "Optional" if name == "cuda" else "Missing",
-                                  f"Run create_runtime_{name}.bat to install."))
+                                  "Not included in Thin Portable." if config.PORTABLE
+                                  else f"Run create_runtime_{name}.bat to install."))
             else:
                 runtimes[name] = result
                 rows.extend(runtime_checks(label, name, result))
+        if config.PORTABLE:
+            for package in YOUTUBE:
+                ready = package.ready()
+                rows.append(Check(package.title, "OK" if ready else "Missing",
+                                  "Installed" if ready else "Select Install YouTube tools in Settings."))
         return rows + generation_checks(self.options, runtimes)
 
 
@@ -78,7 +86,7 @@ def runtime_checks(label, kind, data):
     if failed:
         details.append(f"Repair with create_runtime_{kind}.bat. " + ", ".join(failed))
     yield Check(label, "Error" if failed else "OK", "   |   ".join(details))
-    if kind == "cpu":
+    if kind == "cpu" and not config.PORTABLE:
         missing = [key for key in ("yt_dlp", "librosa") if key not in packages]
         yield Check("YouTube / sync", "Missing" if missing else "OK",
                     f"Install requirements_instrumental.txt in CPU. Missing {', '.join(missing)}."

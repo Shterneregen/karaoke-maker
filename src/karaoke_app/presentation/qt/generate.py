@@ -4,6 +4,9 @@ from queue import Empty, Queue
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QProgressBar, QRadioButton
 
+from karaoke_app.core import config
+from karaoke_app.infrastructure.components import MEDIA, YOUTUBE, runtime
+from .components import ensure_tools
 from karaoke_app.application.services.generation_service import GenerationService, PairUpdate, RetimingResult
 from karaoke_app.infrastructure.desktop import record_event
 from karaoke_app.infrastructure.media.instrumental import SongPair, youtube_url
@@ -27,6 +30,13 @@ class GenerationJobs:
         if self.active:
             page.status.setText("Another generation job is running.")
             return
+        if config.PORTABLE:
+            if not page.project_mode and not any(runtime(config.APP_DIR, k).is_file() for k in ("cpu", "cuda")):
+                page.status.setText("Generation requires a processing runtime. Use the full installation for now.")
+                return
+            online = "://" in page.original.value() or (page.external.isChecked() and "://" in page.instrumental.value())
+            if not ensure_tools(page, (MEDIA, *YOUTUBE) if online else (MEDIA,)):
+                return
         try:
             result = page.submit(self.service)
         except (ValueError, OSError, PipelineError) as exc:

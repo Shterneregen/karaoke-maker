@@ -10,6 +10,7 @@ import statistics
 import subprocess
 from tempfile import TemporaryDirectory
 
+from karaoke_app.infrastructure import components
 from karaoke_app.infrastructure.transcript import read_project
 from karaoke_app.core.helpers import ensure_dir, read_json, write_json
 from karaoke_app.core.subtitles import Appearance, color, make_ass
@@ -47,7 +48,7 @@ def project_links(path: Path) -> dict:
 def _probe(path: Path, stream: str) -> float:
     if not path.is_file():
         raise ValueError(f"File not found: {path}")
-    result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", stream,
+    result = subprocess.run([components.media_tool("ffprobe"), "-v", "error", "-select_streams", stream,
                              "-show_entries", "stream=index:format=duration", "-of", "json", str(path)],
                             capture_output=True, timeout=30)
     data = json.loads(result.stdout or b"{}")
@@ -70,14 +71,14 @@ def cached_video(value: str, log) -> Path:
     if isinstance(info, dict) and info.get("video_id") == video_id and _valid(clip, info.get("sha256")):
         log(f"Using cached video: {video_id}")
         return clip
-    python = root / "runtimes/cpu/Scripts/python.exe"
-    if not python.is_file():
+    python = components.runtime(root, "cpu")
+    if not components.config.PORTABLE and not python.is_file():
         raise PipelineError("Install the CPU runtime with yt-dlp or select a local clip.")
     with TemporaryDirectory(dir=folder) as temp:
         work = Path(temp)
         source = _download(url, python, work, log, video=True)
         converted = work / "video.mp4"
-        _run(["ffmpeg", "-nostdin", "-v", "error", "-i", source, "-map", "0:v:0",
+        _run([components.media_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", source, "-map", "0:v:0",
               "-an", "-c:v", "copy", converted], log)
         if _probe(converted, "v:0") <= 0:
             raise PipelineError("The downloaded video has no duration.")
@@ -161,8 +162,9 @@ def _encode(work: Path, inputs: list, opts: VideoOptions, start: float, length: 
     quality = {"High": 18, "Balanced": 22, "Compact": 27}[opts.quality]
     codec = (["-c:v", "h264_nvenc", "-preset", "p4", "-cq", str(quality), "-b:v", "0"] if gpu
              else ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(quality)])
-    cmd = ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1",
-           *inputs, "-filter_complex_script", "filters.txt", "-map", "[out]", "-map", "0:a:0",
+    filters = "-/filter_complex" if components.config.PORTABLE else "-filter_complex_script"
+    cmd = [components.media_tool("ffmpeg"), "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+           "-progress", "pipe:1", *inputs, filters, "filters.txt", "-map", "[out]", "-map", "0:a:0",
            "-ss", str(start), "-t", str(length), *codec, "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", "karaoke.mp4"]
     errors = []
@@ -195,10 +197,18 @@ def export_video(path: Path, opts: VideoOptions, action: str, progress, cancelle
         raise ValueError("Unknown export action.")
     if opts.height not in (480, 720, 1080) or opts.fps not in (24, 25, 30, 60) or not 0 <= opts.darken <= 100:
         raise ValueError("Check resolution, frame rate and background darkness.")
-    if not shutil.which("ffprobe") or not shutil.which("ffmpeg"):
+    if action != "ASS" and (not components.has_tool("ffprobe") or not components.has_tool("ffmpeg")):
         raise PipelineError("Install FFmpeg and FFprobe and add them to PATH.")
     audio = Path(opts.custom_audio).resolve() if opts.custom_audio else reference_audio(root, data).resolve()
-    duration = _probe(audio, "a:0")
+    if action == "ASS" and audio.suffix.lower() == ".wav":
+        import wave
+        try:
+            with wave.open(str(audio)) as track:
+                duration = track.getnframes() / track.getframerate()
+        except (wave.Error, EOFError):
+            duration = _probe(audio, "a:0")
+    else:
+        duration = _probe(audio, "a:0")
     lines = data["lines"]
     if lines[0]["start"] >= duration:
         raise ValueError("The first line starts after the audio ends.")

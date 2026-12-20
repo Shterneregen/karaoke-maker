@@ -9,7 +9,8 @@ from typing import Any
 
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[3]
 CONFIG_PATH = APP_DIR / 'config.json'
-DEFAULT_OUTPUT_DIR = APP_DIR / 'output'
+PORTABLE = (APP_DIR / "portable.json").is_file()
+DEFAULT_OUTPUT_DIR = APP_DIR / ("projects" if PORTABLE else "output")
 
 
 @dataclass
@@ -73,6 +74,8 @@ def load_config() -> AppConfig:
         return cfg
 
     merged = _merge_dict(asdict(cfg), raw)
+    if PORTABLE:
+        merged["output_dir"] = str(APP_DIR / merged["output_dir"])
     llm_payload = merged.get('llm')
     if not isinstance(llm_payload, dict):
         llm_payload = asdict(LLMConfig())
@@ -97,5 +100,8 @@ def load_config() -> AppConfig:
 
 
 def save_config(cfg: AppConfig) -> None:
-    CONFIG_PATH.write_text(json.dumps(asdict(cfg), ensure_ascii=False, indent=2), encoding='utf-8')
+    data = asdict(cfg)
+    if PORTABLE and Path(cfg.output_dir).is_relative_to(APP_DIR):
+        data["output_dir"] = str(Path(cfg.output_dir).relative_to(APP_DIR))
+    CONFIG_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 

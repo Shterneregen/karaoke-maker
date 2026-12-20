@@ -9,10 +9,10 @@ from itertools import accumulate
 import shutil
 import wave
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from karaoke_app.infrastructure import components
 from karaoke_app.core.config import AppConfig
 from karaoke_app.core.confidence import valid_score
 from karaoke_app.infrastructure.transcript import project_data
@@ -112,30 +112,6 @@ def _detect_device(cfg: AppConfig, python_exe: str, log: LogFn) -> tuple[str, st
     return 'cpu', 'int8'
 
 
-def _find_python310_interpreter() -> str | None:
-    """Look for a Python 3.10 interpreter for the audio tools."""
-
-    launcher = shutil.which('py')
-    if not launcher:
-        return None
-
-    try:
-        probe = probe_runtime(
-            [launcher, '-3.10', '-c', 'import sys; print(sys.executable)'],
-            text=True,
-            encoding='utf-8',
-            errors='ignore',
-            check=True,
-        )
-    except GenerationCancelled:
-        raise
-    except Exception:
-        return None
-
-    candidate = probe.stdout.strip()
-    return candidate if candidate else None
-
-
 def preferred_runtime(cuda_available: bool, cpu_installed: bool) -> str | None:
     if cuda_available:
         return "cuda"
@@ -143,8 +119,8 @@ def preferred_runtime(cuda_available: bool, cpu_installed: bool) -> str | None:
 
 
 def detect_best_runtime(base_dir: Path) -> Path:
-    cuda_python = base_dir / "runtimes" / "cuda" / "Scripts" / "python.exe"
-    cpu_python = base_dir / "runtimes" / "cpu" / "Scripts" / "python.exe"
+    cuda_python = components.runtime(base_dir, "cuda")
+    cpu_python = components.runtime(base_dir, "cpu")
 
     def has_cuda(python_exe):
         try:
@@ -162,10 +138,7 @@ def detect_best_runtime(base_dir: Path) -> Path:
     if selected:
         return cuda_python if selected == "cuda" else cpu_python
 
-    raise PipelineError(
-        "Python runtime not found. Expected runtimes/cuda/Scripts/python.exe "
-        "or runtimes/cpu/Scripts/python.exe"
-    )
+    raise PipelineError(f"Processing runtime missing. Expected {cuda_python} or {cpu_python}.")
 
 
 def _find_first(base: Path, name: str) -> Path:
@@ -649,9 +622,7 @@ def _write_summary(
 
 
 def get_app_dir() -> Path:
-    if getattr(sys, 'frozen', False):
-        return Path(sys.executable).parent  # Packaged executable
-    return Path(__file__).resolve().parents[4]
+    return components.config.APP_DIR
 
 
 def generate_karaoke(audio_path: str | Path, cfg: AppConfig, log: LogFn, model_name: str = 'htdemucs',

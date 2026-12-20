@@ -69,6 +69,12 @@ Remove-Item Env:PYTHONPATH, Env:KARAOKE_TEST_DTW
 .\tests\smoke_exe.ps1
 ```
 
+## Thin Portable build
+
+With the desktop dependencies installed, run `.\build_portable.bat` from the repository root. It rebuilds the EXE and writes `build/KaraokeMaker-Portable.zip`. Only the executable and `portable.json` are included. Keep runtime packages, credentials, personal settings and cached media out of the archive.
+
+The [component catalog](../src/karaoke_app/infrastructure/components.py) pins each upstream release URL, byte length, digest and selected files. When updating a release, verify all four values and test an export with only the local tools available. Source installations keep using system media tools and the existing Python virtual environments.
+
 ## Building an executable
 
 After installation, close the app and run `.\build_exe.bat`. Open `.\KaraokeMaker.exe` in the project root. The executable includes PySide6 and the transcription and alignment scripts. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.

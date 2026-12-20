@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from karaoke_app.infrastructure import components
 from karaoke_app.core.config import load_config
 from karaoke_app.core.helpers import read_json
 from karaoke_app.core.syllables import suggest_syllables
@@ -86,7 +87,7 @@ def _align_audio(path, vocals, words, start, end, cfg, *, characters=False):
 
     with TemporaryDirectory() as work:
         clip = Path(work) / "vocals.wav"
-        _run(["ffmpeg", "-nostdin", "-v", "error", "-ss", str(left), "-i", vocals,
+        _run([components.media_tool("ffmpeg"), "-nostdin", "-v", "error", "-ss", str(left), "-i", vocals,
               "-t", str(right-left), "-ar", "16000", "-ac", "1", clip], log)
         python = detect_best_runtime(get_app_dir())
         device, _ = _detect_device(cfg, python, log)

@@ -181,6 +181,11 @@ class VideoTests(unittest.TestCase):
                     self.assertAlmostEqual(qt[2], mp4[2], delta=.09)
         canvas.close()
 
+    def test_pcm_subtitles_without_external_tools(self):
+        with patch.object(video, "_probe", side_effect=AssertionError), patch.object(video.shutil, "which", return_value=None):
+            output = video.export_video(self.project, video.VideoOptions(), "ASS", lambda *_: None)
+            self.assertIn("Dialogue:", output.read_text(encoding="utf-8-sig"))
+
     def test_project_links_and_video_cache(self):
         url = video.project_links(self.project)["Original YouTube"]
         self.assertEqual(url, "https://www.youtube.com/watch?v=tjgtwPTUs5s")

@@ -80,8 +80,28 @@ See the [README](../README.md) for setup and usage.
 - [ ] [Test full-screen output on two physical monitors](PLAYER.md#verify-two-physical-displays), including unplugging the selected display.
 - [x] [Compare Design previews with rendered clips](DESIGN_AND_EXPORT.md#preview-and-rendered-video) for font sizing, fades and timing.
 - [x] Automate tests, the Windows build and the packaged EXE smoke test in [GitHub Actions](DEVELOPMENT.md#windows-ci).
-- [ ] Verify the installer on a clean Windows machine.
+### Thin Portable · Stage 1 — Lightweight distribution
+
+- [x] [Build a portable ZIP](DEVELOPMENT.md#thin-portable-build) with just the desktop EXE and a portable marker.
+- [x] Keep default projects and settings beside the application and resolve local tools and runtime paths centrally.
+- [x] Launch the desktop without a system Python, Git or FFmpeg on PATH.
+- [x] Download pinned FFmpeg, FFprobe, yt-dlp and Deno releases on demand, with confirmation, progress, SHA-256 verification and cancellation.
+- [x] Export ASS from PCM WAV projects without downloading media tools.
+- [ ] Verify the portable archive, MP4 export and YouTube downloads on clean Windows 11 hardware.
+
+### Thin Portable · Stage 2 — Component manager
+
+- [ ] Add a component inventory with sizes, versions, repair, removal and resumable downloads.
+- [ ] Install a standalone Python distribution locally without a system interpreter.
+- [ ] Assemble CPU and optional CUDA environments from pinned wheels using PyPI, PyTorch and a prebuilt Demucs wheel. Keep Git and pip setup out of the user workflow.
+- [ ] Manage project-independent model downloads and support an offline cache inside the portable folder.
+- [ ] Offer missing processing components before generation and alignment, then resume the requested operation.
+
+### Thin Portable · Stage 3 — Distribution
+
+- [ ] Build, smoke-test and publish the portable ZIP through GitHub Actions.
 - [ ] Package a Windows installer and add an update check.
+- [ ] Verify the installer on a clean Windows machine.
 
 ## Later milestones
 
