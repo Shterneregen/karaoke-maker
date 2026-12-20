@@ -32,6 +32,6 @@ Both `.\run_app.bat` and a newly built `.\KaraokeMaker.exe` open PySide6. The de
 | [Player and mixer](docs/PLAYER.md) | Mix vocals and backing, send lyrics to another display and [test display reconnection](docs/PLAYER.md#verify-two-physical-displays). |
 | [Design and export](docs/DESIGN_AND_EXPORT.md) | Choose [lyrics layout and highlighting](docs/DESIGN_AND_EXPORT.md#lyrics-layout-and-highlighting), save templates, [check the rendered preview](docs/DESIGN_AND_EXPORT.md#preview-and-rendered-video) and export MP4 or ASS. |
 | [PySide6 controls](docs/UI_PARITY.md) | Find controls for generation, playback, editing and export. |
-| [Development and builds](docs/DEVELOPMENT.md) | Explore the source, run [synchronization regressions](docs/DEVELOPMENT.md#synchronization-regressions) and build `KaraokeMaker.exe`. |
+| [Development and builds](docs/DEVELOPMENT.md) | Run [synchronization regressions](docs/DEVELOPMENT.md#synchronization-regressions), build `KaraokeMaker.exe` and check [Windows CI](docs/DEVELOPMENT.md#windows-ci). |
 | [Contributor guide](AGENTS.md) | Review shared rules for contributors and coding assistants. |
 | [Roadmap](docs/ROADMAP.md) | Check completed features and planned milestones. |

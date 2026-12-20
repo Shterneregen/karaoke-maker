@@ -79,7 +79,8 @@ See the [README](../README.md) for setup and usage.
 - [x] Verify full-screen placement on a virtual extended desktop and simulate display removal and reconnection.
 - [ ] [Test full-screen output on two physical monitors](PLAYER.md#verify-two-physical-displays), including unplugging the selected display.
 - [x] [Compare Design previews with rendered clips](DESIGN_AND_EXPORT.md#preview-and-rendered-video) for font sizing, fades and timing.
-- [ ] Run automated tests and EXE smoke tests in CI. Verify the installer on a clean Windows machine.
+- [x] Automate tests, the Windows build and the packaged EXE smoke test in [GitHub Actions](DEVELOPMENT.md#windows-ci).
+- [ ] Verify the installer on a clean Windows machine.
 - [ ] Package a Windows installer and add an update check.
 
 ## Later milestones

@@ -50,6 +50,25 @@ Add a JSON file in `tests/fixtures/sync`. Use seconds for times and list nonblan
 - Supply one `expected` pair per lyric word in reading order. Use `null` for an unknown boundary. Ordering, positive duration and containment checks still apply.
 - List expected warnings in `flags` as `[line index, word index, reason]` with zero-based indices.
 
+## Windows CI
+
+The [Windows CI workflow](../.github/workflows/windows.yml) runs on pushes, pull requests and manual runs from **Actions → Windows CI → Run workflow**. It uses Python 3.10, FFmpeg and FFprobe on a Windows runner. The desktop and CPU test environments are separate. The CPU tests use synthetic audio and require no model downloads or GPU.
+
+After the tests pass, CI calls `build_exe.bat`. The [smoke test](../tests/smoke_exe.ps1) copies the executable to a temporary directory, waits for a responsive KaraokeMaker window, requests a normal close and checks the exit code and saved window dimensions. The check covers desktop startup and shutdown. Installer verification and hardware tests are separate.
+
+On success, download **KaraokeMaker-windows-x64** from the run's **Artifacts** section for up to seven days. The archive contains only the executable. Use it with an existing installation for generation.
+
+To reproduce the checks after installation, run each step from the repository root in PowerShell and stop on any failure.
+
+```powershell
+$env:PYTHONPATH = "src"
+$env:KARAOKE_TEST_DTW = "1"
+.\runtimes\app_env\Scripts\python.exe -X faulthandler -m unittest discover -s tests -v
+Remove-Item Env:PYTHONPATH, Env:KARAOKE_TEST_DTW
+.\build_exe.bat
+.\tests\smoke_exe.ps1
+```
+
 ## Building an executable
 
 After installation, close the app and run `.\build_exe.bat`. Open `.\KaraokeMaker.exe` in the project root. The executable includes PySide6 and the transcription and alignment scripts. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.
