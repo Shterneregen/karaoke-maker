@@ -40,7 +40,7 @@ def check_tool(name, stop):
     path = shutil.which(components.media_tool(name))
     if not path:
         if components.config.PORTABLE:
-            raise ValueError("Select Install media tools in Settings.")
+            raise ValueError("Install media tools in Component Manager.")
         raise ValueError(f"Install {name} and add its folder to PATH.")
     version = _run([path, "-version"], stop, 8).split()
     if len(version) < 3 or version[:2] != [name, "version"]:
@@ -61,7 +61,7 @@ def check_runtime(kind, options, stop):
     if not python.is_file():
         return None
     script = Path(__file__).with_name("diagnostics_runner.py")
-    mode = "portable-cpu" if components.config.PORTABLE and kind == "cpu" else kind
+    mode = f"portable-{kind}" if components.config.PORTABLE else kind
     output = _run([python, "-B", script, options.whisper, options.demucs, mode, *options.languages], stop, 90)
     try:
         data = json.loads(output.strip().splitlines()[-1])

@@ -12,7 +12,10 @@ Copy existing schema v2 project folders into `projects` beside the executable or
 
 Open **Settings → Component Manager** to see versions, download sizes and installation status. Choose **Install** next to a component or start the operation that needs it. Generation, timing recalculation, editor alignment, beat analysis and video rendering prompt for missing components and continue after successful setup.
 
-- **CPU processing** installs Python 3.11.18, PyTorch CPU, Demucs, faster-whisper, Transformers, librosa and their dependencies in `runtimes/cpu`. The download is about 427 MiB. Allow 3 GiB of free space for setup, plus space for media tools and models. For CUDA acceleration use the full installation.
+- **CPU processing** installs Python 3.11.18, PyTorch CPU, Demucs, faster-whisper, Transformers, librosa and their dependencies in `runtimes/cpu`. The download is about 427 MiB. Allow 3 GiB of free space for setup, plus space for media tools and models.
+- **NVIDIA CUDA 12.8** is optional. Choose **Install** in Component Manager to download about 3.27 GiB. Allow 12 GiB free for setup. The installer checks for an NVIDIA GPU and driver before downloading, then tests GPU computation before activating the environment. It installs its own Python and CUDA libraries in `runtimes/cuda`. You do not need a separate CUDA Toolkit or CPU installation.
+
+  Leave **Device** on **auto** to prefer CUDA when available. Keep CPU processing installed for fallback if you move the folder to a computer without a compatible GPU. Installing CUDA leaves the CPU environment intact.
 - **FFmpeg and FFprobe** support rendering, thumbnails, waveforms and audio processing. Reopen an existing editor after installation to load waveforms.
 - **yt-dlp and Deno** support YouTube recordings and video backgrounds.
 

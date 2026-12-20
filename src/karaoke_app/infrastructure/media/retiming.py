@@ -52,7 +52,7 @@ def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | 
         raise PipelineError("The reference must contain vocals. Select the original song.")
 
     output = ensure_dir(cfg.output_dir).resolve()
-    python = detect_best_runtime(get_app_dir())
+    python = detect_best_runtime(get_app_dir(), cfg.device)
     device, compute = _detect_device(cfg, python, log)
     with staging(output, ".retime-", log) as work:
         temp = Path(work)
@@ -66,7 +66,7 @@ def recalculate(words_path: Path, cfg: AppConfig, log: LogFn, reference: Path | 
                 if not _valid(reference, read_json(manifest).get("wav_sha256")):
                     raise PipelineError("Cached audio is damaged. Select a different recording.")
             log("Separating the original vocals...")
-            vocals, _ = separate_stems(reference, ensure_dir(temp / "separated"), python, cfg.demucs_model, log)
+            vocals, _ = separate_stems(reference, ensure_dir(temp / "separated"), python, cfg.demucs_model, log, device)
         log("Recalculating word timings...")
         language = data.get("language") or cfg.language
         if language == "en" and cfg.language in ("auto", "ru"):

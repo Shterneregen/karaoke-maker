@@ -4,7 +4,7 @@ Turn a local recording or YouTube video into karaoke with synchronized, word-by-
 
 ## Quick start
 
-**Thin Portable preview** — Extract [KaraokeMaker-Portable.zip](docs/SETUP.md#thin-portable-preview) to a writable folder on Windows 11 x64 and run `KaraokeMaker.exe`. Create a project to install the portable CPU runtime on demand or open **Settings → Component Manager**. No system Python, Git or FFmpeg setup is required.
+**Thin Portable preview** — Extract [KaraokeMaker-Portable.zip](docs/SETUP.md#thin-portable-preview) to a writable folder on Windows 11 x64 and run `KaraokeMaker.exe`. Create a project to install the portable CPU runtime on demand. For GPU acceleration, install **NVIDIA CUDA 12.8** from **Settings → Component Manager**. No system Python, Git or FFmpeg setup is required.
 
 **Full installation** — On Windows 11, install Git, Python 3.10 and FFmpeg. Make sure `ffmpeg` and `ffprobe` are on PATH. Open PowerShell in the project root and run the installer once.
 

@@ -65,16 +65,19 @@ class Diagnostics:
                 hint = f"Run create_runtime_{name}.bat to install."
                 if config.PORTABLE:
                     hint = ("Install CPU processing in Component Manager." if name == "cpu"
-                            else "Optional GPU runtime not installed.")
+                            else "Optional NVIDIA acceleration is available in Component Manager.")
                 rows.append(Check(label, "Optional" if name == "cuda" else "Missing", hint))
             else:
                 runtimes[name] = result
                 rows.extend(runtime_checks(label, name, result))
         if config.PORTABLE:
+            if "cuda" in runtimes and "cpu" not in runtimes:
+                rows = [Check(r.name, "Optional", "CUDA processing includes CPU audio tools.")
+                        if r.name == "CPU runtime" and r.status == "Missing" else r for r in rows]
             for package in YOUTUBE:
                 ready = package.ready()
                 rows.append(Check(package.title, "OK" if ready else "Missing",
-                                  "Installed" if ready else "Select Install YouTube tools in Settings."))
+                                  "Installed" if ready else "Install in Component Manager."))
         return rows + generation_checks(self.options, runtimes)
 
 
@@ -82,7 +85,7 @@ def runtime_checks(label, kind, data):
     packages = data["packages"]
     errors = data["errors"]
     components = ["torch", "torchaudio", "demucs.separate", "faster_whisper", "ctranslate2"]
-    if config.PORTABLE and kind == "cpu":
+    if config.PORTABLE:
         components.append("librosa")
     failed = [f"{key} ({errors[key]})" for key in components if key in errors]
     details = [f"Python {data['python']}"] + [
@@ -107,8 +110,10 @@ def runtime_checks(label, kind, data):
 
 
 def generation_checks(options, runtimes):
-    # The generator selects the interpreter before applying the device override.
-    kind = preferred_runtime(runtimes.get("cuda", {}).get("cuda", False), "cpu" in runtimes)
+    use_gpu = runtimes.get("cuda", {}).get("cuda", False) and options.device != "cpu"
+    kind = preferred_runtime(use_gpu, "cpu" in runtimes)
+    if kind is None and config.PORTABLE and "cuda" in runtimes:
+        kind = "cuda"
     data = runtimes.get(kind)
     if not data:
         return [Check("Generation", "Error", "No usable runtime. Install or repair the CPU runtime.")]

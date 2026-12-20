@@ -97,4 +97,4 @@ def inspect_runtime(whisper, demucs, languages, cpu, portable=False):
 if __name__ == "__main__":
     mode = sys.argv[3]
     print(json.dumps(inspect_runtime(sys.argv[1], sys.argv[2], sys.argv[4:],
-                                     mode in ("cpu", "portable-cpu"), mode == "portable-cpu")))
+                                     mode.endswith("cpu") or mode == "portable-cuda", mode.startswith("portable-"))))

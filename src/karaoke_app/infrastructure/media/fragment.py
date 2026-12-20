@@ -42,7 +42,7 @@ def recognize_vocals(path, vocals, cfg):
     maps = timing_maps(path.parent.parent / "alignment")
     forward = [(src, dst) for dst, src in reversed(maps)]
     language = read_json(path).get("language") or cfg.language
-    python = detect_best_runtime(get_app_dir())
+    python = detect_best_runtime(get_app_dir(), cfg.device)
 
     def log(_):
         pass
@@ -89,7 +89,7 @@ def _align_audio(path, vocals, words, start, end, cfg, *, characters=False):
         clip = Path(work) / "vocals.wav"
         _run([components.media_tool("ffmpeg"), "-nostdin", "-v", "error", "-ss", str(left), "-i", vocals,
               "-t", str(right-left), "-ar", "16000", "-ac", "1", clip], log)
-        python = detect_best_runtime(get_app_dir())
+        python = detect_best_runtime(get_app_dir(), cfg.device)
         device, _ = _detect_device(cfg, python, log)
         if characters:
             result = _ctc_times(words, language, clip, python, device, log, characters=True)

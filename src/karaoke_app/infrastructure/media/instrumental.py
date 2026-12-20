@@ -20,7 +20,7 @@ from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, 
 
 
 def analyze_beats(audio: Path):
-    python = components.runtime(get_app_dir(), "cpu")
+    python = components.audio_runtime(get_app_dir())
     if not python.is_file():
         raise PipelineError("Install the CPU runtime to analyze beats.")
     with TemporaryDirectory() as work:
@@ -248,7 +248,7 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
         if progress:
             progress(percent, message)
 
-    python = components.runtime(get_app_dir(), "cpu")
+    python = components.audio_runtime(get_app_dir())
     online = "://" in reference or "://" in (instrumental or "")
     needs_cpu = (instrumental is not None and synchronize) or (not components.config.PORTABLE and online)
     if (needs_cpu and not python.is_file()) or not components.has_tool("ffmpeg"):

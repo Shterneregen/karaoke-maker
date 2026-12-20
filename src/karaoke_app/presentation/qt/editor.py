@@ -23,7 +23,7 @@ from karaoke_app.core.syllables import divide_word
 from karaoke_app.infrastructure.media.player import load_recording_with_markers
 from karaoke_app.infrastructure.media.video import VideoOptions, project_links
 from karaoke_app.infrastructure.components import MEDIA
-from karaoke_app.infrastructure.cpu_runtime import CPU
+from karaoke_app.infrastructure.portable_runtime import CPU
 from .timeline import Timeline, aligned_vocals, envelope
 from .components import ensure_tools
 from .forms import button

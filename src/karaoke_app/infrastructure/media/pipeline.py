@@ -46,6 +46,10 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     if components.config.PORTABLE:
         # Demucs invokes ffmpeg and ffprobe itself.
         env["PATH"] = str(components.MEDIA.folder) + os.pathsep + env.get("PATH", "")
+        if Path(cmd[0]) == components.runtime(get_app_dir(), "cuda"):
+            # CTranslate2 dynamically loads the CUDA DLLs supplied by PyTorch.
+            libs = Path(cmd[0]).parent / "Lib/site-packages/torch/lib"
+            env["PATH"] = str(libs) + os.pathsep + env["PATH"]
         env["PYTHONNOUSERSITE"] = "1"
         env.pop("PYTHONHOME", None)
         env.pop("PYTHONPATH", None)
@@ -124,9 +128,12 @@ def preferred_runtime(cuda_available: bool, cpu_installed: bool) -> str | None:
     return "cpu" if cpu_installed else None
 
 
-def detect_best_runtime(base_dir: Path) -> Path:
+def detect_best_runtime(base_dir: Path, device="auto") -> Path:
     cuda_python = components.runtime(base_dir, "cuda")
     cpu_python = components.runtime(base_dir, "cpu")
+
+    if device == "cpu" and cpu_python.is_file():
+        return cpu_python
 
     def has_cuda(python_exe):
         try:
@@ -141,8 +148,15 @@ def detect_best_runtime(base_dir: Path) -> Path:
             return False
 
     selected = preferred_runtime(cuda_python.exists() and has_cuda(cuda_python), cpu_python.exists())
-    if selected:
-        return cuda_python if selected == "cuda" else cpu_python
+    if selected == "cuda":
+        return cuda_python
+    if device == "cuda":
+        raise PipelineError("CUDA unavailable. Check the NVIDIA driver and CUDA runtime or select Auto.")
+    if selected == "cpu":
+        return cpu_python
+    if components.config.PORTABLE and cuda_python.is_file():
+        # A portable CUDA build can still run on CPU after moving the folder.
+        return cuda_python
 
     raise PipelineError(f"Processing runtime missing. Expected {cuda_python} or {cpu_python}.")
 
@@ -678,13 +692,13 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
     copied_audio = job_dir / source.name
     shutil.copy2(source, copied_audio)
 
-    tools_python = detect_best_runtime(get_app_dir())
+    tools_python = detect_best_runtime(get_app_dir(), cfg.device)
     log(f"Python runtime: {tools_python}")
 
     device, compute_type = _detect_device(cfg, tools_python, log)
     log(f'Device: {device}, compute type: {compute_type}')
 
-    vocals, instrumental = separate_stems(copied_audio, stems_dir, tools_python, model_name, log)
+    vocals, instrumental = separate_stems(copied_audio, stems_dir, tools_python, model_name, log, device)
     if on_transcribe:
         on_transcribe()
     lyrics_path = source.with_suffix(".txt")
@@ -741,12 +755,13 @@ def _generate_project(source: Path, cfg: AppConfig, log: LogFn, model_name: str,
 
 
 def separate_stems(copied_audio: Path, stems_dir: Path, tools_python: Path, model_name: str,
-                   log: LogFn) -> tuple[Path, Path]:
+                   log: LogFn, device: str) -> tuple[Path, Path]:
     _run(
         [
             tools_python,
             '-m',
             'demucs',
+            '-d', device,
             '--name',
             model_name,
             '--two-stems=vocals',

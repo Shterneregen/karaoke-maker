@@ -96,7 +96,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Assemble the CPU environment from pinned PyPI and PyTorch wheels, including prebuilt Demucs.
 - [x] Offer missing processing components before generation and alignment, then resume the requested operation.
 - [ ] Add repair, removal, installed disk usage and resumable downloads.
-- [ ] Assemble and validate an optional CUDA environment from pinned GPU wheels.
+- [x] Assemble and validate an optional CUDA environment from pinned GPU wheels.
 - [ ] Manage project-independent model downloads and support an offline cache inside the portable folder.
 
 ### Thin Portable · Stage 3 — Distribution

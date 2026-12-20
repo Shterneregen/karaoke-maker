@@ -5,7 +5,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QProgressBar, QRadioButton
 
 from karaoke_app.infrastructure.components import MEDIA, YOUTUBE
-from karaoke_app.infrastructure.cpu_runtime import CPU
+from karaoke_app.infrastructure.portable_runtime import CPU
 from .components import ensure_tools
 from karaoke_app.application.services.generation_service import GenerationService, GenerationStartResult, PairUpdate, RetimingResult
 from karaoke_app.infrastructure.desktop import record_event

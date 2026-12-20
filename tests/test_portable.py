@@ -8,8 +8,8 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from karaoke_app.core import config
-from karaoke_app.infrastructure import components, cpu_runtime
-from karaoke_app.infrastructure.media import instrumental
+from karaoke_app.infrastructure import components, portable_runtime
+from karaoke_app.infrastructure.media import instrumental, pipeline
 
 
 class PortableTests(unittest.TestCase):
@@ -69,7 +69,7 @@ class PortableTests(unittest.TestCase):
 
     def test_cpu_lock_contains_only_pinned_binary_packages(self):
         names = set()
-        for pkg in cpu_runtime.CPU.wheels:
+        for pkg in portable_runtime.CPU.wheels:
             self.assertRegex(pkg.sha256, "^[a-f0-9]{64}$")
             self.assertGreater(pkg.size, 0)
             self.assertTrue(pkg.title.endswith(".whl"))
@@ -81,7 +81,7 @@ class PortableTests(unittest.TestCase):
     def test_cpu_setup_publishes_only_after_validation(self):
         def fake_download(pkg, dest, progress, check):
             check()
-            if pkg is cpu_runtime.PYTHON:
+            if pkg is portable_runtime.PYTHON:
                 with tarfile.open(dest, "w:gz") as archive:
                     file = tarfile.TarInfo("python/python.exe")
                     file.size = 3
@@ -90,10 +90,10 @@ class PortableTests(unittest.TestCase):
                 dest.write_bytes(b"wheel")
             progress(pkg.size)
 
-        cpu = cpu_runtime.CPU
+        cpu = portable_runtime.CPU
         cancelled = []
-        with (patch.object(cpu_runtime, "download", side_effect=fake_download) as fetch,
-              patch.object(cpu_runtime, "run_python") as run,
+        with (patch.object(portable_runtime, "download", side_effect=fake_download) as fetch,
+              patch.object(portable_runtime, "run_python") as run,
               patch.object(cpu, "required_space", 1)):
             run.side_effect = [None, None, RuntimeError("Import failed")]
             with self.assertRaisesRegex(RuntimeError, "Import failed"):
@@ -117,8 +117,57 @@ class PortableTests(unittest.TestCase):
         with tarfile.open(archive, "w:gz") as tar:
             tar.addfile(tarfile.TarInfo("python/../unrelated"))
         with self.assertRaises(ValueError):
-            cpu_runtime.unpack_python(archive, self.root, Mock())
+            portable_runtime.unpack_python(archive, self.root, Mock())
         self.assertFalse((self.root / "unrelated").exists())
+
+    def test_cuda_lock_only_replaces_torch_wheels(self):
+        cpu, cuda = portable_runtime.CPU, portable_runtime.CUDA
+        self.assertNotEqual(cpu.folder, cuda.folder)
+        replaced = [pkg for pkg in cuda.wheels if pkg not in cpu.wheels]
+        self.assertEqual(len(cuda.wheels), len(cpu.wheels))
+        self.assertEqual({p.title.split("-")[0] for p in replaced}, {"torch", "torchaudio"})
+        for pkg in replaced:
+            self.assertRegex(pkg.sha256, "^[a-f0-9]{64}$")
+            self.assertTrue(pkg.url.startswith("https://download-r2.pytorch.org/whl/cu128/"))
+            self.assertIn("+cu128-cp311-cp311-win_amd64.whl", pkg.title)
+
+    def test_cuda_driver_failure_prevents_download(self):
+        with patch.object(portable_runtime.ctypes, "WinDLL", create=True, side_effect=OSError):
+            with self.assertRaisesRegex(RuntimeError, "NVIDIA"):
+                portable_runtime.CUDA.install(Mock(), lambda: False, Mock())
+        self.get.assert_not_called()
+        self.assertFalse(portable_runtime.CUDA.folder.exists())
+
+    def test_cuda_failed_validation_keeps_cpu_and_cleans_staging(self):
+        cpu, cuda = portable_runtime.CPU, portable_runtime.CUDA
+        cpu.folder.mkdir(parents=True)
+        (cpu.folder / "python.exe").write_bytes(b"cpu")
+        with (patch.object(portable_runtime, "check_cuda_driver"),
+              patch.object(portable_runtime, "download"),
+              patch.object(portable_runtime, "unpack_python"),
+              patch.object(portable_runtime, "run_python", side_effect=[None, None, RuntimeError("GPU failed")]) as run,
+              patch.object(cuda, "required_space", 1)):
+            with self.assertRaisesRegex(RuntimeError, "GPU failed"):
+                cuda.install(Mock(), lambda: False, Mock())
+        self.assertIn("torch.cuda.is_available()", run.call_args.args[1][-1])
+        self.assertEqual(list(cpu.folder.parent.iterdir()), [cpu.folder])
+        self.assertEqual((cpu.folder / "python.exe").read_bytes(), b"cpu")
+
+    def test_cuda_auto_selection_cpu_override_and_driver_loss(self):
+        cpu = components.runtime(self.root, "cpu")
+        cuda = components.runtime(self.root, "cuda")
+        cuda.parent.mkdir(parents=True)
+        cuda.touch()
+        self.assertEqual(components.audio_runtime(self.root), cuda)
+        with patch.object(pipeline, "probe_runtime", return_value=Mock(stdout="True")) as probe:
+            self.assertEqual(pipeline.detect_best_runtime(self.root), cuda)
+            cpu.parent.mkdir(parents=True)
+            cpu.touch()
+            self.assertEqual(pipeline.detect_best_runtime(self.root, "cpu"), cpu)
+            probe.return_value.stdout = "False"
+            self.assertEqual(pipeline.detect_best_runtime(self.root), cpu)
+            with self.assertRaisesRegex(pipeline.PipelineError, "CUDA unavailable"):
+                pipeline.detect_best_runtime(self.root, "cuda")
 
     def test_generation_waits_for_cpu_and_resumes_once(self):
         from PySide6.QtWidgets import QApplication
@@ -137,13 +186,25 @@ class PortableTests(unittest.TestCase):
             self.assertFalse(page.submit(service).started)
             service.start_pair.assert_not_called()
             page.submit(service)
-            ensure.assert_called_with(page, (components.MEDIA, cpu_runtime.CPU))
+            ensure.assert_called_with(page, (components.MEDIA, portable_runtime.CPU))
             service.start_pair.assert_called_once()
         manager = ComponentManager(page)
-        _, state, button = manager.rows[-1]
+        _, state, button = manager.rows[-2]
+        gpu, gpu_state, gpu_button = manager.rows[-1]
+        self.assertIs(gpu, portable_runtime.CUDA)
+        with patch("karaoke_app.presentation.qt.components.ensure_tools", return_value=False) as prompt:
+            gpu_button.click()
+            prompt.assert_called_once_with(manager, (gpu,), manual=True)
+        self.assertEqual(gpu_state.text(), "Not installed")
+        gpu.folder.mkdir(parents=True)
+        (gpu.folder / "python.exe").touch()
+        manager.refresh()
+        self.assertFalse(gpu_button.isEnabled())
+        from karaoke_app.presentation.qt.components import ensure_tools
+        self.assertTrue(ensure_tools(page, (portable_runtime.CPU,)))
         self.assertTrue(button.isEnabled())
-        cpu_runtime.CPU.folder.mkdir(parents=True)
-        (cpu_runtime.CPU.folder / "python.exe").touch()
+        portable_runtime.CPU.folder.mkdir(parents=True)
+        (portable_runtime.CPU.folder / "python.exe").touch()
         manager.refresh()
         self.assertEqual(state.text(), "Installed")
         self.assertFalse(button.isEnabled())

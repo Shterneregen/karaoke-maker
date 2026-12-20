@@ -6,7 +6,7 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
 
 from karaoke_app.infrastructure import components
-from karaoke_app.infrastructure.cpu_runtime import CPU
+from karaoke_app.infrastructure.portable_runtime import CPU, CUDA, ProcessingRuntime
 
 
 class InstallDialog(QDialog):
@@ -57,8 +57,8 @@ class InstallDialog(QDialog):
                 report(current)
 
             report(0)
-            if pkg is CPU:
-                CPU.install(report, self.cancel.is_set, status)
+            if isinstance(pkg, ProcessingRuntime):
+                pkg.install(report, self.cancel.is_set, status)
             else:
                 components.install(pkg, report, self.cancel.is_set)
             done += pkg.size
@@ -80,18 +80,22 @@ class InstallDialog(QDialog):
         return bool(accepted)
 
 
-def ensure_tools(parent, packages):
+def ensure_tools(parent, packages, *, manual=False):
     if not components.config.PORTABLE:
         return True
-    missing = [p for p in packages if not p.ready()]
+    missing = [p for p in packages if not p.ready() and not (p is CPU and not manual and CUDA.ready())]
     if not missing:
         return True
     names = "\n".join(p.title for p in missing)
     size = sum(p.size for p in missing) / 1024**2
     prompt = f"Download and install {size:.1f} MiB in the portable folder?\n\n{names}"
-    if CPU in missing:
-        prompt += ("\n\nPython Build Standalone, PyPI and PyTorch. Allow 3 GiB free for CPU setup. "
-                   "Model weights download separately on first use.")
+    for package in missing:
+        if isinstance(package, ProcessingRuntime):
+            prompt += (f"\n\nAllow {package.required_space // 1024**3} GiB free for setup. "
+                       "Model weights download separately on first use.")
+    if CUDA in missing:
+        prompt += ("\n\nRequires a compatible NVIDIA GPU and driver. Auto will prefer CUDA after "
+                   "verification. Existing CPU files will stay in place.")
     if QMessageBox.question(parent, "Install components", prompt) != QMessageBox.Yes:
         return False
     return InstallDialog(parent, missing).run()
@@ -105,7 +109,7 @@ class ComponentManager(QDialog):
         for column, title in enumerate(("Component", "Download", "Status")):
             grid.addWidget(QLabel(title), 0, column)
         self.rows = []
-        for row, pkg in enumerate((components.MEDIA, *components.YOUTUBE, CPU), 1):
+        for row, pkg in enumerate((components.MEDIA, *components.YOUTUBE, CPU, CUDA), 1):
             state = QLabel()
             install = QPushButton("Install")
             install.clicked.connect(lambda checked=False, item=pkg: self.install(item))
@@ -114,10 +118,11 @@ class ComponentManager(QDialog):
             grid.addWidget(state, row, 2)
             grid.addWidget(install, row, 3)
             self.rows.append((pkg, state, install))
-        grid.addWidget(QLabel("CPU processing includes Python and ML libraries. Models download on first use."), 5, 0, 1, 4)
+        grid.addWidget(QLabel("Choose CPU or optional NVIDIA CUDA processing. Each includes Python and ML libraries."),
+                       len(self.rows) + 1, 0, 1, 4)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
-        grid.addWidget(close, 6, 3)
+        grid.addWidget(close, len(self.rows) + 2, 3)
         self.refresh()
 
     def refresh(self):
@@ -127,5 +132,5 @@ class ComponentManager(QDialog):
             install.setEnabled(not ready)
 
     def install(self, pkg):
-        ensure_tools(self, (pkg,))
+        ensure_tools(self, (pkg,), manual=True)
         self.refresh()

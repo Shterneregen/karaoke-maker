@@ -63,6 +63,14 @@ def runtime(root, kind):
     return folder / ("python.exe" if config.PORTABLE else "Scripts/python.exe")
 
 
+def audio_runtime(root):
+    """Portable CUDA includes the same CPU audio utilities as the CPU build."""
+    cpu = runtime(root, "cpu")
+    if config.PORTABLE and not cpu.is_file() and runtime(root, "cuda").is_file():
+        return runtime(root, "cuda")
+    return cpu
+
+
 def download(package, archive, progress, check):
     """Stream only the pinned byte count and verify before extracting or running anything."""
     check()
