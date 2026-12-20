@@ -5,12 +5,11 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QLineEdit, QTableWidget, QTableWidgetItem
 
 from karaoke_app.core import config
-from karaoke_app.infrastructure.components import MEDIA, YOUTUBE
-from .components import ensure_tools
 from karaoke_app.application.services.diagnostics import DiagnosticOptions, Diagnostics
 
 from karaoke_app.application.services import SettingsInput, SettingsService
 from karaoke_app.infrastructure.desktop import log_folder, record_event
+from .components import ComponentManager
 from .storage import StorageDialog
 from .forms import FileField, Page, button, check, combo, open_local, row, section
 
@@ -58,10 +57,7 @@ class SettingsPage(Page):
         controls.addRow(self.manage, button("Open diagnostic logs", self.show_logs))
         self.content.addWidget(local)
         if config.PORTABLE:
-            tools, form = section("Portable components")
-            form.addRow(button("Install media tools", lambda: ensure_tools(self, (MEDIA,), manual=True)),
-                        button("Install YouTube tools", lambda: ensure_tools(self, YOUTUBE, manual=True)))
-            self.content.addWidget(tools)
+            controls.addRow(button("Component Manager", self.manage_components))
         self.diagnostic_job = None
         self.checked = None
         self.timer = QTimer(self)
@@ -102,6 +98,17 @@ class SettingsPage(Page):
             open_local(self, log_folder())
         except OSError as exc:
             self.status.setText(str(exc))
+
+    def manage_components(self):
+        if self.diagnostic_job or self.storage_busy():
+            self.status.setText("Wait for active jobs to finish before managing components.")
+            return
+        dialog = ComponentManager(self)
+        dialog.exec()
+        dialog.deleteLater()
+        self.checked = None
+        self.results.hide()
+        self.summary.setText("Run diagnostics to check installed components.")
 
     def manage_storage(self):
         if self.diagnostic_job or self.storage_busy():

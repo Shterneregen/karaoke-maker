@@ -91,11 +91,13 @@ See the [README](../README.md) for setup and usage.
 
 ### Thin Portable · Stage 2 — Component manager
 
-- [ ] Add a component inventory with sizes, versions, repair, removal and resumable downloads.
-- [ ] Install a standalone Python distribution locally without a system interpreter.
-- [ ] Assemble CPU and optional CUDA environments from pinned wheels using PyPI, PyTorch and a prebuilt Demucs wheel. Keep Git and pip setup out of the user workflow.
+- [x] Show component versions, download sizes and installation status in [Component Manager](SETUP.md#component-manager).
+- [x] Install a standalone Python distribution locally without a system interpreter.
+- [x] Assemble the CPU environment from pinned PyPI and PyTorch wheels, including prebuilt Demucs.
+- [x] Offer missing processing components before generation and alignment, then resume the requested operation.
+- [ ] Add repair, removal, installed disk usage and resumable downloads.
+- [ ] Assemble and validate an optional CUDA environment from pinned GPU wheels.
 - [ ] Manage project-independent model downloads and support an offline cache inside the portable folder.
-- [ ] Offer missing processing components before generation and alignment, then resume the requested operation.
 
 ### Thin Portable · Stage 3 — Distribution
 

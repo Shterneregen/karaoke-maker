@@ -15,6 +15,7 @@ if not exist "%APP_PYTHON%" (
 "%APP_PYTHON%" -m PyInstaller --noconfirm --onefile --windowed ^
     --name KaraokeMaker --distpath . --specpath build ^
     --paths "%CD%\src" --exclude-module tkinter --exclude-module _tkinter ^
+    --add-data "%CD%\src\karaoke_app\infrastructure\cpu-windows-x64.json;karaoke_app/infrastructure" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\fw_runner.py;karaoke_app/infrastructure/media" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\align_runner.py;karaoke_app/infrastructure/media" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\ctc_runner.py;karaoke_app/infrastructure/media" ^

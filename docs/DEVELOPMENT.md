@@ -75,6 +75,8 @@ With the desktop dependencies installed, run `.\build_portable.bat` from the rep
 
 The [component catalog](../src/karaoke_app/infrastructure/components.py) pins each upstream release URL, byte length, digest and selected files. When updating a release, verify all four values and test an export with only the local tools available. Source installations keep using system media tools and the existing Python virtual environments.
 
+The [CPU installer](../src/karaoke_app/infrastructure/cpu_runtime.py) downloads the Windows x64 interpreter from Python Build Standalone and uses a [wheel manifest](../src/karaoke_app/infrastructure/cpu-windows-x64.json) bundled in the EXE. The portable worker uses Python 3.11 independently of the Python 3.10 desktop build. Resolve updates against that interpreter using binary distributions from PyPI and the PyTorch CPU index. Verify each wheel URL, size and SHA-256 digest. The installer runs pip offline with the verified files, checks dependency consistency and smoke-tests imports and a CPU tensor before publishing the runtime.
+
 ## Building an executable
 
 After installation, close the app and run `.\build_exe.bat`. Open `.\KaraokeMaker.exe` in the project root. The executable includes PySide6 and the transcription and alignment scripts. Keep it alongside `config.json` and the `runtimes` folder. Generation still requires a CPU or CUDA environment and FFmpeg.

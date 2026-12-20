@@ -61,7 +61,8 @@ def check_runtime(kind, options, stop):
     if not python.is_file():
         return None
     script = Path(__file__).with_name("diagnostics_runner.py")
-    output = _run([python, "-B", script, options.whisper, options.demucs, kind, *options.languages], stop, 90)
+    mode = "portable-cpu" if components.config.PORTABLE and kind == "cpu" else kind
+    output = _run([python, "-B", script, options.whisper, options.demucs, mode, *options.languages], stop, 90)
     try:
         data = json.loads(output.strip().splitlines()[-1])
         if (not isinstance(data, dict) or not isinstance(data.get("python"), str)

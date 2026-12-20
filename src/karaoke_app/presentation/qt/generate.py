@@ -4,10 +4,10 @@ from queue import Empty, Queue
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QProgressBar, QRadioButton
 
-from karaoke_app.core import config
-from karaoke_app.infrastructure.components import MEDIA, YOUTUBE, runtime
+from karaoke_app.infrastructure.components import MEDIA, YOUTUBE
+from karaoke_app.infrastructure.cpu_runtime import CPU
 from .components import ensure_tools
-from karaoke_app.application.services.generation_service import GenerationService, PairUpdate, RetimingResult
+from karaoke_app.application.services.generation_service import GenerationService, GenerationStartResult, PairUpdate, RetimingResult
 from karaoke_app.infrastructure.desktop import record_event
 from karaoke_app.infrastructure.media.instrumental import SongPair, youtube_url
 from karaoke_app.infrastructure.media.pipeline import PipelineError
@@ -30,13 +30,6 @@ class GenerationJobs:
         if self.active:
             page.status.setText("Another generation job is running.")
             return
-        if config.PORTABLE:
-            if not page.project_mode and not any(runtime(config.APP_DIR, k).is_file() for k in ("cpu", "cuda")):
-                page.status.setText("Generation requires a processing runtime. Use the full installation for now.")
-                return
-            online = "://" in page.original.value() or (page.external.isChecked() and "://" in page.instrumental.value())
-            if not ensure_tools(page, (MEDIA, *YOUTUBE) if online else (MEDIA,)):
-                return
         try:
             result = page.submit(self.service)
         except (ValueError, OSError, PipelineError) as exc:
@@ -61,7 +54,10 @@ class GenerationJobs:
         if self.active:
             page.status.setText("Wait for the current generation job to finish.")
             return
-        result = self.service.start_retiming(page.path, reference)
+        path = page.path
+        if not ensure_tools(page, (MEDIA, CPU)) or page.path != path:
+            return
+        result = self.service.start_retiming(path, reference)
         page.status.setText(result.message)
         if result.started:
             page.retime.setVisible(False)
@@ -281,8 +277,13 @@ class NewProjectPage(Page):
         external = self.external.isChecked()
         backing = recording(self.instrumental.value(), "External instrumental") if external else None
         sync = external and self.sync.isChecked()
+        online = "://" in source or "://" in (backing or "")
+        tools = (MEDIA, *YOUTUBE) if online else (MEDIA,)
         if self.project_mode:
-            service.set_audio(str(project_file(source)))
+            path = project_file(source)
+            if not ensure_tools(self, (*tools, CPU) if sync else tools):
+                return GenerationStartResult(False, "Setup cancelled. No job started.")
+            service.set_audio(str(path))
             return service.start_generation("", backing, synchronize=sync)
         source = recording(source, "Original song")
         lyrics = None
@@ -297,4 +298,7 @@ class NewProjectPage(Page):
                 raise ValueError("Paste lyrics or choose Auto transcription.")
         pair = SongPair(source, backing, lyrics, self.language.currentText().strip().lower() or "auto",
                         sync, pasted_lyrics=pasted, title=self.title.text().strip())
-        return service.start_pair(pair, self.model.currentText())
+        model = self.model.currentText()
+        if not ensure_tools(self, (*tools, CPU)):
+            return GenerationStartResult(False, "Setup cancelled. No job started.")
+        return service.start_pair(pair, model)

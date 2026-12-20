@@ -6,14 +6,19 @@
 
 Extract the [portable build](DEVELOPMENT.md#thin-portable-build) to a writable folder on Windows 11 x64. Keep `portable.json` next to `KaraokeMaker.exe` and launch the EXE. The standard CI executable alone does not enable portable mode.
 
-Copy existing schema v2 project folders into `projects` beside the executable or use **Open project**. You can play local WAV projects, edit lyrics and timings manually, and export ASS from PCM WAV sources without installing Git, Python or FFmpeg. Use the full installation for generation, beat detection and forced alignment until processing runtimes are available.
+Copy existing schema v2 project folders into `projects` beside the executable or use **Open project**. You can play local WAV projects, edit lyrics and timings manually, and export ASS from PCM WAV sources without installing Git, Python or FFmpeg.
 
-**Settings → Portable components** lets you install tools in advance. Preview and MP4 export also prompt for missing tools and continue after installation.
+### Component Manager
 
-- **Install media tools** downloads FFmpeg and FFprobe for rendering, thumbnails and waveforms. Reopen an existing editor after installation to load waveforms.
-- **Install YouTube tools** downloads standalone yt-dlp and Deno for YouTube video backgrounds. Rendering also needs the media tools.
+Open **Settings → Component Manager** to see versions, download sizes and installation status. Choose **Install** next to a component or start the operation that needs it. Generation, timing recalculation, editor alignment, beat analysis and video rendering prompt for missing components and continue after successful setup.
 
-Downloads use GitHub Releases. Each package is verified before it appears in `tools`. Cancelling discards the current partial download. Completed packages remain available. No system PATH changes are required.
+- **CPU processing** installs Python 3.11.18, PyTorch CPU, Demucs, faster-whisper, Transformers, librosa and their dependencies in `runtimes/cpu`. The download is about 427 MiB. Allow 3 GiB of free space for setup, plus space for media tools and models. For CUDA acceleration use the full installation.
+- **FFmpeg and FFprobe** support rendering, thumbnails, waveforms and audio processing. Reopen an existing editor after installation to load waveforms.
+- **yt-dlp and Deno** support YouTube recordings and video backgrounds.
+
+Each package is verified before installation. Cancelling discards the unfinished component. Completed components remain available. No system PATH changes are required. **Run diagnostics** checks the resulting environment.
+
+Model weights are separate. The first run may download them into the shared caches on this computer. To choose another location, see [local storage](#local-storage). Moving the portable folder to another computer may require downloading the models again.
 
 Move the entire folder to keep installed tools, cached downloads, preferences and local projects together. External media and custom storage locations may still refer to the original drive.
 

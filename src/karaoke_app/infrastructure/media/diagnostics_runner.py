@@ -55,11 +55,13 @@ def error_text(exc):
     return f"{type(exc).__name__} {exc}".strip().splitlines()[0][:240]
 
 
-def inspect_runtime(whisper, demucs, languages, cpu):
+def inspect_runtime(whisper, demucs, languages, cpu, portable=False):
     result = dict(python=platform.python_version(), packages={}, errors={}, models={}, cuda=False)
     modules = ["torch", "torchaudio", "demucs.separate", "faster_whisper", "ctranslate2"]
     if cpu:
-        modules.extend(["yt_dlp", "librosa"])
+        modules.append("librosa")
+        if not portable:
+            modules.append("yt_dlp")
     for module in modules:
         try:
             package = __import__(module)
@@ -93,4 +95,6 @@ def inspect_runtime(whisper, demucs, languages, cpu):
 
 
 if __name__ == "__main__":
-    print(json.dumps(inspect_runtime(sys.argv[1], sys.argv[2], sys.argv[4:], sys.argv[3] == "cpu")))
+    mode = sys.argv[3]
+    print(json.dumps(inspect_runtime(sys.argv[1], sys.argv[2], sys.argv[4:],
+                                     mode in ("cpu", "portable-cpu"), mode == "portable-cpu")))

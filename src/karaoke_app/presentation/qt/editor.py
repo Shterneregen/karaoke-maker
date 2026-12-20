@@ -22,7 +22,10 @@ from karaoke_app.core.config import APP_DIR, load_config
 from karaoke_app.core.syllables import divide_word
 from karaoke_app.infrastructure.media.player import load_recording_with_markers
 from karaoke_app.infrastructure.media.video import VideoOptions, project_links
+from karaoke_app.infrastructure.components import MEDIA
+from karaoke_app.infrastructure.cpu_runtime import CPU
 from .timeline import Timeline, aligned_vocals, envelope
+from .components import ensure_tools
 from .forms import button
 from .find_replace import FindReplaceDialog
 from .lyric_review import LyricReviewDialog
@@ -426,6 +429,9 @@ class Editor(QWidget):
 
     def toggle_beats(self, enabled):
         if enabled and not self.beat_times:
+            if not ensure_tools(self, (CPU,)):
+                self.beats.setChecked(False)
+                return
             self.beats.setEnabled(False)
             self.beats.setText("Finding beats…")
             self.beat_target = self.path, self.revision
@@ -822,6 +828,8 @@ class Editor(QWidget):
         if self.alignment or self.timeline.drag or not self.vocals or not self.timeline.issues:
             return
         self.pause_range()
+        if not ensure_tools(self, (MEDIA, CPU)):
+            return
         dialog = BatchAlignmentDialog(self)
         if dialog.exec() and dialog.selection is not None:
             self.edited()
@@ -847,7 +855,10 @@ class Editor(QWidget):
             worker, args = align_fragment, (words, start, end)
             label = str(len(words))
         self.pause_range()
-        self.alignment_target = self.path, self.revision, first, last, syllables
+        target = self.path, self.revision, first, last, syllables
+        if not ensure_tools(self, (MEDIA, CPU)) or target[:2] != (self.path, self.revision):
+            return
+        self.alignment_target = target
         self.alignment = self.pool.submit(worker, self.path, self.vocals, *args)
         self.selection_info()
         self.realign.setText(f"Aligning {label}…")

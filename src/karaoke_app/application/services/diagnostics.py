@@ -62,9 +62,11 @@ class Diagnostics:
             if name in ("ffmpeg", "ffprobe"):
                 rows.append(Check(label, "OK", result))
             elif result is None:
-                rows.append(Check(label, "Optional" if name == "cuda" else "Missing",
-                                  "Not included in Thin Portable." if config.PORTABLE
-                                  else f"Run create_runtime_{name}.bat to install."))
+                hint = f"Run create_runtime_{name}.bat to install."
+                if config.PORTABLE:
+                    hint = ("Install CPU processing in Component Manager." if name == "cpu"
+                            else "Optional GPU runtime not installed.")
+                rows.append(Check(label, "Optional" if name == "cuda" else "Missing", hint))
             else:
                 runtimes[name] = result
                 rows.extend(runtime_checks(label, name, result))
@@ -80,11 +82,14 @@ def runtime_checks(label, kind, data):
     packages = data["packages"]
     errors = data["errors"]
     components = ["torch", "torchaudio", "demucs.separate", "faster_whisper", "ctranslate2"]
+    if config.PORTABLE and kind == "cpu":
+        components.append("librosa")
     failed = [f"{key} ({errors[key]})" for key in components if key in errors]
     details = [f"Python {data['python']}"] + [
         f"{key.split('.')[0]} {packages[key]}" for key in components if key in packages]
     if failed:
-        details.append(f"Repair with create_runtime_{kind}.bat. " + ", ".join(failed))
+        hint = "Check your portable runtime. " if config.PORTABLE else f"Repair with create_runtime_{kind}.bat. "
+        details.append(hint + ", ".join(failed))
     yield Check(label, "Error" if failed else "OK", "   |   ".join(details))
     if kind == "cpu" and not config.PORTABLE:
         missing = [key for key in ("yt_dlp", "librosa") if key not in packages]

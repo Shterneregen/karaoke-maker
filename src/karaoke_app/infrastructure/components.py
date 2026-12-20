@@ -63,6 +63,26 @@ def runtime(root, kind):
     return folder / ("python.exe" if config.PORTABLE else "Scripts/python.exe")
 
 
+def download(package, archive, progress, check):
+    """Stream only the pinned byte count and verify before extracting or running anything."""
+    check()
+    digest = hashlib.sha256()
+    count = 0
+    with requests.get(package.url, timeout=(10, 30), stream=True) as response:
+        response.raise_for_status()
+        with archive.open("xb") as out:
+            for block in response.iter_content(256 * 1024):
+                check()
+                count += len(block)
+                if count > package.size:
+                    raise ValueError("Unexpected component size.")
+                digest.update(block)
+                out.write(block)
+                progress(count)
+    if count != package.size or digest.hexdigest() != package.sha256:
+        raise ValueError(f"Download verification failed for {package.title}.")
+
+
 def install(package, progress, cancelled):
     """Publish a complete verified component in a single rename. Never overwrite another installation."""
     def check():
@@ -82,21 +102,7 @@ def install(package, progress, cancelled):
         archive = Path(tmp) / "download"
         staged = Path(tmp) / "ready"
         staged.mkdir()
-        digest = hashlib.sha256()
-        count = 0
-        with requests.get(package.url, timeout=(10, 30), stream=True) as response:
-            response.raise_for_status()
-            with archive.open("xb") as out:
-                for block in response.iter_content(256 * 1024):
-                    check()
-                    count += len(block)
-                    if count > package.size:
-                        raise ValueError("Unexpected component size.")
-                    digest.update(block)
-                    out.write(block)
-                    progress(count)
-        if count != package.size or digest.hexdigest() != package.sha256:
-            raise ValueError(f"Download verification failed for {package.title}.")
+        download(package, archive, progress, check)
         if package.expanded:
             with ZipFile(archive) as source:
                 for member in package.members:

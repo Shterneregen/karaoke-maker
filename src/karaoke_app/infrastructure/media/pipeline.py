@@ -43,6 +43,12 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     cmd = [str(x) for x in cmd]
     log('$ ' + ' '.join(cmd))
     env = os.environ.copy()
+    if components.config.PORTABLE:
+        # Demucs invokes ffmpeg and ffprobe itself.
+        env["PATH"] = str(components.MEDIA.folder) + os.pathsep + env.get("PATH", "")
+        env["PYTHONNOUSERSITE"] = "1"
+        env.pop("PYTHONHOME", None)
+        env.pop("PYTHONPATH", None)
     if "demucs" in cmd or any(Path(arg).name in ("ctc_runner.py", "fw_runner.py") for arg in cmd):
         env.update(job_model_environment())
     env["PYTHONUTF8"] = "1"
