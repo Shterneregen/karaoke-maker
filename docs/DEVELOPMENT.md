@@ -71,7 +71,7 @@ Remove-Item Env:PYTHONPATH, Env:KARAOKE_TEST_DTW
 
 ## Thin Portable build
 
-With the desktop dependencies installed, run `.\build_portable.bat` from the repository root. It rebuilds the EXE and writes `build/KaraokeMaker-Portable.zip`. Only the executable and `portable.json` are included. Keep runtime packages, credentials, personal settings and cached media out of the archive.
+With the desktop dependencies installed, run `.\build_portable.bat` from the repository root. It rebuilds the EXE and writes `build/KaraokeMaker-Portable.zip`. Only the executable and `portable.json` are included. The EXE embeds a [model catalog](../src/karaoke_app/infrastructure/portable-models.json) with download URLs, byte counts and SHA-256 digests. When changing model versions, match the runtime's Demucs checkpoint names, torchaudio bundles, Whisper repository IDs and Russian alignment revisions. Test cold downloads and relocated offline snapshots. Keep runtime packages, credentials, personal settings and cached media out of the archive.
 
 The [component catalog](../src/karaoke_app/infrastructure/components.py) pins each upstream release URL, byte length, digest and selected files. When updating a release, verify all four values and test an export with only the local tools available. Source installations keep using system media tools and the existing Python virtual environments.
 

@@ -28,7 +28,20 @@ Open **Settings → Component Manager** to see versions, download sizes and inst
 
 Finish active jobs before managing components. No system PATH changes are required. Use **Run diagnostics** to check the resulting environment.
 
-Model weights are separate. The first run may download them into the shared caches on this computer. To choose another location, see [local storage](#local-storage). Moving the portable folder to another computer may require downloading the models again.
+Model weights are separate. The first run may download them into the shared caches on this computer. To choose another location, see [local storage](#local-storage). For a self-contained model cache, follow the steps below.
+
+### Portable models
+
+1. Open **Settings > Component Manager > Models**. You can prepare weights before installing a processing runtime or creating a project.
+2. Select a model and choose **Download**. Repeat for the Demucs and Whisper models you use in Settings. For example, choose **Demucs / htdemucs** and **Whisper / small**. For automatic or forced alignment with supplied lyrics, add **Alignment / ru** for Russian or **Alignment / en** for English. German, Spanish, French and Italian are also available. With automatic language detection, prepare each language you expect to use.
+3. Enable **Use only portable models for local processing**. The choice is saved in `ui_settings.json`. Future jobs and diagnostics use `models` beside the executable. Turning the option off restores the previous storage choice. Selecting another location in **Manage cache and models** also leaves offline mode.
+4. Before disconnecting, install FFmpeg and one processing runtime, run **Settings > Run diagnostics**, then try a local recording. For a fully local workflow, disable optional LLM cleanup and use local media. YouTube still needs network access for uncached recordings.
+
+The catalog includes Demucs `htdemucs` and `mdx_extra`, Whisper `tiny`, `base`, `small`, `medium` and `large-v3`, and the six alignment languages. Offline mode only accepts catalog models. If an alignment model is missing, automatic alignment may fall back to Whisper. Missing required models stop the job with a message. Disable offline mode to use other model IDs or custom Whisper paths.
+
+**Full size** is the total size of the model files. Setup copies matching files from shared caches when possible and verifies SHA-256 before publishing each file. **Resume** reuses completed files and continues partial downloads. **Ready** checks file sizes and snapshot references. Choose **Verify / repair** to check contents and replace damaged files. **Remove** deletes only the selected portable model and its partial downloads. Shared caches stay untouched.
+
+Keep the entire `models` directory, including its hidden marker, with the portable application. An existing unmarked folder is never taken over.
 
 Move the entire folder to keep installed tools, cached downloads, preferences and local projects together. External media and custom storage locations may still refer to the original drive.
 

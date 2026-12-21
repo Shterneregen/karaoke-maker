@@ -96,6 +96,8 @@ class StorageDialog(QDialog):
             self.update_buttons()
             return
         mode = "KaraokeMaker model storage" if storage.private_root() else "Shared model caches (read-only)"
+        if storage.portable_enabled():
+            mode = "Portable models (offline)"
         self.location.setText(f"{mode}\n{roots[0]}\n{roots[1]}")
         self.table.setRowCount(len(self.entries))
         models = media = 0

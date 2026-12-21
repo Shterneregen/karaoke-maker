@@ -3,11 +3,15 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QAbstractItemView, QDialog, QGridLayout, QHeaderView, QLabel, QMessageBox,
+    QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+)
 
-from karaoke_app.infrastructure import components
+from karaoke_app.infrastructure import components, portable_models, storage
 from karaoke_app.infrastructure.portable_runtime import CPU, CUDA, ProcessingRuntime
 from .storage import size_text
+from .forms import button, check, row
 
 
 class InstallDialog(QDialog):
@@ -18,6 +22,8 @@ class InstallDialog(QDialog):
         self.remove = remove
         self.downloads_only = downloads_only
         self.setWindowTitle("Remove component" if remove else "Install components")
+        if isinstance(packages[0], portable_models.Model):
+            self.setWindowTitle("Remove model" if remove else "Prepare model")
         self.setMinimumWidth(420)
         self.cancel = Event()
         self.packages = packages
@@ -50,6 +56,8 @@ class InstallDialog(QDialog):
 
     def install(self):
         if self.remove:
+            if isinstance(self.packages[0], portable_models.Model):
+                return self.packages[0].remove()
             return components.remove(self.packages[0], downloads_only=self.downloads_only)
         total = sum(pkg.size for pkg in self.packages)
         done = 0
@@ -68,11 +76,12 @@ class InstallDialog(QDialog):
                 report(current)
 
             report(0)
-            repair = pkg.folder.exists()
-            if isinstance(pkg, ProcessingRuntime):
-                pkg.install(report, self.cancel.is_set, status, repair=repair)
+            if isinstance(pkg, portable_models.Model):
+                pkg.install(report, self.cancel.is_set, status)
+            elif isinstance(pkg, ProcessingRuntime):
+                pkg.install(report, self.cancel.is_set, status, repair=pkg.folder.exists())
             else:
-                components.install(pkg, report, self.cancel.is_set, repair=repair)
+                components.install(pkg, report, self.cancel.is_set, repair=pkg.folder.exists())
             done += pkg.size
 
     def poll(self):
@@ -151,10 +160,16 @@ class ComponentManager(QDialog):
         footer = len(self.rows) * 2
         grid.addWidget(QLabel("Repair replaces the installed copy after verification. "
                               "Retry to resume interrupted downloads.", wordWrap=True), footer, 0, 1, 4)
+        grid.addWidget(button("Models...", self.models, True), footer + 1, 0, 1, 2)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
-        grid.addWidget(close, footer, 4, 1, 2)
+        grid.addWidget(close, footer + 1, 4, 1, 2)
         self.refresh()
+
+    def models(self):
+        dialog = ModelManager(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def refresh(self):
         pool = ThreadPoolExecutor(max_workers=1)
@@ -201,4 +216,106 @@ class ComponentManager(QDialog):
         if QMessageBox.question(self, "Remove component", prompt,
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             InstallDialog(self, [pkg], remove=True, downloads_only=downloads_only).run()
+            self.refresh()
+
+
+class ModelManager(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Portable models")
+        self.resize(820, 560)
+        layout = QVBoxLayout(self)
+        self.models = portable_models.catalog()
+        self.offline = check("Use only portable models for local processing", storage.portable_enabled())
+        self.offline.clicked.connect(self.switch)
+        layout.addWidget(self.offline)
+        layout.addWidget(QLabel("Prepare the Demucs and Whisper models selected in Settings. "
+                                "For forced alignment, add the song language. "
+                                "Enabling offline mode stops automatic model downloads.", wordWrap=True))
+        layout.addWidget(QLabel(str(storage.portable_root()), wordWrap=True))
+        self.table = QTableWidget(len(self.models), 5)
+        self.table.setHorizontalHeaderLabels(["Model", "Full size", "Installed", "Partial", "Status"])
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for column in range(1, 5):
+            self.table.setColumnWidth(column, 125)
+        self.table.setStyleSheet("QHeaderView::section {background:#292638; color:#dfd7ff; padding:4px}")
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        layout.addWidget(self.table)
+        self.status = QLabel(wordWrap=True)
+        layout.addWidget(self.status)
+        self.install = button("Download", self.download, True)
+        self.remove = button("Remove...", self.delete_model)
+        layout.addLayout(row(self.install, self.remove, button("Close", self.reject)))
+        self.table.itemSelectionChanged.connect(self.update_buttons)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.refresh()
+
+    def switch(self, enabled):
+        try:
+            storage.set_portable_models(enabled)
+        except (ValueError, OSError) as exc:
+            self.offline.setChecked(storage.portable_enabled())
+            QMessageBox.warning(self, "Model storage unavailable", str(exc))
+        self.refresh()
+
+    def refresh(self):
+        self.status.setText("Checking portable models...")
+        self.inventory = []
+        self.update_buttons()
+        self.table.setEnabled(False)
+        self.offline.setEnabled(False)
+        pool = ThreadPoolExecutor(max_workers=1)
+        root = storage.portable_root()
+        models = self.models
+        self.task = pool.submit(lambda: [model.inspect(root) for model in models])
+        pool.shutdown(wait=False)
+        self.timer.start(100)
+
+    def poll(self):
+        if not self.task.done():
+            return
+        self.timer.stop()
+        self.offline.setEnabled(True)
+        if self.task.exception():
+            self.status.setText(str(self.task.exception()))
+            return
+        self.inventory = self.task.result()
+        for index, (model, (ready, used, saved)) in enumerate(zip(self.models, self.inventory)):
+            state = "Ready" if ready else "Partial" if saved or used else "Missing"
+            for col, value in enumerate((model.title, size_text(model.size), size_text(used), size_text(saved), state)):
+                self.table.setItem(index, col, QTableWidgetItem(value))
+        self.table.setEnabled(True)
+        if self.table.currentRow() < 0:
+            self.table.selectRow(0)
+        self.status.setText("Offline model cache active." if storage.portable_enabled()
+                            else "Enable portable models above to use these files. Existing caches stay in place.")
+        self.update_buttons()
+
+    def update_buttons(self):
+        index = self.table.currentRow()
+        valid = 0 <= index < len(self.inventory)
+        self.install.setEnabled(valid)
+        ready, used, saved = self.inventory[index] if valid else (False, 0, 0)
+        self.install.setText("Verify / repair" if ready else "Resume" if used or saved else "Download")
+        self.remove.setEnabled(bool(used or saved))
+
+    def download(self):
+        model = self.models[self.table.currentRow()]
+        prompt = (f"Prepare {model.title} in the portable folder?\n\n"
+                  f"Verified files from the shared cache will be copied when available. "
+                  f"Download up to {size_text(model.size)} for missing or damaged files.")
+        if QMessageBox.question(self, "Prepare model", prompt) == QMessageBox.Yes:
+            InstallDialog(self, [model]).run()
+            self.refresh()
+
+    def delete_model(self):
+        model = self.models[self.table.currentRow()]
+        if QMessageBox.question(self, "Remove portable model",
+                                f"Remove {model.title} and its partial downloads from the portable folder?",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            InstallDialog(self, [model], remove=True).run()
             self.refresh()

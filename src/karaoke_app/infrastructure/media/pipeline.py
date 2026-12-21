@@ -54,7 +54,14 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
         env.pop("PYTHONHOME", None)
         env.pop("PYTHONPATH", None)
     if "demucs" in cmd or any(Path(arg).name in ("ctc_runner.py", "fw_runner.py") for arg in cmd):
-        env.update(job_model_environment())
+        model_env = job_model_environment()
+        if "KARAOKE_OFFLINE_MODELS" in model_env:
+            from ..portable_models import require_model
+            try:
+                require_model(Path(model_env["KARAOKE_OFFLINE_MODELS"]), cmd)
+            except ValueError as exc:
+                raise PipelineError(str(exc)) from exc
+        env.update(model_env)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     with media_process(

@@ -97,7 +97,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Offer missing processing components before generation and alignment, then resume the requested operation.
 - [x] Add repair, removal, installed disk usage and resumable downloads.
 - [x] Assemble and validate an optional CUDA environment from pinned GPU wheels.
-- [ ] Manage project-independent model downloads and support an offline cache inside the portable folder.
+- [x] Manage project-independent model downloads and support an [offline cache](SETUP.md#portable-models) inside the portable folder.
 
 ### Thin Portable · Stage 3 — Distribution
 

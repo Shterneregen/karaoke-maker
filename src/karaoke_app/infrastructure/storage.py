@@ -18,21 +18,55 @@ def linked(path):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+def portable_enabled():
+    return config.PORTABLE and preferences().get("portable_models") is True
+
+
+def portable_root():
+    return config.APP_DIR.resolve() / "models"
+
+
+def set_portable_models(enabled):
+    if not config.PORTABLE:
+        raise ValueError("Portable mode is required.")
+    if enabled:
+        prepare_portable_root()
+    update_preferences(portable_models=enabled)
+
+
+def prepare_portable_root():
+    if not config.PORTABLE:
+        raise ValueError("Portable mode is required.")
+    root = portable_root()
+    if not root.exists():
+        root.mkdir()
+        with (root / MARKER).open("x", encoding="utf-8") as file:
+            file.write("portable-v1")
+    verify_root(root)
+    return root
+
+
 def private_root():
+    if portable_enabled():
+        return portable_root()
     value = preferences().get("model_store")
     return Path(value) if isinstance(value, str) and value and Path(value).is_absolute() else None
 
 
 def verify_root(root):
     marker = root / MARKER
-    if (root.name != "KaraokeMaker-models" or root.resolve() != root or linked(root) or linked(marker)
-            or marker.read_text(encoding="utf-8") != str(root)):
+    portable = config.PORTABLE and root == portable_root()
+    if portable and not marker.is_file():
+        raise ValueError("The models folder is not managed by KaraokeMaker. Choose an empty portable location.")
+    if ((not portable and root.name != "KaraokeMaker-models") or root.resolve() != root or linked(root)
+            or linked(marker)
+            or marker.read_text(encoding="utf-8") != ("portable-v1" if portable else str(root))):
         raise ValueError("Choose the original KaraokeMaker model storage folder again.")
 
 
 def change_store(parent):
     if parent is None:
-        update_preferences(model_store="")
+        update_preferences(portable_models=False, model_store="")
         return
     root = Path(parent).resolve(strict=True) / "KaraokeMaker-models"
     if not root.exists():
@@ -40,7 +74,7 @@ def change_store(parent):
         with (root / MARKER).open("x", encoding="utf-8") as file:
             file.write(str(root))
     verify_root(root)
-    update_preferences(model_store=str(root))
+    update_preferences(portable_models=False, model_store=str(root))
 
 
 def model_environment():
@@ -53,12 +87,16 @@ def model_environment():
         if path.resolve() != path or (path.exists() and linked(path)):
             raise ValueError("Model storage cannot contain linked cache folders.")
     hub = str(root / "huggingface" / "hub")
-    return dict(TORCH_HOME=str(root / "torch"), HF_HUB_CACHE=hub,
-                HUGGINGFACE_HUB_CACHE=hub, TRANSFORMERS_CACHE=hub)
+    env = dict(TORCH_HOME=str(root / "torch"), HF_HUB_CACHE=hub,
+               HUGGINGFACE_HUB_CACHE=hub, TRANSFORMERS_CACHE=hub)
+    if config.PORTABLE and root == portable_root():
+        env.update(HF_HOME=str(root / "huggingface"), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+                   KARAOKE_OFFLINE_MODELS=str(root))
+    return env
 
 
-def model_roots():
-    env = {**os.environ, **model_environment()}
+def model_roots(*, shared=False):
+    env = os.environ if shared else {**os.environ, **model_environment()}
     cache = Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     torch = Path(env.get("TORCH_HOME") or cache / "torch").expanduser()
     hf = Path(env.get("HF_HOME") or cache / "huggingface").expanduser()
