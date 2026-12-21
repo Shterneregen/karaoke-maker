@@ -53,6 +53,22 @@ def private_root():
     return Path(value) if isinstance(value, str) and value and Path(value).is_absolute() else None
 
 
+def manager_root():
+    if config.PORTABLE:
+        return portable_root()
+    return private_root() or config.APP_DIR.resolve() / "KaraokeMaker-models"
+
+
+def prepare_manager_root(*, create=False):
+    if config.PORTABLE:
+        return prepare_portable_root()
+    root = manager_root()
+    if create and not private_root():
+        return prepare_store(root.parent)
+    verify_root(root)
+    return root
+
+
 def verify_root(root):
     marker = root / MARKER
     portable = config.PORTABLE and root == portable_root()
@@ -68,13 +84,18 @@ def change_store(parent):
     if parent is None:
         update_preferences(portable_models=False, model_store="")
         return
+    root = prepare_store(parent)
+    update_preferences(portable_models=False, model_store=str(root))
+
+
+def prepare_store(parent):
     root = Path(parent).resolve(strict=True) / "KaraokeMaker-models"
     if not root.exists():
         root.mkdir()
         with (root / MARKER).open("x", encoding="utf-8") as file:
             file.write(str(root))
     verify_root(root)
-    update_preferences(portable_models=False, model_store=str(root))
+    return root
 
 
 def model_environment():

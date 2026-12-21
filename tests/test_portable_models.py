@@ -128,6 +128,47 @@ class PortableModelTests(unittest.TestCase):
         self.assertFalse(storage.portable_enabled())
         self.assertEqual(list(self.cache.iterdir()), [other])
 
+    def test_full_installation_download_activates_only_on_success(self):
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from karaoke_app.presentation.qt.components import ModelManager
+
+        app = QApplication.instance() or QApplication([])
+        with patch.object(config, "PORTABLE", False), patch.object(models, "catalog", return_value=[self.model]):
+            dialog = ModelManager(None)
+            dialog.task.result(timeout=5)
+            dialog.poll()
+            self.assertTrue(dialog.offline.isHidden())
+            with (patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+                  patch.object(QMessageBox, "warning") as warning):
+                self.response.iter_content.return_value = [b"broken"]
+                dialog.install.click()
+                dialog.task.result(timeout=5)
+                dialog.poll()
+                warning.assert_called_once()
+                self.assertIsNone(storage.private_root())
+                self.response.iter_content.return_value = [b"abcdef"]
+                dialog.install.click()
+                dialog.task.result(timeout=5)
+                dialog.poll()
+                root = config.APP_DIR / "KaraokeMaker-models"
+                self.assertEqual(storage.private_root(), root)
+                self.assertNotIn("HF_HUB_OFFLINE", storage.model_environment())
+                self.assertEqual(self.model.inspect(root), (True, 6, 0))
+                dialog.remove.click()
+                dialog.task.result(timeout=5)
+                dialog.poll()
+                self.assertFalse(self.model.inspect(root)[0])
+                self.assertFalse(self.cache.exists())
+            dialog.close()
+            app.processEvents()
+
+    def test_full_installation_respects_custom_storage(self):
+        with patch.object(config, "PORTABLE", False):
+            storage.change_store(self.root)
+            self.install()
+            self.assertTrue(self.model.inspect(self.root / "KaraokeMaker-models")[0])
+            self.assertFalse((config.APP_DIR / "KaraokeMaker-models").exists())
+
     def test_model_manager_workflow(self):
         from PySide6.QtWidgets import QApplication, QMessageBox
         from karaoke_app.presentation.qt.components import ModelManager

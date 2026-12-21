@@ -12,9 +12,11 @@ if not exist "%APP_PYTHON%" (
     goto failed
 )
 
+"%APP_PYTHON%" "src\karaoke_app\infrastructure\build_info.py" "build\build-version.txt" || goto failed
 "%APP_PYTHON%" -m PyInstaller --noconfirm --onefile --windowed ^
     --name KaraokeMaker --distpath . --specpath build ^
     --paths "%CD%\src" --exclude-module tkinter --exclude-module _tkinter ^
+    --add-data "%CD%\build\build-version.txt;karaoke_app/infrastructure" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\cpu-windows-x64.json;karaoke_app/infrastructure" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\portable-models.json;karaoke_app/infrastructure" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\media\fw_runner.py;karaoke_app/infrastructure/media" ^

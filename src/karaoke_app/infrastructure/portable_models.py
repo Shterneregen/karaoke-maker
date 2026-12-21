@@ -65,7 +65,7 @@ class Model:
         return ready, used, saved
 
     def remove(self):
-        root = storage.prepare_portable_root()
+        root = storage.prepare_manager_root()
         paths = list(self.paths(root))
         ref = self.reference(root)
         if ref and ref[0].is_file() and ref[0].stat().st_size == 40 and ref[0].read_bytes() == ref[1].encode():
@@ -79,7 +79,7 @@ class Model:
             if cancelled():
                 raise InterruptedError("Model download cancelled.")
 
-        root = storage.prepare_portable_root()
+        root = storage.prepare_manager_root(create=True)
         torch, hub = storage.model_roots(shared=True)
         done = 0
         for file, target, part in self.paths(root):

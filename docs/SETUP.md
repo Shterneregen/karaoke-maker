@@ -2,6 +2,21 @@
 
 [← All guides](../README.md#documentation)
 
+## Installation mode and build version
+
+Open **Settings** to see the active mode and build version. Running `run_app.bat` shows the source revision. The EXE displays its UTC build timestamp and the revision recorded during packaging. A `-dirty` suffix means tracked changes were present. Without a Git checkout or Git executable, the revision reads `unversioned`.
+
+**Settings > Local storage > Component Manager** is available in both modes. The `portable.json` marker beside the EXE or in the source root selects Thin Portable. Keep the two installations in separate folders.
+
+- **Full installation** checks installed tools, CPU and CUDA environments, dependencies and model availability in the background. Use **Run diagnostics** to refresh the results. Update dependencies with the installation scripts.
+- **Thin Portable** also lets you install, repair and remove the portable tools and processing environments. See [Component Manager](#component-manager) for details.
+
+### Models in a full installation
+
+Open **Component Manager > Models** to download, resume, verify, repair or remove individual models. The catalog shows files in the managed folder. Diagnostics checks the active storage location, which may still be the shared caches.
+
+If you already selected a dedicated location under **Manage cache and models**, downloads use that folder. Otherwise the first confirmed, successful download activates `KaraokeMaker-models` in the application folder. Shared caches remain read-only. Matching files are copied when available. Other models may need downloading again. Use **Manage cache and models > Use shared caches** to switch back.
+
 ## Thin Portable preview
 
 Extract the [portable build](DEVELOPMENT.md#thin-portable-build) to a writable folder on Windows 11 x64. Keep `portable.json` next to `KaraokeMaker.exe` and launch the EXE. The standard CI executable alone does not enable portable mode.

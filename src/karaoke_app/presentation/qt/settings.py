@@ -1,15 +1,16 @@
 from copy import deepcopy
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QLineEdit, QTableWidget, QTableWidgetItem
+from PySide6.QtWidgets import QLabel, QLineEdit
 
 from karaoke_app.core import config
 from karaoke_app.application.services.diagnostics import DiagnosticOptions, Diagnostics
 
 from karaoke_app.application.services import SettingsInput, SettingsService
 from karaoke_app.infrastructure.desktop import log_folder, record_event
+from karaoke_app.infrastructure import build_info
 from .components import ComponentManager
+from .diagnostic_table import DiagnosticTable
 from .storage import StorageDialog
 from .forms import FileField, Page, button, check, combo, open_local, row, section
 
@@ -17,6 +18,16 @@ from .forms import FileField, Page, button, check, combo, open_local, row, secti
 class SettingsPage(Page):
     def __init__(self, cfg, saved, pool, storage_busy=lambda: False):
         super().__init__("Settings", "Changes apply to new jobs. Running jobs keep their original settings.")
+        self.mode = "Thin Portable" if config.PORTABLE else "Full installation"
+        self.build = QLabel(wordWrap=True)
+        self.build.setTextFormat(Qt.PlainText)
+        self.build.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.content.addWidget(self.build)
+        self.build_task = pool.submit(build_info.version)
+        self.build_timer = QTimer(self)
+        self.build_timer.timeout.connect(self.show_build)
+        self.build_timer.start(100)
+        self.show_build()
         self.cfg = cfg
         self.saved = saved
         general, form = section("Audio processing")
@@ -56,8 +67,8 @@ class SettingsPage(Page):
         self.manage = button("Manage cache and models", self.manage_storage)
         controls.addRow(self.manage, button("Open diagnostic logs", self.show_logs))
         self.content.addWidget(local)
-        if config.PORTABLE:
-            controls.addRow(button("Component Manager", self.manage_components))
+        self.components = button("Component Manager", self.manage_components)
+        controls.addRow(self.components)
         self.diagnostic_job = None
         self.checked = None
         self.timer = QTimer(self)
@@ -70,20 +81,7 @@ class SettingsPage(Page):
         self.summary = QLabel("Check these settings without saving or downloading models.", wordWrap=True)
         self.summary.setTextFormat(Qt.PlainText)
         checks.addRow(self.run_checks, self.summary)
-        self.results = QTableWidget(0, 3)
-        self.results.setHorizontalHeaderLabels(["Component", "Status", "Details"])
-        self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.results.verticalHeader().hide()
-        self.results.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.results.setColumnWidth(0, 156)
-        self.results.setColumnWidth(1, 120)
-        self.results.setMinimumHeight(300)
-        self.results.setStyleSheet("""
-            QTableWidget {background:#191c28; gridline-color:#393949; selection-background-color:#513478}
-            QTableWidget::item {padding:5px}
-            QHeaderView::section {background:#292638; color:#dfd7ff; padding:6px; border:none}
-        """)
+        self.results = DiagnosticTable()
         self.results.hide()
         checks.addRow(self.results)
         self.content.addWidget(diagnostics)
@@ -91,6 +89,13 @@ class SettingsPage(Page):
             field.textChanged.connect(self.invalidate_checks)
         for field in (self.demucs, self.device, self.compute, self.alignment):
             field.currentTextChanged.connect(self.invalidate_checks)
+
+    def show_build(self):
+        version = "Checking..."
+        if self.build_task.done():
+            self.build_timer.stop()
+            version = "Unknown" if self.build_task.exception() else self.build_task.result()
+        self.build.setText(f"Mode: {self.mode}     |     Build version: {version}")
 
     def show_logs(self):
         try:
@@ -103,7 +108,7 @@ class SettingsPage(Page):
         if self.diagnostic_job or self.storage_busy():
             self.status.setText("Wait for active jobs to finish before managing components.")
             return
-        dialog = ComponentManager(self)
+        dialog = ComponentManager(self, self.options())
         dialog.exec()
         dialog.deleteLater()
         self.checked = None
@@ -168,16 +173,7 @@ class SettingsPage(Page):
         self.summary.setText(f"{len(rows)} checks finished. Issues: {issues}. Models not cached: {downloads}.")
         if not record_event("diagnostics", "issues" if issues else "completed", rows):
             self.summary.setText(self.summary.text() + " Could not save the log.")
-        self.results.setRowCount(len(rows))
-        colors = {"OK": "#76e5b4", "Cached": "#76e5b4", "Optional": "#b9bfd2",
-                  "Info": "#b9bfd2", "Not cached": "#ffd580", "Unavailable": "#ffd580"}
-        for index, result in enumerate(rows):
-            for column, value in enumerate((result.name, result.status, result.detail)):
-                item = QTableWidgetItem(value)
-                item.setToolTip(value)
-                if column == 1:
-                    item.setForeground(QColor(colors.get(value, "#ff93a5")))
-                self.results.setItem(index, column, item)
+        self.results.populate(rows)
         self.results.show()
         # Wait for the scroll area's layout pass before revealing the new rows.
         self.reveal.start(0)

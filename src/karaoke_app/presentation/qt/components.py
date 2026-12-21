@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
     QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from karaoke_app.application.services.diagnostics import DiagnosticOptions, Diagnostics
 from karaoke_app.infrastructure import components, portable_models, storage
+from .diagnostic_table import DiagnosticTable
 from karaoke_app.infrastructure.portable_runtime import CPU, CUDA, ProcessingRuntime
 from .storage import size_text
 from .forms import button, check, row
@@ -127,11 +129,19 @@ def ensure_tools(parent, packages, *, manual=False):
 
 
 class ComponentManager(QDialog):
-    def __init__(self, parent):
+    def __init__(self, parent, options=None):
         super().__init__(parent)
         self.setWindowTitle("Component Manager")
-        grid = QGridLayout(self)
         self.rows = []
+        if not components.config.PORTABLE:
+            if options is None:
+                cfg = components.config.load_config()
+                options = DiagnosticOptions(cfg.whisper_model, cfg.demucs_model, cfg.language,
+                                            cfg.alignment, cfg.device, cfg.compute_type)
+            self.options = options
+            self.full_installation()
+            return
+        grid = QGridLayout(self)
         self.sizes = {}
         self.removals = {}
         self.discards = {}
@@ -166,10 +176,60 @@ class ComponentManager(QDialog):
         grid.addWidget(close, footer + 1, 4, 1, 2)
         self.refresh()
 
+    def full_installation(self):
+        self.resize(880, 550)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Full installation. Manage model downloads here. "
+                                "Use the installation scripts to update Python environments and dependencies.",
+                                wordWrap=True))
+        self.checks = DiagnosticTable()
+        layout.addWidget(self.checks)
+        self.message = QLabel(wordWrap=True)
+        layout.addWidget(self.message)
+        self.run = button("Run diagnostics", self.start_checks)
+        layout.addLayout(row(button("Models...", self.models, True), self.run, button("Close", self.reject)))
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll_checks)
+        self.job = None
+        self.finished.connect(self.stop_checks)
+        self.start_checks()
+
+    def start_checks(self):
+        self.run.setEnabled(False)
+        pool = ThreadPoolExecutor(max_workers=2)
+        self.job = Diagnostics(pool, self.options)
+        pool.shutdown(wait=False)
+        self.timer.start(150)
+        self.poll_checks()
+
+    def stop_checks(self):
+        self.timer.stop()
+        if self.job:
+            self.job.close()
+            self.job = None
+
+    def poll_checks(self):
+        pending = self.job.pending()
+        if pending:
+            self.message.setText("Checking " + ", ".join(pending) + "...")
+            return
+        self.timer.stop()
+        self.run.setEnabled(True)
+        try:
+            self.checks.populate(self.job.results())
+            self.message.setText("Checks finished. Model status follows the current settings.")
+        except Exception as exc:
+            self.message.setText(f"Could not read diagnostics. {exc}")
+        self.job = None
+
     def models(self):
+        if not components.config.PORTABLE:
+            self.stop_checks()
         dialog = ModelManager(self)
         dialog.exec()
         dialog.deleteLater()
+        if not components.config.PORTABLE:
+            self.start_checks()
 
     def refresh(self):
         pool = ThreadPoolExecutor(max_workers=1)
@@ -222,17 +282,23 @@ class ComponentManager(QDialog):
 class ModelManager(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("Portable models")
+        self.portable = components.config.PORTABLE
+        self.setWindowTitle("Portable models" if self.portable else "Managed models")
         self.resize(820, 560)
         layout = QVBoxLayout(self)
         self.models = portable_models.catalog()
         self.offline = check("Use only portable models for local processing", storage.portable_enabled())
         self.offline.clicked.connect(self.switch)
-        layout.addWidget(self.offline)
+        if self.portable:
+            layout.addWidget(self.offline)
+        else:
+            self.offline.hide()
         layout.addWidget(QLabel("Prepare the Demucs and Whisper models selected in Settings. "
                                 "For forced alignment, add the song language. "
-                                "Enabling offline mode stops automatic model downloads.", wordWrap=True))
-        layout.addWidget(QLabel(str(storage.portable_root()), wordWrap=True))
+                                + ("Enabling offline mode stops automatic model downloads." if self.portable else
+                                   "Choose a different folder in Settings > Manage cache and models."),
+                                wordWrap=True))
+        layout.addWidget(QLabel(str(storage.manager_root()), wordWrap=True))
         self.table = QTableWidget(len(self.models), 5)
         self.table.setHorizontalHeaderLabels(["Model", "Full size", "Installed", "Partial", "Status"])
         self.table.verticalHeader().hide()
@@ -263,13 +329,13 @@ class ModelManager(QDialog):
         self.refresh()
 
     def refresh(self):
-        self.status.setText("Checking portable models...")
+        self.status.setText("Checking models...")
         self.inventory = []
         self.update_buttons()
         self.table.setEnabled(False)
         self.offline.setEnabled(False)
         pool = ThreadPoolExecutor(max_workers=1)
-        root = storage.portable_root()
+        root = storage.manager_root()
         models = self.models
         self.task = pool.submit(lambda: [model.inspect(root) for model in models])
         pool.shutdown(wait=False)
@@ -291,8 +357,12 @@ class ModelManager(QDialog):
         self.table.setEnabled(True)
         if self.table.currentRow() < 0:
             self.table.selectRow(0)
-        self.status.setText("Offline model cache active." if storage.portable_enabled()
-                            else "Enable portable models above to use these files. Existing caches stay in place.")
+        if self.portable:
+            self.status.setText("Offline model cache active." if storage.portable_enabled()
+                                else "Enable portable models above to use these files. Existing caches stay in place.")
+        else:
+            self.status.setText("Managed model folder active." if storage.private_root() else
+                                "Shared caches are read-only. Download to enable the managed folder shown above.")
         self.update_buttons()
 
     def update_buttons(self):
@@ -305,17 +375,25 @@ class ModelManager(QDialog):
 
     def download(self):
         model = self.models[self.table.currentRow()]
-        prompt = (f"Prepare {model.title} in the portable folder?\n\n"
+        activate = not self.portable and not storage.private_root()
+        prompt = (f"Prepare {model.title} in {storage.manager_root()}?\n\n"
                   f"Verified files from the shared cache will be copied when available. "
                   f"Download up to {size_text(model.size)} for missing or damaged files.")
+        if activate:
+            prompt += ("\n\nAfter successful setup, this will switch future jobs to this managed folder. "
+                       "Other models may need to download again. Shared files stay in place.")
         if QMessageBox.question(self, "Prepare model", prompt) == QMessageBox.Yes:
-            InstallDialog(self, [model]).run()
+            if InstallDialog(self, [model]).run() and activate:
+                try:
+                    storage.change_store(storage.manager_root().parent)
+                except (ValueError, OSError) as exc:
+                    QMessageBox.warning(self, "Model storage unavailable", str(exc))
             self.refresh()
 
     def delete_model(self):
         model = self.models[self.table.currentRow()]
-        if QMessageBox.question(self, "Remove portable model",
-                                f"Remove {model.title} and its partial downloads from the portable folder?",
+        if QMessageBox.question(self, "Remove model",
+                                f"Remove {model.title} and its partial downloads from {storage.manager_root()}?",
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             InstallDialog(self, [model], remove=True).run()
             self.refresh()
