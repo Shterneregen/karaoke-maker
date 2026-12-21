@@ -75,9 +75,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(page.actions.isEnabled())
         page.tabs.setCurrentIndex(1)
         page.link.setText("https://youtu.be/abcdefghijk")
+        with patch.object(media, "analyze", side_effect=ValueError("Private video")):
+            page.analyze()
+            self.wait(lambda: page.job)
+        self.assertTrue(page.analysis_error.isVisible())
+        self.assertIn("Private video", page.analysis_error.text())
+        self.assertFalse(page.download.isEnabled())
         with patch.object(media, "analyze", return_value=(info, b"")):
             page.analyze()
             self.wait(lambda: page.job)
+        self.assertTrue(page.analysis_error.isHidden())
         self.assertTrue(page.download.isEnabled())
         page.video.setChecked(True)
         with patch.object(media, "download", return_value="Ready") as download:

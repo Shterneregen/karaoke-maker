@@ -52,16 +52,23 @@ def youtube_url(value: str) -> str:
     return "https://www.youtube.com/watch?v=" + video
 
 
-def _youtube_command(python: Path):
+def _youtube_command(python: Path, *, analyze=False, thumbnail=True):
     launcher = [python, "-m", "yt_dlp"]
     if components.config.PORTABLE:
         launcher = [components.YTDLP.folder / "yt-dlp.exe", "--no-cache-dir",
                     "--js-runtimes", f"deno:{components.DENO.folder / 'deno.exe'}",
                     "--ffmpeg-location", components.MEDIA.folder]
     cmd = [*launcher, "--ignore-config", "--no-playlist", "--no-progress",
-           "--socket-timeout", "20", "--retries", "2", "--match-filter", "!is_live & duration <= 600",
+           "--socket-timeout", "20", "--retries", "2",
            "--write-info-json", "-o", "infojson:source.%(ext)s",
-           "--write-thumbnail", "-o", "thumbnail:cover.%(ext)s", "-o", "download.%(ext)s"]
+           "-o", "download.%(ext)s"]
+    if analyze:
+        # Validate duration and live status in extract() so the UI can explain a rejection.
+        cmd.append("--skip-download")
+    else:
+        cmd.extend(["--match-filter", "!is_live & duration <= 600"])
+    if thumbnail:
+        cmd.extend(["--write-thumbnail", "-o", "thumbnail:cover.%(ext)s"])
     if not components.config.PORTABLE and shutil.which("node"):
         cmd.extend(["--js-runtimes", "node"])
     return cmd

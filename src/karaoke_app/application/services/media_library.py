@@ -1,6 +1,7 @@
 """Browse cached recordings offline and explicitly fetch YouTube metadata or media."""
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 
 from karaoke_app.core import config
@@ -59,15 +60,34 @@ def recording_url(value):
 
 def analyze(value):
     url = recording_url(value)
-    with TemporaryDirectory() as temp:
-        cmd = [*instrumental._youtube_command(runtime()), "--skip-download", "--", url]
-        try:
-            instrumental._run(cmd, lambda _: None, cwd=temp)
+    python = runtime()
+    video_id = url.split("v=")[1]
+    error = "yt-dlp returned no video details."
+    for thumbnail in (True, False):
+        checkpoint()
+        with TemporaryDirectory() as temp:
+            cmd = instrumental._youtube_command(python, analyze=True, thumbnail=thumbnail)
+
+            def capture(line):
+                nonlocal error
+                if line.startswith("ERROR:"):
+                    # Signed media links and request parameters must stay out of the UI.
+                    error = re.sub(r"https?://\S+", "[URL]", line[6:].strip())[:300]
+
+            try:
+                instrumental._run([*cmd, "--", url], capture, cwd=temp)
+            except instrumental.PipelineError:
+                # A failed thumbnail request can still leave usable metadata.
+                checkpoint()
+            except OSError as exc:
+                raise ValueError(f"Could not start yt-dlp. {exc}") from exc
             checkpoint()
-            return youtube_details.extract(Path(temp), url.split("v=")[1])
-        except (OSError, instrumental.PipelineError) as exc:
-            checkpoint()
-            raise ValueError("Could not read YouTube details. Check the link, connection and 10-minute limit.") from exc
+            work = Path(temp)
+            if (work / "source.info.json").is_file():
+                return youtube_details.extract(work, video_id)
+            if any(reason in error.lower() for reason in ("private video", "sign in", "video unavailable")):
+                break
+    raise ValueError(f"Could not analyze video. {error}")
 
 
 def store(folder, info, cover):

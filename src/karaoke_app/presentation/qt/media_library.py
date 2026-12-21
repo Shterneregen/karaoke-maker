@@ -151,6 +151,10 @@ class MediaLibrary(QWidget):
                      button("Analyze", self.analyze, True))
         source.setStretch(0, 1)
         layout.addLayout(source)
+        self.analysis_error = QLabel(wordWrap=True)
+        self.analysis_error.setTextFormat(Qt.PlainText)
+        self.analysis_error.setStyleSheet("color: #ffaba9; padding: 4px")
+        layout.addWidget(self.analysis_error)
         self.image = QLabel()
         self.title = QLabel(wordWrap=True)
         self.title.setTextFormat(Qt.PlainText)
@@ -173,7 +177,13 @@ class MediaLibrary(QWidget):
         self.audio.toggled.connect(self.options)
         self.reset()
 
+    def show_analysis_error(self, message):
+        self.analysis_error.setText(message)
+        self.analysis_error.show()
+        self.status.clear()
+
     def reset(self):
+        self.analysis_error.hide()
         self.details = None
         self.image.clear()
         self.title.clear()
@@ -208,7 +218,7 @@ class MediaLibrary(QWidget):
         try:
             url = media.recording_url(value)
         except ValueError as exc:
-            self.status.setText(str(exc))
+            self.show_analysis_error(str(exc))
             return
         self.run("Analyzing recording...", lambda: media.analyze(url), self.analyzed, tools=True)
 
@@ -305,6 +315,8 @@ class MediaLibrary(QWidget):
         except Exception as exc:
             if self.control.cancelled.is_set():
                 self.scan("Cancelled. Completed downloads were kept.")
+            elif self.done == self.analyzed:
+                self.show_analysis_error(str(exc))
             elif self.done == self.finished_download:
                 self.scan(str(exc))
             else:

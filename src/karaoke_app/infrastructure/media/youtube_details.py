@@ -9,8 +9,12 @@ def extract(work: Path, video_id: str):
     if not isinstance(data, dict) or data.get("id") != video_id or not data.get("title"):
         raise ValueError("No matching YouTube metadata.")
     duration = float(data.get("duration") or 0)
-    if not 0 < duration <= 600 or data.get("is_live"):
-        raise ValueError("Choose a non-live video up to 10 minutes long.")
+    if data.get("is_live") or data.get("live_status") in ("is_live", "is_upcoming"):
+        raise ValueError("Live streams and upcoming videos are not supported.")
+    if duration > 600:
+        raise ValueError("This video exceeds the 10-minute limit.")
+    if not duration > 0:
+        raise ValueError("YouTube did not report a valid recording duration.")
     heights = {f["height"] for f in data.get("formats", [])
                if isinstance(f.get("height"), int) and 0 < f["height"] <= 1080 and f.get("vcodec") != "none"}
     info = dict(video_id=video_id, title=str(data["title"])[:500],
@@ -29,8 +33,12 @@ def extract(work: Path, video_id: str):
             sizes[str(fmt["height"])] = int(size)
     info["sizes"] = sizes
     for image in work.glob("cover.*"):
-        if image.suffix.lower() in (".webp", ".png", ".jpg", ".jpeg") and 0 < image.stat().st_size <= 2000000:
-            return info, image.read_bytes()
+        if image.suffix.lower() in (".webp", ".png", ".jpg", ".jpeg"):
+            try:
+                if 0 < image.stat().st_size <= 2000000:
+                    return info, image.read_bytes()
+            except OSError:
+                continue
     return info, b""
 
 

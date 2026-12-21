@@ -86,3 +86,34 @@ class MediaLibraryTests(unittest.TestCase):
         self.assertEqual(record.info["title"], "A song")
         self.assertEqual(record.cover, b"cover")
         self.assertFalse((record.folder / "source.info.json").exists())
+
+    def test_analysis_retries_without_cover(self):
+        def probe(cmd, log, cwd):
+            self.commands.append(cmd)
+            self.assertIn("--skip-download", cmd)
+            if "--write-thumbnail" in cmd:
+                raise instrumental.PipelineError("Thumbnail unavailable")
+            (Path(cwd) / "source.info.json").write_text(json.dumps(self.data))
+
+        with patch.object(instrumental, "_run", probe):
+            info, cover = media.analyze(self.url)
+        self.assertEqual(len(self.commands), 2)
+        self.assertEqual(info["title"], "A song")
+        self.assertFalse(cover)
+
+    def test_analysis_reports_reason_without_stream_url(self):
+        def probe(cmd, log, cwd):
+            log("ERROR: Private video https://example.com/?token=secret")
+            raise instrumental.PipelineError("Command failed")
+
+        with patch.object(instrumental, "_run", probe):
+            with self.assertRaisesRegex(ValueError, "Private video") as error:
+                media.analyze(self.url)
+        self.assertNotIn("secret", str(error.exception))
+
+    def test_analysis_reports_duration_limit(self):
+        self.data["duration"] = 601
+        with patch.object(instrumental, "_run", self.tool):
+            with self.assertRaisesRegex(ValueError, "10-minute limit"):
+                media.analyze(self.url)
+        self.assertEqual(len(self.commands), 1)
