@@ -14,6 +14,8 @@ if not exist "%APP_PYTHON%" (
 
 "%APP_PYTHON%" "src\karaoke_app\infrastructure\build_info.py" "build\build-version.txt" || goto failed
 "%APP_PYTHON%" -m PyInstaller --noconfirm --onefile --windowed ^
+    --version-file "%CD%\build\windows-version.txt" ^
+    --add-data "%CD%\VERSION;karaoke_app/infrastructure" ^
     --name KaraokeMaker --distpath . --specpath build ^
     --paths "%CD%\src" --exclude-module tkinter --exclude-module _tkinter ^
     --add-data "%CD%\build\build-version.txt;karaoke_app/infrastructure" ^

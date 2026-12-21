@@ -264,6 +264,9 @@ class Library(QWidget):
         if prefs.get("destination") == "Player":
             self.generate.destination.setCurrentText("Player")
         self.refresh()
+        startup = prefs.get("startup")
+        if startup in ("Settings", "New Project"):
+            self.navigate(self.settings if startup == "Settings" else self.generate)
 
     def storage_busy(self):
         self.outstanding = [job for job in self.outstanding if not job.done()]
@@ -319,6 +322,15 @@ class Library(QWidget):
             self.export.message(f"Saved to {result}" if result else message)
 
     def navigate(self, page):
+        if self.stack.currentWidget() is self.settings:
+            if page is not self.settings and not self.settings.can_leave():
+                self.check_navigation()
+                return
+        elif page is self.settings:
+            self.settings.prefs.update(collapsed=self.collapsed, details=self.generate.details.isChecked(),
+                                       auto_open=self.generate.auto.isChecked(),
+                                       destination=self.generate.destination.currentText())
+            self.settings.restore()
         if page is self.design and self.export.busy:
             QMessageBox.information(self, "Design", "Wait for the current export or cancel it first.")
             self.check_navigation()
@@ -343,6 +355,12 @@ class Library(QWidget):
             control.setChecked(item is self.stack.currentWidget())
 
     def saved(self, cfg):
+        prefs = self.settings.interface()
+        if self.collapsed != prefs["collapsed"]:
+            self.toggle_sidebar()
+        self.generate.details.setChecked(prefs["details"])
+        self.generate.auto.setChecked(prefs["auto_open"])
+        self.generate.destination.setCurrentText(prefs["destination"])
         self.jobs.service.cfg = cfg
         self.generate.defaults(cfg)
         self.export.output = cfg.output_dir
@@ -631,6 +649,9 @@ class Window(QWidget):
 
     def open_project(self, path, line=None):
         lib = self.library
+        if lib.stack.currentWidget() is lib.settings and not lib.settings.can_leave():
+            lib.check_navigation()
+            return
         path = Path(path).resolve()
         if self.editor and self.editor.path == path:
             lib.check_navigation()
@@ -688,6 +709,7 @@ class Window(QWidget):
         changes = {key: self.prefs[key] for key in ("zoom", "speed", "adjust") if key in self.prefs}
         try:
             update_preferences(**changes, width=geometry.width(), height=geometry.height(),
+                               settings_tab=lib.settings.tabs.tabText(lib.settings.tabs.currentIndex()),
                                maximized=self.isMaximized(), collapsed=lib.collapsed,
                                sort=lib.sort.currentText(), details=lib.generate.details.isChecked(),
                                auto_open=lib.generate.auto.isChecked(),
@@ -718,6 +740,9 @@ class Window(QWidget):
             QMessageBox.information(self, "Processing", "Cancel the active job or wait for it to finish before closing.")
             event.ignore()
             return
+        if not self.library.settings.can_leave():
+            event.ignore()
+            return
         if self.editor and not self.editor.leave():
             event.ignore()
             return
@@ -734,6 +759,8 @@ class Window(QWidget):
 
 def main():
     app = QApplication(sys.argv)
+    from karaoke_app.infrastructure.build_info import semver
+    app.setApplicationVersion(semver())
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     window = Window()

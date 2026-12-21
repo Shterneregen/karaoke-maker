@@ -40,7 +40,7 @@ between 3 seconds and 10 minutes long. There is also a limit of 16 million frame
 
 ## Lyrics alignment
 
-Select **Settings > Lyrics alignment** and click **Save settings**. The choice applies to new songs and recalculation.
+Select **Settings > Processing > Lyrics alignment** and click **Save changes**. The choice applies to new songs and recalculation.
 
 - **Automatic** and **Forced Alignment** support English (`en`), Russian (`ru`), German (`de`), Spanish (`es`), French (`fr`) and Italian (`it`). Select **Song language** explicitly to skip language detection when supplying lyrics.
 - With **Auto**, predominantly Russian lyrics can go straight to alignment. For other supplied lyrics Whisper identifies the language first, including when the text uses only ASCII letters.
@@ -60,4 +60,4 @@ After an unexpected exit, the next generation or recalculation in the same outpu
 
 KaraokeMaker reuses recordings in `downloads/youtube/<video_id>/` beside the application. Each folder contains the downloaded audio in its original format, a converted `audio.wav` and `metadata.json` with SHA-256 checksums. Different YouTube links to the same video share one entry. Local files bypass the cache.
 
-Once converted, recordings remain available even if a later generation step fails. A missing or damaged WAV is rebuilt from the cached source when possible. To reclaim space or force a fresh download, use [Manage cache and models](SETUP.md#local-storage) in Settings. The cache has no automatic size limit. Completed projects keep independent audio copies.
+Once converted, recordings remain available even if a later generation step fails. A missing or damaged WAV is rebuilt from the cached source when possible. To reclaim space or force a fresh download, use [Storage](SETUP.md#local-storage) in Settings. The cache has no automatic size limit. Completed projects keep independent audio copies.

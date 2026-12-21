@@ -54,10 +54,46 @@ class WorkflowTests(unittest.TestCase):
                 self.fail("Background job did not finish")
             time.sleep(.01)
 
+    def test_tab_changes_save_discard_and_startup(self):
+        from PySide6.QtWidgets import QMessageBox
+        from karaoke_app.presentation.qt.window import Window
+
+        lib = self.lib
+        page = lib.settings
+        lib.navigate(page)
+        self.assertTrue(page.apply.isHidden())
+        page.go("Processing")
+        page.select_model("Whisper", "medium")
+        page.go("General")
+        page.startup.setCurrentText("Settings")
+        page.destination.setCurrentText("Player")
+        page.go("Advanced")
+        page.enabled.setChecked(True)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+            lib.navigate(lib.projects)
+            self.assertIs(lib.stack.currentWidget(), page)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Save):
+            lib.navigate(lib.projects)
+        self.assertEqual(load_config().whisper_model, "medium")
+        self.assertTrue(load_config().llm.enabled)
+        self.assertEqual(lib.generate.destination.currentText(), "Player")
+        lib.navigate(page)
+        page.defaults()
+        self.assertFalse(page.enabled.isChecked())
+        page.discard.click()
+        self.assertTrue(page.enabled.isChecked())
+        self.window.close()
+        reopened = Window()
+        try:
+            self.assertIs(reopened.library.stack.currentWidget(), reopened.library.settings)
+            tabs = reopened.library.settings.tabs
+            self.assertEqual(tabs.tabText(tabs.currentIndex()), "Advanced")
+        finally:
+            reopened.close()
+
     def test_storage_and_preferences(self):
         from PySide6.QtWidgets import QMessageBox
         from karaoke_app.infrastructure import desktop, storage
-        from karaoke_app.presentation.qt.storage import StorageDialog
         from karaoke_app.presentation.qt.window import Window
 
         lib = self.lib
@@ -73,7 +109,7 @@ class WorkflowTests(unittest.TestCase):
         lib.navigate(lib.settings)
         lib.export.busy = True
         try:
-            lib.settings.manage.click()
+            self.assertFalse(lib.settings.allowed())
             self.assertIn("Wait", lib.settings.status.text())
         finally:
             lib.export.busy = False
@@ -82,7 +118,9 @@ class WorkflowTests(unittest.TestCase):
         torch.mkdir(parents=True)
         weights = torch / "demo.th"
         weights.write_bytes(b"demo")
-        dialog = StorageDialog(lib.settings, lib.pool)
+        lib.settings.go("Models")
+        lib.settings.model_view.setCurrentIndex(1)
+        dialog = lib.settings.cached
         self.wait(lambda: dialog.job)
         self.assertEqual(dialog.table.rowCount(), 1)
         dialog.table.selectRow(0)
@@ -94,7 +132,6 @@ class WorkflowTests(unittest.TestCase):
             dialog.remove.click()
         self.wait(lambda: dialog.job)
         self.assertFalse(weights.exists())
-        dialog.reject()
         self.window.close()
         self.assertNotIn(str(self.path), desktop.preferences_path().read_text())
         reopened = Window()
@@ -130,10 +167,10 @@ class WorkflowTests(unittest.TestCase):
         with patch.object(diagnostics, "check_tool", return_value="8.1"), \
                 patch.object(diagnostics, "check_runtime", side_effect=probe):
             try:
-                page.whisper.setText("medium")
-                page.run_checks.click()
+                page.whisper.setCurrentText("medium")
+                page.go("Components")
                 self.assertFalse(page.run_checks.isEnabled())
-                page.whisper.setText("tiny")
+                page.whisper.setCurrentText("tiny")
             finally:
                 release.set()
             self.wait(lambda: page.diagnostic_job)
@@ -149,6 +186,7 @@ class WorkflowTests(unittest.TestCase):
             page.device.setCurrentText("cpu")
             self.assertTrue(page.results.isHidden())
             self.assertEqual(load_config().whisper_model, initial)
+            page.discard.click()
 
     def test_project_actions_and_active_version(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox, QPushButton

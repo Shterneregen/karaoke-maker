@@ -64,8 +64,8 @@ class Diagnostics:
             elif result is None:
                 hint = f"Run create_runtime_{name}.bat to install."
                 if config.PORTABLE:
-                    hint = ("Install CPU processing in Component Manager." if name == "cpu"
-                            else "Optional NVIDIA acceleration is available in Component Manager.")
+                    hint = ("Install CPU processing in Settings > Components." if name == "cpu"
+                            else "Optional NVIDIA acceleration is available in Settings > Components.")
                 rows.append(Check(label, "Optional" if name == "cuda" else "Missing", hint))
             else:
                 runtimes[name] = result
@@ -77,7 +77,7 @@ class Diagnostics:
             for package in YOUTUBE:
                 ready = package.ready()
                 rows.append(Check(package.title, "OK" if ready else "Missing",
-                                  "Installed" if ready else "Install in Component Manager."))
+                                  "Installed" if ready else "Install in Settings > Components."))
         return rows + generation_checks(self.options, runtimes)
 
 

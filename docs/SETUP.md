@@ -4,18 +4,25 @@
 
 ## Installation mode and build version
 
-Open **Settings** to see the active mode and build version. Running `run_app.bat` shows the source revision. The EXE displays its UTC build timestamp and the revision recorded during packaging. A `-dirty` suffix means tracked changes were present. Without a Git checkout or Git executable, the revision reads `unversioned`.
+Settings shows the semantic version and installation mode. A `portable.json` marker beside the EXE or in the source root selects Thin Portable. Keep the two installations in separate folders.
 
-**Settings > Local storage > Component Manager** is available in both modes. The `portable.json` marker beside the EXE or in the source root selects Thin Portable. Keep the two installations in separate folders.
+| Tab | What you can do |
+| --- | --- |
+| General | Choose the output folder, startup page, sidebar size and behavior after generation. |
+| Processing | Set language, models, device, compute type and lyrics alignment. Model names are editable. |
+| Components | Run [diagnostics](#system-diagnostics) and open logs. Thin Portable also provides installation, repair and removal. |
+| Models | Filter models, prepare weights, choose a model for processing or switch to **Cached files and location**. |
+| Storage | Review disk usage and remove cached media or interrupted downloads. |
+| Advanced | Configure optional LLM cleanup and diagnostic check logging. |
+| About | View the release channel, open GitHub releases in your browser and expand **Technical information** for the Git revision and EXE build time. |
 
-- **Full installation** checks installed tools, CPU and CUDA environments, dependencies and model availability in the background. Use **Run diagnostics** to refresh the results. Update dependencies with the installation scripts.
-- **Thin Portable** also lets you install, repair and remove the portable tools and processing environments. See [Component Manager](#component-manager) for details.
+**Save changes** and **Discard** apply across General, Processing and Advanced. **Reset to defaults** stages defaults for all three tabs. Leaving Settings with unsaved edits prompts you to save, discard or stay. Running jobs keep their settings. Storage and component operations take effect immediately after confirmation. The last selected tab is remembered on normal exit.
 
 ### Models in a full installation
 
-Open **Component Manager > Models** to download, resume, verify, repair or remove individual models. The catalog shows files in the managed folder. Diagnostics checks the active storage location, which may still be the shared caches.
+Open **Settings > Models** to download, resume, verify, repair or remove individual models. The catalog shows files in the managed folder. Diagnostics checks the active storage location, which may still be the shared caches.
 
-If you already selected a dedicated location under **Manage cache and models**, downloads use that folder. Otherwise the first confirmed, successful download activates `KaraokeMaker-models` in the application folder. Shared caches remain read-only. Matching files are copied when available. Other models may need downloading again. Use **Manage cache and models > Use shared caches** to switch back.
+If you already selected a dedicated location under **Models > Cached files and location**, downloads use that folder. Otherwise the first confirmed, successful download activates `KaraokeMaker-models` in the application folder. Shared caches remain read-only. Matching files are copied when available. Other models may need downloading again. Use **Models > Cached files and location > Use shared caches** to switch back.
 
 ## Thin Portable preview
 
@@ -23,12 +30,12 @@ Extract the [portable build](DEVELOPMENT.md#thin-portable-build) to a writable f
 
 Copy existing schema v2 project folders into `projects` beside the executable or use **Open project**. You can play local WAV projects, edit lyrics and timings manually, and export ASS from PCM WAV sources without installing Git, Python or FFmpeg.
 
-### Component Manager
+### Components
 
-Open **Settings → Component Manager** to see versions, download sizes and installation status. Choose **Install** next to a component or start the operation that needs it. Generation, timing recalculation, editor alignment, beat analysis and video rendering prompt for missing components and continue after successful setup.
+Open **Settings → Components** to see versions, download sizes and installation status. Choose **Install** next to a component or start the operation that needs it. Generation, timing recalculation, editor alignment, beat analysis and video rendering prompt for missing components and continue after successful setup.
 
 - **CPU processing** installs Python 3.11.18, PyTorch CPU, Demucs, faster-whisper, Transformers, librosa and their dependencies in `runtimes/cpu`. The download is about 427 MiB. Allow 3 GiB of free space for setup, plus space for media tools and models.
-- **NVIDIA CUDA 12.8** is optional. Choose **Install** in Component Manager to download about 3.27 GiB. Allow 12 GiB free for setup. The installer checks for an NVIDIA GPU and driver before downloading, then tests GPU computation before activating the environment. It installs its own Python and CUDA libraries in `runtimes/cuda`. You do not need a separate CUDA Toolkit or CPU installation.
+- **NVIDIA CUDA 12.8** is optional. Choose **Install** in Settings > Components to download about 3.27 GiB. Allow 12 GiB free for setup. The installer checks for an NVIDIA GPU and driver before downloading, then tests GPU computation before activating the environment. It installs its own Python and CUDA libraries in `runtimes/cuda`. You do not need a separate CUDA Toolkit or CPU installation.
 
   Leave **Device** on **auto** to prefer CUDA when available. Keep CPU processing installed for fallback if you move the folder to a computer without a compatible GPU. Installing CUDA leaves the CPU environment intact.
 - **FFmpeg and FFprobe** support rendering, thumbnails, waveforms and audio processing. Reopen an existing editor after installation to load waveforms.
@@ -47,14 +54,14 @@ Model weights are separate. The first run may download them into the shared cach
 
 ### Portable models
 
-1. Open **Settings > Component Manager > Models**. You can prepare weights before installing a processing runtime or creating a project.
+1. Open **Settings > Models**. You can prepare weights before installing a processing runtime or creating a project.
 2. Select a model and choose **Download**. Repeat for the Demucs and Whisper models you use in Settings. For example, choose **Demucs / htdemucs** and **Whisper / small**. For automatic or forced alignment with supplied lyrics, add **Alignment / ru** for Russian or **Alignment / en** for English. German, Spanish, French and Italian are also available. With automatic language detection, prepare each language you expect to use.
-3. Enable **Use only portable models for local processing**. The choice is saved in `ui_settings.json`. Future jobs and diagnostics use `models` beside the executable. Turning the option off restores the previous storage choice. Selecting another location in **Manage cache and models** also leaves offline mode.
-4. Before disconnecting, install FFmpeg and one processing runtime, run **Settings > Run diagnostics**, then try a local recording. For a fully local workflow, disable optional LLM cleanup and use local media. YouTube still needs network access for uncached recordings.
+3. Enable **Use only portable models for local processing**. The choice is saved in `ui_settings.json`. Future jobs and diagnostics use `models` beside the executable. Turning the option off restores the previous storage choice. Selecting another location in **Models > Cached files and location** also leaves offline mode.
+4. Before disconnecting, install FFmpeg and one processing runtime, run **Settings > Components > Run diagnostics**, then try a local recording. For a fully local workflow, disable optional LLM cleanup and use local media. YouTube still needs network access for uncached recordings.
 
 The catalog includes Demucs `htdemucs` and `mdx_extra`, Whisper `tiny`, `base`, `small`, `medium` and `large-v3`, and the six alignment languages. Offline mode only accepts catalog models. If an alignment model is missing, automatic alignment may fall back to Whisper. Missing required models stop the job with a message. Disable offline mode to use other model IDs or custom Whisper paths.
 
-**Full size** is the total size of the model files. Setup copies matching files from shared caches when possible and verifies SHA-256 before publishing each file. **Resume** reuses completed files and continues partial downloads. **Ready** checks file sizes and snapshot references. Choose **Verify / repair** to check contents and replace damaged files. **Remove** deletes only the selected portable model and its partial downloads. Shared caches stay untouched.
+**Shared** indicates matching files in the system cache by size. Shared files are verified before copying. **Use for processing** stages a model choice in Processing. Choosing an alignment language also selects Forced Alignment. **Full size** is the total size of the model files. Setup copies matching files from shared caches when possible and verifies SHA-256 before publishing each file. **Resume** reuses completed files and continues partial downloads. **Ready** checks file sizes and snapshot references. Choose **Verify / repair** to check contents and replace damaged files. **Remove** deletes only the selected portable model and its partial downloads. Shared caches stay untouched.
 
 Keep the entire `models` directory, including its hidden marker, with the portable application. An existing unmarked folder is never taken over.
 
@@ -85,7 +92,7 @@ For an existing installation, update the desktop dependencies from the project r
 
 ## System diagnostics
 
-Open **Settings** and select **Run diagnostics** under **System diagnostics**. The checks run in the background using the values currently shown in the audio settings. You can try different settings without saving them. Run the checks again after editing those fields.
+Open **Settings > Components**. The first visit runs diagnostics. Choose **Run diagnostics** to refresh the report. Missing alignment weights for unselected languages appear as **Optional** with automatic language detection. The checks run in the background using the values currently shown in the audio settings. You can try different settings without saving them. Run the checks again after editing those fields.
 
 | Component | What the report checks |
 | --- | --- |
@@ -98,7 +105,7 @@ Open **Settings** and select **Run diagnostics** under **System diagnostics**. T
 
 ## Local storage
 
-Open **Settings** and select **Manage cache and models**. Wait for generation, export, diagnostics and other active jobs to finish first. The list shows the size of recognized files. Select an entry to open its folder. **Refresh** scans the folders again.
+Open **Settings > Storage** for disk usage and cached YouTube files. **Clear saved downloads** removes recognized partial model and component downloads. Installed weights, runtimes and projects stay in place. Open **Models > Cached files and location** for individual model files. Wait for generation, export, diagnostics and other active jobs to finish first. The list shows the size of recognized files. Select an entry to open its folder. **Refresh** scans the folders again.
 
 ### YouTube cache
 
@@ -119,7 +126,7 @@ On normal exit, KaraokeMaker saves window size and maximized state, sidebar visi
 
 ### Diagnostic logs
 
-**Open diagnostic logs** opens the local `logs` directory. Each line in `diagnostics.jsonl` is a timestamped JSON record. Logs include component status, runtime and GPU details, and the outcome of generation, recalculation and export. The app omits raw commands, exception messages, song content, source links and API keys. When the log reaches 1 MiB, the next entry starts a new file and retains one previous file, `diagnostics.previous.jsonl`.
+**Components > Open logs** opens the local `logs` directory. Each line in `diagnostics.jsonl` is a timestamped JSON record. Logs include component status, runtime and GPU details, and the outcome of generation, recalculation and export. The app omits raw commands, exception messages, song content, source links and API keys. When the log reaches 1 MiB, the next entry starts a new file and retains one previous file, `diagnostics.previous.jsonl`.
 
 ## Processing settings
 

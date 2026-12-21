@@ -19,37 +19,51 @@ class ComponentSettingsTests(unittest.TestCase):
             self.assertEqual(build_info.version(), "test build")
             revision.assert_not_called()
 
+    def test_version_validation_and_windows_fields(self):
+        for value in ("0.1.0", "1.0.0-beta.1", "1.2.3-rc.2+local.1"):
+            with patch.object(Path, "read_text", return_value=value):
+                self.assertEqual(build_info.semver(), value)
+                self.assertIn(value, build_info.windows_resource(value))
+        for value in ("1.2", "v1.0.0", "1.0.0-beta.01", "01.0.1", "1.0.0-"):
+            with patch.object(Path, "read_text", return_value=value), self.assertRaises(ValueError):
+                build_info.semver()
+
     def test_settings_and_component_controls_in_both_modes(self):
-        from PySide6.QtWidgets import QApplication, QPushButton
-        from karaoke_app.presentation.qt import components
-        from karaoke_app.presentation.qt.settings import SettingsPage
+        from PySide6.QtWidgets import QApplication, QPushButton, QDialog
+        from karaoke_app.presentation.qt import settings
 
         app = QApplication.instance() or QApplication([])
         for portable, mode in [(False, "Full installation"), (True, "Thin Portable")]:
             with (self.subTest(mode=mode), ThreadPoolExecutor(max_workers=1) as pool,
-                  patch.object(config, "PORTABLE", portable),
+                  TemporaryDirectory() as folder,
+                  patch.multiple(config, PORTABLE=portable, APP_DIR=Path(folder), CONFIG_PATH=Path(folder)/"config.json"),
                   patch.object(build_info, "version", return_value="Source (abc123)"),
-                  patch.object(components, "Diagnostics") as diagnostics,
-                  patch.object(components.components, "disk_usage", return_value=0)):
-                page = SettingsPage(config.AppConfig(), Mock(), pool)
+                  patch.object(settings, "Diagnostics") as diagnostics):
+                page = settings.SettingsPage(config.AppConfig(), Mock(), pool)
                 page.build_task.result(timeout=5)
                 page.show_build()
-                self.assertIn(mode, page.build.text())
+                self.assertIn(mode, page.identity.text())
+                self.assertIn(build_info.semver(), page.identity.text())
+                self.assertNotIn("abc123", page.identity.text())
                 self.assertIn("abc123", page.build.text())
-                self.assertFalse(page.components.isHidden())
+                self.assertTrue(page.build.isHidden())
+                self.assertEqual(page.tabs.count(), 7)
+                self.assertFalse(page.findChildren(QDialog))
+                buttons = [b.text() for b in page.findChildren(QPushButton)]
+                self.assertEqual(buttons.count("Run diagnostics"), 1)
+                self.assertEqual(len(page.components.rows), 5 if portable else 0)
                 diagnostics.return_value.pending.return_value = []
+                diagnostics.return_value.options = page.options()
                 diagnostics.return_value.results.return_value = [Check("FFmpeg", "OK", "installed")]
-                manager = components.ComponentManager(page, page.options())
-                buttons = {b.text() for b in manager.findChildren(QPushButton)}
-                self.assertIn("Models...", buttons)
-                if portable:
-                    self.assertEqual(len(manager.rows), 5)
-                    diagnostics.assert_not_called()
-                else:
-                    self.assertIn("Run diagnostics", buttons)
-                    self.assertFalse(buttons & {"Install", "Repair", "Remove"})
-                    self.assertEqual(manager.checks.item(0, 0).text(), "FFmpeg")
-                    self.assertEqual(diagnostics.call_args.args[1], page.options())
-                manager.close()
+                page.start_diagnostics()
+                self.assertEqual(page.results.item(0, 0).text(), "FFmpeg")
+                self.assertEqual(diagnostics.call_args.args[1], page.options())
+                page.whisper.setCurrentText("custom")
+                self.assertTrue(page.results.isHidden())
+                self.assertTrue(page.dirty)
+                page.discard.click()
+                self.assertFalse(page.dirty)
+                self.assertEqual(page.whisper.currentText(), "small")
+                page.catalog.task.result(timeout=5)
                 page.close()
                 app.processEvents()

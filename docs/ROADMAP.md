@@ -91,13 +91,24 @@ See the [README](../README.md) for setup and usage.
 
 ### Thin Portable · Stage 2 — Component manager
 
-- [x] Show component versions, download sizes and installation status in [Component Manager](SETUP.md#component-manager).
+- [x] Show component versions, download sizes and installation status in [Components](SETUP.md#components).
 - [x] Install a standalone Python distribution locally without a system interpreter.
 - [x] Assemble the CPU environment from pinned PyPI and PyTorch wheels, including prebuilt Demucs.
 - [x] Offer missing processing components before generation and alignment, then resume the requested operation.
 - [x] Add repair, removal, installed disk usage and resumable downloads.
 - [x] Assemble and validate an optional CUDA environment from pinned GPU wheels.
 - [x] Manage project-independent model downloads and support an [offline cache](SETUP.md#portable-models) inside the portable folder.
+
+### Settings redesign and versioning
+
+- [x] Use [VERSION](../VERSION) for Semantic Versioning, the Settings header, About, Windows file properties and named portable archives.
+- [x] Group [Settings](SETUP.md#installation-mode-and-build-version) into seven tabs with shared save, discard, reset and unsaved change protection.
+- [x] Consolidate component checks and installation controls in Components for both installation modes.
+- [x] Combine model selection, filters, downloads, offline mode and cache locations in Models.
+- [x] Show disk usage, YouTube cache management and cleanup of interrupted downloads in Storage.
+- [x] Move LLM and diagnostic preferences to Advanced and build details and release links to About.
+- [ ] Run downloads in the background with a shared progress indicator across pages.
+- [ ] Validate release tags against VERSION and automate publication to GitHub Releases.
 
 ### Thin Portable · Stage 3 — Distribution
 

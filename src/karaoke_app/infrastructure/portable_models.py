@@ -41,6 +41,20 @@ class Model:
             part = f".downloads/{self.family}-{self.name}/{file.sha256}"
             yield file, safe_path(root, file.title), safe_path(root, part)
 
+    def shared_files(self):
+        torch, hub = storage.model_roots(shared=True)
+        for file in self.files:
+            path = Path(file.title)
+            yield (torch / path.name if file.title.startswith("torch/") else
+                   hub / path.relative_to("huggingface/hub"))
+
+    def shared_available(self):
+        try:
+            return all(path.is_file() and path.stat().st_size == file.size
+                       for path, file in zip(self.shared_files(), self.files))
+        except OSError:
+            return False
+
     def reference(self, root):
         if self.family == "Whisper":
             snapshot = Path(self.files[0].title).parent
@@ -80,9 +94,8 @@ class Model:
                 raise InterruptedError("Model download cancelled.")
 
         root = storage.prepare_manager_root(create=True)
-        torch, hub = storage.model_roots(shared=True)
         done = 0
-        for file, target, part in self.paths(root):
+        for (file, target, part), shared in zip(self.paths(root), self.shared_files()):
             check()
             status(f"Checking {target.name}")
             if not matches(target, file, check):
@@ -93,8 +106,6 @@ class Model:
                 if shutil.disk_usage(root).free < file.size - saved:
                     raise OSError(f"Not enough space for {target.name}.")
                 if saved < file.size:
-                    shared = (torch / target.name if file.title.startswith("torch/") else
-                              hub / target.relative_to(root / "huggingface/hub"))
                     if matches(shared, file, check):
                         status(f"Copying {target.name} from the shared cache")
                         with shared.open("rb") as src, part.open("wb") as out:
@@ -172,4 +183,4 @@ def require_model(root, command):
         if (family, name) == (model.family, model.name) and model.inspect(root)[0]:
             return
     raise ValueError(f"Offline model unavailable: {family} / {name}. "
-                     "Open Settings > Component Manager > Models to download it or disable offline mode.")
+                     "Open Settings > Models to download it or disable offline mode.")

@@ -117,6 +117,24 @@ class PortableModelTests(unittest.TestCase):
             child.assert_not_called()
         self.assertEqual(storage.model_environment(), prior)
 
+    def test_clear_saved_downloads_keeps_weights_and_unrelated_files(self):
+        self.install()
+        model = models.catalog()[0]
+        _, _, part = next(model.paths(self.cache))
+        part.parent.mkdir(parents=True)
+        part.write_bytes(b"partial")
+        other = part.parent / "notes.txt"
+        other.write_bytes(b"keep")
+        cache = components.cache_folder(components.MEDIA)
+        cache.mkdir(parents=True)
+        archive = cache / components.MEDIA.sha256
+        archive.write_bytes(b"archive")
+        storage.clear_saved_downloads()
+        self.assertTrue(self.model.inspect(self.cache)[0])
+        self.assertFalse(archive.exists())
+        self.assertFalse(part.exists())
+        self.assertTrue(other.is_file())
+
     def test_unmanaged_folder_is_untouched(self):
         self.cache.mkdir()
         other = self.cache / "user.txt"

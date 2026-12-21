@@ -69,9 +69,15 @@ Remove-Item Env:PYTHONPATH, Env:KARAOKE_TEST_DTW
 .\tests\smoke_exe.ps1
 ```
 
+## Application version
+
+Set the semantic version in [VERSION](../VERSION) before building. Use `MAJOR.MINOR.PATCH` with an optional prerelease identifier such as `1.0.0-beta.1`. Increment the major number for incompatible changes, minor for new compatible features and patch for fixes. Release tags should match the file with a leading `v`.
+
+The source launcher and EXE read the same version. The build validates the version, embeds the file, and sets Windows file and product version strings. The numeric resource uses the three core numbers and a zero fourth field. The prerelease flag distinguishes testing builds. Git revision and build time are separate technical details. A `-dirty` suffix means tracked changes were present when Git was queried.
+
 ## Thin Portable build
 
-With the desktop dependencies installed, run `.\build_portable.bat` from the repository root. It rebuilds the EXE and writes `build/KaraokeMaker-Portable.zip`. Only the executable and `portable.json` are included. The EXE embeds a [model catalog](../src/karaoke_app/infrastructure/portable-models.json) with download URLs, byte counts and SHA-256 digests. When changing model versions, match the runtime's Demucs checkpoint names, torchaudio bundles, Whisper repository IDs and Russian alignment revisions. Test cold downloads and relocated offline snapshots. Keep runtime packages, credentials, personal settings and cached media out of the archive.
+With the desktop dependencies installed, run `.\build_portable.bat` from the repository root. It rebuilds the EXE and writes `build/KaraokeMaker-<version>-Portable.zip` and the unversioned alias `build/KaraokeMaker-Portable.zip`. Only the executable and `portable.json` are included. The EXE embeds a [model catalog](../src/karaoke_app/infrastructure/portable-models.json) with download URLs, byte counts and SHA-256 digests. When changing model versions, match the runtime's Demucs checkpoint names, torchaudio bundles, Whisper repository IDs and Russian alignment revisions. Test cold downloads and relocated offline snapshots. Keep runtime packages, credentials, personal settings and cached media out of the archive.
 
 The [component catalog](../src/karaoke_app/infrastructure/components.py) pins each upstream release URL, byte length, digest and selected files. When updating a release, verify all four values and test an export with only the local tools available. Source installations keep using system media tools and the existing Python virtual environments.
 

@@ -4,11 +4,11 @@ Turn a local recording or YouTube video into karaoke with synchronized, word-by-
 
 ## Quick start
 
-**Settings** shows the [installation mode and build version](docs/SETUP.md#installation-mode-and-build-version). Both modes include **Local storage > Component Manager > Models**. The full installation also shows installed components and diagnostics in Component Manager.
+Open [Settings](docs/SETUP.md#installation-mode-and-build-version) to configure processing, check components, manage models and review disk usage. The header shows the version and installation mode.
 
-**Thin Portable preview** — Extract [KaraokeMaker-Portable.zip](docs/SETUP.md#thin-portable-preview) to a writable folder on Windows 11 x64 and run `KaraokeMaker.exe`. Create a project to install the portable CPU runtime on demand. For GPU acceleration, install **NVIDIA CUDA 12.8** from **Settings → Component Manager**. Use [Component Manager](docs/SETUP.md#component-manager) to resume downloads, check disk usage, repair or remove components. No system Python, Git or FFmpeg setup is required.
+**Thin Portable preview** — Extract [KaraokeMaker-Portable.zip](docs/SETUP.md#thin-portable-preview) to a writable folder on Windows 11 x64 and run `KaraokeMaker.exe`. Create a project to install the portable CPU runtime on demand. For GPU acceleration, install **NVIDIA CUDA 12.8** from **Settings → Components**. Use [Components](docs/SETUP.md#components) to resume downloads, check disk usage, repair or remove components. No system Python, Git or FFmpeg setup is required.
 
-For [offline model storage](docs/SETUP.md#portable-models), open **Settings → Component Manager → Models**. Prepare the required weights before going offline and enable **Use only portable models for local processing**.
+For [offline model storage](docs/SETUP.md#portable-models), open **Settings → Models**. Prepare the required weights before going offline and enable **Use only portable models for local processing**.
 
 **Full installation** — On Windows 11, install Git, Python 3.10 and FFmpeg. Make sure `ffmpeg` and `ffprobe` are on PATH. Open PowerShell in the project root and run the installer once.
 

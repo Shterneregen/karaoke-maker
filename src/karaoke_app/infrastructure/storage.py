@@ -227,3 +227,59 @@ def remove_entry(entry):
                 or (info.st_size, info.st_mtime_ns, info.st_ino) != (size, modified, inode)):
             raise ValueError("Storage changed during cleanup. Refresh the list.")
         path.unlink()
+
+
+def folder_bytes(root):
+    """Count ordinary files without following symlinks or Windows junctions."""
+    if not root.is_dir() or linked(root) or root.resolve() != root.absolute():
+        return 0
+    size = 0
+    for directory, children, names in os.walk(root):
+        current = Path(directory)
+        children[:] = [name for name in children if not linked(current / name)]
+        for name in names:
+            path = current / name
+            if not linked(path):
+                size += path.stat().st_size
+    return size
+
+
+def space_summary():
+    summary = {"Active models": sum(entry.size for entry in model_entries()),
+               "Runtimes": folder_bytes(config.APP_DIR / "runtimes")}
+    if config.PORTABLE:
+        summary["Tools"] = folder_bytes(config.APP_DIR / "tools")
+        summary["Saved downloads"] = folder_bytes(config.APP_DIR / ".component-downloads")
+    root = manager_root()
+    if root.exists():
+        verify_root(root)
+        summary["Partial models"] = folder_bytes(root / ".downloads")
+        if root != private_root():
+            summary["Inactive models"] = folder_bytes(root / "huggingface") + folder_bytes(root / "torch")
+    return summary
+
+
+def clear_saved_downloads():
+    """Only discard resumable files named in the current package catalogs."""
+    from . import components, portable_models, portable_runtime
+
+    root = manager_root()
+    if root.is_dir():
+        verify_root(root)
+        for model in portable_models.catalog():
+            for _, _, part in model.paths(root):
+                part.unlink(missing_ok=True)
+    if config.PORTABLE:
+        for pkg in (components.MEDIA, *components.YOUTUBE, portable_runtime.CPU, portable_runtime.CUDA):
+            folder = components.cache_folder(pkg)
+            components.check_folder(folder)
+            if not folder.is_dir():
+                continue
+            if isinstance(pkg, components.Package):
+                names = [pkg.sha256]
+            else:
+                names = [portable_runtime.PYTHON.sha256, *(wheel.title for wheel in pkg.wheels)]
+            for name in names:
+                path = folder / name
+                if path.is_file() and not linked(path):
+                    path.unlink()

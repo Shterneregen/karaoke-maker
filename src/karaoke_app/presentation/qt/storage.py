@@ -1,6 +1,6 @@
 """Manage local media and model cache entries from Settings."""
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHeaderView, QLabel,
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QWidget, QFileDialog, QHeaderView, QLabel,
                                QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from karaoke_app.infrastructure import storage
@@ -14,14 +14,15 @@ def size_text(size):
         size /= 1024
 
 
-class StorageDialog(QDialog):
-    def __init__(self, parent, pool):
+class CachePanel(QWidget):
+    updated = Signal()
+
+    def __init__(self, parent, pool, *, models, allowed):
         super().__init__(parent)
-        self.setWindowTitle("Cache and model storage")
-        self.resize(850, 530)
+        self.models = models
+        self.allowed = allowed
         self.pool = pool
         self.job = None
-        self.changed = False
         self.entries = []
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -32,10 +33,16 @@ class StorageDialog(QDialog):
         layout.addWidget(self.location)
         self.choose = button("Choose model location...", self.choose_folder)
         self.reset = button("Use shared caches", lambda: self.switch(None))
+        self.clear = button("Clear saved downloads...", self.clear_downloads)
+        self.clear.setVisible(not models)
+        self.clear.setEnabled(False)
         self.refresh = button("Refresh", self.scan)
-        layout.addLayout(row(self.choose, self.reset, self.refresh))
+        layout.addLayout(row(self.choose, self.reset, self.clear, self.refresh))
+        self.choose.setVisible(models)
+        self.reset.setVisible(models)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Type", "Video ID or model", "Disk space"])
+        self.table.setMinimumHeight(240)
+        self.table.setHorizontalHeaderLabels(["Type", "Model" if models else "YouTube video ID", "Disk space"])
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setColumnWidth(0, 145)
@@ -53,14 +60,9 @@ class StorageDialog(QDialog):
         layout.addWidget(self.status)
         self.open = button("Open folder", self.open_folder)
         self.remove = button("Remove selected...", self.confirm_remove)
-        self.done_button = button("Close", self.reject)
-        layout.addLayout(row(self.open, self.remove, self.done_button))
+        layout.addLayout(row(self.open, self.remove))
         self.table.itemSelectionChanged.connect(self.update_buttons)
-        self.scan()
-
-    def reject(self):
-        if not self.job:
-            super().reject()
+        self.update_buttons()
 
     def update_buttons(self):
         index = self.table.currentRow()
@@ -68,15 +70,23 @@ class StorageDialog(QDialog):
         self.open.setEnabled(valid)
         self.remove.setEnabled(valid and self.entries[index].removable)
         self.reset.setEnabled(not self.job and bool(storage.private_root()))
-        for b in (self.choose, self.refresh, self.done_button, self.table):
+        for b in (self.choose, self.refresh, self.table):
             b.setEnabled(not self.job)
 
-    def scan(self, operation=None, argument=None):
+    def scan(self, operation=None, *args):
+        if self.job or (operation and not self.allowed()):
+            return
+        self.mutating = bool(operation)
+        models = self.models
+
         def work():
             if operation:
-                operation(argument)
-            return storage.model_roots(), storage.inventory()
+                operation(*args)
+            if models:
+                return storage.model_roots(), list(storage.model_entries())
+            return storage.space_summary(), list(storage.youtube_entries())
 
+        self.clear.setEnabled(False)
         self.status.setText("Updating storage...")
         self.job = self.pool.submit(work)
         self.update_buttons()
@@ -87,6 +97,8 @@ class StorageDialog(QDialog):
             return
         self.timer.stop()
         job, self.job = self.job, None
+        if self.mutating:
+            self.updated.emit()
         self.table.setRowCount(0)
         self.entries = []
         try:
@@ -95,10 +107,14 @@ class StorageDialog(QDialog):
             self.status.setText(f"Storage unavailable. {exc}")
             self.update_buttons()
             return
-        mode = "KaraokeMaker model storage" if storage.private_root() else "Shared model caches (read-only)"
-        if storage.portable_enabled():
-            mode = "Portable models (offline)"
-        self.location.setText(f"{mode}\n{roots[0]}\n{roots[1]}")
+        if self.models:
+            mode = "Managed model storage" if storage.private_root() else "Shared model caches (read-only)"
+            if storage.portable_enabled():
+                mode = "Portable models (offline)"
+            self.location.setText(f"{mode}\n{roots[0]}\n{roots[1]}")
+        else:
+            self.clear.setEnabled(bool(roots.get("Saved downloads") or roots.get("Partial models")))
+            self.location.setText("    |    ".join(f"{key}  {size_text(value)}" for key, value in roots.items()))
         self.table.setRowCount(len(self.entries))
         models = media = 0
         for index, entry in enumerate(self.entries):
@@ -110,8 +126,18 @@ class StorageDialog(QDialog):
                 item = QTableWidgetItem(value)
                 item.setToolTip(str(entry.folder))
                 self.table.setItem(index, column, item)
-        self.status.setText(f"YouTube {size_text(media)}   |   Models {size_text(models)}")
+        if self.models:
+            self.status.setText(f"Model files: {size_text(models)}")
+        else:
+            self.status.setText(f"YouTube: {size_text(media)}    |    Total listed: {size_text(sum(roots.values()) + media)}")
         self.update_buttons()
+
+    def clear_downloads(self):
+        if QMessageBox.question(self, "Clear saved downloads",
+                                "Discard interrupted component and model downloads? "
+                                "Installed components, model weights and YouTube media will stay in place.",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            self.scan(storage.clear_saved_downloads)
 
     def choose_folder(self):
         folder = QFileDialog.getExistingDirectory(self, "Choose parent folder for KaraokeMaker-models")
@@ -124,7 +150,6 @@ class StorageDialog(QDialog):
                                 f"Use {target} for future jobs? Existing files stay in place. "
                                 "Missing weights may download again.", QMessageBox.Yes | QMessageBox.No,
                                 QMessageBox.No) == QMessageBox.Yes:
-            self.changed = True
             self.scan(storage.change_store, folder)
 
     def open_folder(self):
@@ -139,5 +164,4 @@ class StorageDialog(QDialog):
                                 f"Permanently remove {entry.kind} / {entry.label} ({size_text(entry.size)}) "
                                 f"from {entry.folder}?\n{warning}", QMessageBox.Yes | QMessageBox.No,
                                 QMessageBox.No) == QMessageBox.Yes:
-            self.changed = True
             self.scan(storage.remove_entry, entry)

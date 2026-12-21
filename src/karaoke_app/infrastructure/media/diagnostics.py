@@ -40,7 +40,7 @@ def check_tool(name, stop):
     path = shutil.which(components.media_tool(name))
     if not path:
         if components.config.PORTABLE:
-            raise ValueError("Install media tools in Component Manager.")
+            raise ValueError("Install media tools in Settings > Components.")
         raise ValueError(f"Install {name} and add its folder to PATH.")
     version = _run([path, "-version"], stop, 8).split()
     if len(version) < 3 or version[:2] != [name, "version"]:
