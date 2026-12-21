@@ -42,7 +42,7 @@ class CachePanel(QWidget):
         self.reset.setVisible(models)
         self.table = QTableWidget(0, 3)
         self.table.setMinimumHeight(240)
-        self.table.setHorizontalHeaderLabels(["Type", "Model" if models else "YouTube video ID", "Disk space"])
+        self.table.setHorizontalHeaderLabels(["Type", "Model" if models else "YouTube title", "Disk space"])
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setColumnWidth(0, 145)

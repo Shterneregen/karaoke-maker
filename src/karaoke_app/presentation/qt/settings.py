@@ -5,7 +5,7 @@ import platform
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QTabWidget, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from karaoke_app.application.services import SettingsInput, SettingsService
@@ -14,7 +14,7 @@ from karaoke_app.core import config
 from karaoke_app.infrastructure import build_info, desktop, portable_models
 from .components import ComponentManager, ModelManager
 from .diagnostic_table import DiagnosticTable
-from .forms import FileField, button, check, combo, open_local, row, section
+from .forms import style_tabs, FileField, button, check, combo, open_local, row, section
 from .storage import CachePanel
 
 
@@ -42,12 +42,7 @@ class SettingsPage(QWidget):
         header.addWidget(self.identity)
         outer.addLayout(header)
         self.tabs = QTabWidget()
-        self.tabs.setStyleSheet("""
-            QTabWidget::pane {border:0; border-top:1px solid #343646}
-            QTabBar::tab {padding:10px 13px; color:#b9bfd2; background:transparent}
-            QTabBar::tab:selected {color:#d7bcff; border-bottom:3px solid #a87aff}
-            QTabBar::tab:hover {background:#282434}
-        """)
+        style_tabs(self.tabs)
         outer.addWidget(self.tabs, 1)
         self.pages = {}
         for title in TABS:
@@ -184,7 +179,8 @@ class SettingsPage(QWidget):
         page = self.pages["Storage"]
         page.addWidget(QLabel("Disk usage and YouTube cache", objectName="active"))
         page.addWidget(self.media)
-        page.addLayout(row(button("Manage models", lambda: self.go("Models")),
+        self.open_library = QPushButton("Open Media Library")
+        page.addLayout(row(self.open_library, button("Manage models", lambda: self.go("Models")),
                            button("Manage components", lambda: self.go("Components"))))
 
     def make_about(self):

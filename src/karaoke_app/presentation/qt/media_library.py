@@ -1,0 +1,313 @@
+"""Local YouTube library and single-recording downloads."""
+from datetime import datetime
+
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHeaderView, QLabel, QLineEdit,
+                               QMessageBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+from karaoke_app.application.services import media_library as media
+from karaoke_app.core import config
+from karaoke_app.infrastructure import components, storage
+from karaoke_app.infrastructure.media.generation_job import GenerationJob
+from .components import ensure_tools
+from .forms import button, check, combo, open_local, row, style_tabs
+from .storage import size_text
+
+
+def duration(info):
+    seconds = info.get("duration")
+    if isinstance(seconds, int) and 0 < seconds <= 600:
+        return f"{seconds // 60:02}:{seconds % 60:02}"
+    return "-"
+
+
+def thumbnail(data, width):
+    image = QPixmap()
+    if data and image.loadFromData(data):
+        return image.scaled(width, width * 9 // 16, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    return image
+
+
+class MediaLibrary(QWidget):
+    progress = Signal(str)
+
+    def __init__(self, pool, allowed, sidebar):
+        super().__init__()
+        self.pool, self.allowed, self.sidebar = pool, allowed, sidebar
+        self.job = self.details = None
+        self.records = []
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        layout = QVBoxLayout(self)
+        new = button("+ Download", self.open_center, True)
+        header = row(QLabel("Media Library", objectName="title"), new)
+        header.setStretch(0, 1)
+        layout.addLayout(header)
+        self.tabs = QTabWidget()
+        style_tabs(self.tabs)
+        layout.addWidget(self.tabs)
+        library, center = QWidget(), QWidget()
+        self.tabs.addTab(library, "Library")
+        self.tabs.addTab(center, "Download Center")
+        self.browser(QVBoxLayout(library))
+        self.downloader(QVBoxLayout(center))
+        self.status = QLabel(wordWrap=True)
+        self.status.setTextFormat(Qt.PlainText)
+        self.progress.connect(self.status.setText)
+        self.cancel = button("Cancel", self.stop)
+        self.cancel.hide()
+        footer = row(self.status, self.cancel)
+        footer.setStretch(0, 1)
+        layout.addLayout(footer)
+
+    def open_center(self):
+        if not self.job:
+            self.tabs.setCurrentIndex(1)
+            self.link.setFocus()
+            self.link.selectAll()
+
+    def browser(self, layout):
+        self.search = QLineEdit(placeholderText="Search by title, channel or video ID")
+        self.kind = combo(["All files", "Audio", "Video"])
+        self.update_all = button("Update missing metadata", self.update_missing)
+        tools = row(self.search, self.kind, button("Refresh", self.scan), self.update_all)
+        tools.setStretch(0, 1)
+        layout.addLayout(tools)
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Title / Channel", "Duration", "Files", "Downloaded", "Size"])
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.verticalHeader().hide()
+        self.table.setIconSize(QSize(96, 54))
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setShowGrid(False)
+        self.table.setStyleSheet("QTableWidget::item {padding: 5px} QTableWidget::item:selected {background:#503577}")
+        for i, width in enumerate((90, 120, 115, 102), 1):
+            self.table.setColumnWidth(i, width)
+        layout.addWidget(self.table)
+        self.actions = QWidget()
+        actions = row(button("Open folder", lambda: open_local(self, self.current().folder)),
+                      button("Copy link", lambda: QApplication.clipboard().setText(self.current().url)),
+                      button("Update metadata", lambda: self.update_records([self.current()])),
+                      button("Download more", self.more))
+        self.remove = combo([])
+        actions.addWidget(self.remove)
+        actions.addWidget(button("Remove...", self.delete))
+        self.actions.setLayout(actions)
+        layout.addWidget(self.actions)
+        self.table.itemSelectionChanged.connect(self.selection)
+        self.search.textChanged.connect(self.render)
+        self.kind.currentTextChanged.connect(self.render)
+        self.actions.setEnabled(False)
+
+    def current(self):
+        return self.visible_records[self.table.currentRow()]
+
+    def selection(self):
+        self.remove.clear()
+        selected = bool(self.table.selectedItems())
+        self.actions.setEnabled(selected)
+        if selected:
+            self.remove.addItems([entry.kind for entry in self.current().entries])
+
+    def render(self):
+        query, kind = self.search.text().strip().casefold(), self.kind.currentText()
+        self.table.setRowCount(0)
+        self.visible_records = []
+        for record in self.records:
+            info = record.info
+            title = info.get("title") or "Untitled video"
+            channel = str(info.get("channel") or "")
+            files = " + ".join(entry.kind for entry in record.entries)
+            searchable = f"{title} {channel} {record.folder.name}".casefold()
+            if (kind != "All files" and kind not in files) or query not in searchable:
+                continue
+            index = len(self.visible_records)
+            self.visible_records.append(record)
+            self.table.insertRow(index)
+            self.table.setRowHeight(index, 70)
+            date = datetime.fromtimestamp(record.timestamp).strftime("%Y-%m-%d")
+            size = size_text(sum(entry.size for entry in record.entries))
+            for col, value in enumerate((title + "\n" + (channel or record.folder.name), duration(info), files, date, size)):
+                item = QTableWidgetItem(value)
+                if col == 0:
+                    item.setIcon(QIcon(thumbnail(record.cover, 96)))
+                item.setToolTip(title + "\n" + record.url)
+                self.table.setItem(index, col, item)
+        self.update_all.setEnabled(any(not r.info or not r.cover for r in self.records))
+        if self.visible_records:
+            self.table.selectRow(0)
+        self.selection()
+        self.tabs.setTabText(0, f"Library ({len(self.visible_records)})")
+
+    def downloader(self, layout):
+        layout.addWidget(QLabel("Paste a YouTube link to a single recording up to 10 minutes long."))
+        self.link = QLineEdit(placeholderText="YouTube URL")
+        self.link.textChanged.connect(self.reset)
+        self.link.returnPressed.connect(self.analyze)
+        source = row(self.link, button("Paste", lambda: self.link.setText(QApplication.clipboard().text().strip())),
+                     button("Analyze", self.analyze, True))
+        source.setStretch(0, 1)
+        layout.addLayout(source)
+        self.image = QLabel()
+        self.title = QLabel(wordWrap=True)
+        self.title.setTextFormat(Qt.PlainText)
+        preview = row(self.image, self.title)
+        preview.setStretch(1, 1)
+        layout.addLayout(preview)
+        self.audio = check("Audio (WAV)")
+        self.video = check("Video background (MP4, no audio)", False)
+        self.height = combo([])
+        layout.addLayout(row(self.audio, self.video, self.height))
+        layout.addWidget(QLabel("Valid cached files are reused. Resolution limits apply only to new video downloads.",
+                                objectName="detail", wordWrap=True))
+        self.estimate = QLabel()
+        layout.addWidget(self.estimate)
+        self.height.currentIndexChanged.connect(self.options)
+        self.download = button("Download selected", self.start_download, True)
+        layout.addWidget(self.download)
+        layout.addStretch()
+        self.video.toggled.connect(self.options)
+        self.audio.toggled.connect(self.options)
+        self.reset()
+
+    def reset(self):
+        self.details = None
+        self.image.clear()
+        self.title.clear()
+        self.height.clear()
+        self.options()
+
+    def options(self):
+        self.height.setEnabled(self.video.isChecked())
+        selected = self.audio.isChecked() or self.video.isChecked()
+        self.download.setEnabled(bool(self.details and selected))
+        self.estimate.clear()
+        if self.details and selected:
+            sizes = self.details[0].get("sizes", {})
+            values = [sizes.get("audio")] if self.audio.isChecked() else []
+            if self.video.isChecked():
+                values.append(sizes.get(str(self.height.currentData())))
+            estimate = size_text(sum(values)) if all(values) else "Unavailable"
+            self.estimate.setText(f"Estimated source size: {estimate}")
+
+    def more(self):
+        record = self.current()
+        self.link.setText(record.url)
+        kinds = [entry.kind for entry in record.entries]
+        self.audio.setChecked("Audio" not in kinds)
+        self.video.setChecked("Video" not in kinds)
+        self.tabs.setCurrentIndex(1)
+        self.analyze()
+
+    def analyze(self):
+        value = self.link.text().strip()
+        self.reset()
+        try:
+            url = media.recording_url(value)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.run("Analyzing recording...", lambda: media.analyze(url), self.analyzed, tools=True)
+
+    def analyzed(self, result):
+        info, cover = self.details = result
+        self.image.setPixmap(thumbnail(cover, 256))
+        subtitles = ", ".join(info.get("subtitles", [])) or "None listed"
+        if info.get("automatic_captions"):
+            subtitles += " (automatic captions available)"
+        self.title.setText(f"{info['title']}\n{info['channel']}  |  {duration(info)}\nSubtitles: {subtitles}")
+        for height in info["heights"] or [1080]:
+            self.height.addItem(f"Up to {height}p", height)
+        self.options()
+        self.status.setText("Choose the files to download.")
+
+    def start_download(self):
+        info, cover = self.details
+        audio = self.audio.isChecked()
+        height = self.height.currentData() if self.video.isChecked() else None
+        self.run("Preparing download...", lambda: media.download(info, cover, audio, height, self.progress.emit),
+                 self.finished_download, tools=True)
+
+    def finished_download(self, message):
+        self.search.clear()
+        self.kind.setCurrentIndex(0)
+        self.tabs.setCurrentIndex(0)
+        self.scan(message)
+
+    def update_missing(self):
+        self.update_records([r for r in self.records if not r.info or not r.cover])
+
+    def update_records(self, records):
+        self.run("Updating metadata...", lambda: media.refresh(records, self.progress.emit), self.scan, tools=True)
+
+    def delete(self):
+        entry = self.current().entries[self.remove.currentIndex()]
+        if QMessageBox.question(self, "Remove cached file",
+                                f"Remove {entry.kind} from {entry.folder.name}? Projects will be kept.",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            self.run("Removing file...", lambda: storage.remove_entry(entry), self.scan)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.scan()
+
+    def scan(self, message=None):
+        def display(records):
+            self.records = records
+            self.render()
+            self.status.setText(message or ("Browse cached files or update missing metadata." if records
+                                             else "No recordings yet. Choose + Download to get started."))
+        self.run("Reading library...", media.inventory, display, local=True)
+
+    def run(self, message, operation, done, *, local=False, tools=False):
+        if self.job:
+            return
+        if not local and not self.allowed():
+            self.status.setText("Wait for active jobs to finish first.")
+            return
+        if tools and not ensure_tools(self, (components.MEDIA, *components.YOUTUBE)):
+            return
+        self.status.setText(message)
+        self.tabs.setEnabled(False)
+        self.sidebar.setEnabled(local)
+        self.cancel.setVisible(tools)
+        self.cancel.setEnabled(True)
+        self.control = GenerationJob(config.APP_DIR)
+        self.done = done
+
+        def work():
+            if not tools:
+                return operation()
+            with self.control.scope():
+                return operation()
+
+        self.job = self.pool.submit(work)
+        self.timer.start(80)
+
+    def stop(self):
+        self.control.cancel()
+        self.cancel.setEnabled(False)
+        self.status.setText("Cancelling...")
+
+    def poll(self):
+        if not self.job.done():
+            return
+        self.timer.stop()
+        job, self.job = self.job, None
+        self.sidebar.setEnabled(True)
+        self.tabs.setEnabled(True)
+        self.cancel.hide()
+        try:
+            result = job.result()
+        except Exception as exc:
+            if self.control.cancelled.is_set():
+                self.scan("Cancelled. Completed downloads were kept.")
+            elif self.done == self.finished_download:
+                self.scan(str(exc))
+            else:
+                self.status.setText(str(exc))
+        else:
+            self.done(result)

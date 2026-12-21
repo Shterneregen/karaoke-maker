@@ -14,6 +14,7 @@ from karaoke_app.infrastructure import components
 from karaoke_app.infrastructure.transcript import read_project
 from karaoke_app.core.helpers import ensure_dir, read_json, write_json
 from karaoke_app.core.subtitles import Appearance, color, make_ass
+from .youtube_details import save_details
 from .instrumental import _checksum, _download, _valid, reference_audio, youtube_url
 from .pipeline import PipelineError, _run, get_app_dir
 
@@ -57,7 +58,7 @@ def _probe(path: Path, stream: str) -> float:
     return float(data.get("format", {}).get("duration", 0))
 
 
-def cached_video(value: str, log) -> Path:
+def cached_video(value: str, log, *, height=1080) -> Path:
     url = youtube_url(value)
     video_id = url.split("v=")[1]
     root = get_app_dir()
@@ -76,7 +77,7 @@ def cached_video(value: str, log) -> Path:
         raise PipelineError("Install the CPU runtime with yt-dlp or select a local clip.")
     with TemporaryDirectory(dir=folder) as temp:
         work = Path(temp)
-        source = _download(url, python, work, log, video=True)
+        source = _download(url, python, work, log, video=True, height=height)
         converted = work / "video.mp4"
         _run([components.media_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", source, "-map", "0:v:0",
               "-an", "-c:v", "copy", converted], log)
@@ -85,6 +86,7 @@ def cached_video(value: str, log) -> Path:
         write_json(work / manifest.name, {"video_id": video_id, "url": url, "sha256": _checksum(converted)})
         converted.replace(clip)
         (work / manifest.name).replace(manifest)
+        save_details(work, folder, log)
     return clip
 
 

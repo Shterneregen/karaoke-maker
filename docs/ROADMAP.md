@@ -110,6 +110,16 @@ See the [README](../README.md) for setup and usage.
 - [ ] Run downloads in the background with a shared progress indicator across pages.
 - [ ] Validate release tags against VERSION and automate publication to GitHub Releases.
 
+### Media Library & Downloader
+
+- [x] Save YouTube titles, channels, duration and available thumbnails. Refresh metadata for older cache entries without downloading media again.
+- [x] Add an offline [Media Library](CREATING.md#media-library) with grouped recordings, search, filters and selective file removal.
+- [x] Add Download Center for single-link analysis, audio and silent video downloads, resolution limits and cancellation.
+- [ ] Download manual and automatic subtitles, preview the text and convert to SRT and TXT.
+- [ ] Select library items directly from New Project, Design and Export.
+- [ ] Queue background downloads with progress, cancellation and resume.
+- [ ] Preview cached audio, video and subtitles inside the library.
+
 ### Thin Portable · Stage 3 — Distribution
 
 - [ ] Build, smoke-test and publish the portable ZIP through GitHub Actions.

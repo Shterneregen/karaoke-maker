@@ -15,6 +15,7 @@ from karaoke_app.infrastructure import components
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
+from .youtube_details import save_details
 from .generation_job import checkpoint, clean_interrupted, staging as job_staging
 from .pipeline import AUDIO_EXTS, LogFn, PipelineError, _run, generate_karaoke, get_app_dir, publish_project
 
@@ -51,10 +52,7 @@ def youtube_url(value: str) -> str:
     return "https://www.youtube.com/watch?v=" + video
 
 
-def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = False) -> Path:
-    kind = "video" if video else "audio"
-    log(f"Downloading {kind} from YouTube...")
-    selection = "bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[height<=1080]" if video else "bestaudio/best"
+def _youtube_command(python: Path):
     launcher = [python, "-m", "yt_dlp"]
     if components.config.PORTABLE:
         launcher = [components.YTDLP.folder / "yt-dlp.exe", "--no-cache-dir",
@@ -62,9 +60,19 @@ def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = F
                     "--ffmpeg-location", components.MEDIA.folder]
     cmd = [*launcher, "--ignore-config", "--no-playlist", "--no-progress",
            "--socket-timeout", "20", "--retries", "2", "--match-filter", "!is_live & duration <= 600",
-           "-f", selection, "-o", "download.%(ext)s"]
+           "--write-info-json", "-o", "infojson:source.%(ext)s",
+           "--write-thumbnail", "-o", "thumbnail:cover.%(ext)s", "-o", "download.%(ext)s"]
     if not components.config.PORTABLE and shutil.which("node"):
         cmd.extend(["--js-runtimes", "node"])
+    return cmd
+
+
+def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = False, height=1080) -> Path:
+    kind = "video" if video else "audio"
+    log(f"Downloading {kind} from YouTube...")
+    limit = f"[height<={int(height)}]"
+    selection = (f"bestvideo{limit}[ext=mp4]/bestvideo{limit}/best{limit}" if video else "bestaudio/best")
+    cmd = [*_youtube_command(python), "-f", selection]
     try:
         _run([*cmd, "--", url], log, cwd=str(temp))
     except PipelineError as exc:
@@ -137,6 +145,7 @@ def _cached_audio(url: str, python: Path, log: LogFn) -> Path:
             source.replace(folder / f"audio.{ext}")
         converted.replace(wav)
         (staging / "metadata.json").replace(manifest)
+        save_details(staging, folder, log)
     log(f"Cached YouTube audio: {folder}")
     return wav
 

@@ -148,6 +148,19 @@ def snapshot(kind, label, folder, paths, removable=True):
     return Entry(kind, label, folder, tuple(files), removable)
 
 
+def youtube_info(folder):
+    path = folder / "info.json"
+    try:
+        if not linked(path) and path.stat().st_size <= 65536:
+            data = json.loads(path.read_bytes())
+            if (isinstance(data, dict) and data.get("video_id") == folder.name
+                    and isinstance(data.get("title"), str) and data["title"].strip()):
+                return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
 def youtube_entries():
     root = config.CONFIG_PATH.parent / "downloads/youtube"
     if not root.is_dir() or root.resolve() != root.absolute():
@@ -155,6 +168,11 @@ def youtube_entries():
     for folder in root.iterdir():
         if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", folder.name) or linked(folder) or not folder.is_dir():
             continue
+        details = youtube_info(folder)
+        shared = [folder / "info.json"] if details else []
+        image = folder / "thumbnail.img"
+        if details and image.is_file() and not linked(image):
+            shared.append(image)
         for kind, filename, media in (("Audio", "metadata.json", "audio.wav"), ("Video", "video.json", "video.mp4")):
             manifest = folder / filename
             try:
@@ -168,7 +186,10 @@ def youtube_entries():
                 if kind == "Audio" and isinstance(ext, str) and ext.lower() in {
                         "wav", "opus", "mp3", "m4a", "webm", "ogg", "aac", "mp4", "flac"}:
                     files.add(folder / ("audio." + ext))
-                yield snapshot(kind, folder.name, folder, (p for p in files if p.exists()))
+                entry = snapshot(kind, details.get("title", folder.name), folder,
+                                 (p for p in [*files, *shared] if p.exists()))
+                shared = []  # Count common metadata once per video.
+                yield entry
             except (OSError, ValueError):
                 continue
 
@@ -217,11 +238,15 @@ def inventory():
 def remove_entry(entry):
     if not entry.removable:
         raise ValueError("Shared model files are read-only.")
-    entries = youtube_entries() if entry.kind in ("Audio", "Video") else model_entries()
+    media = entry.kind in ("Audio", "Video")
+    entries = list(youtube_entries()) if media else model_entries()
+    keep_info = media and any(other.folder == entry.folder and other.kind != entry.kind for other in entries)
     if entry not in entries:
         raise ValueError("Storage changed. Refresh and select the entry again.")
     # Only remove files from the verified snapshot. Keep unrelated files and directories.
     for path, size, modified, inode in entry.files:
+        if keep_info and path.name in ("info.json", "thumbnail.img"):
+            continue
         info = path.lstat()
         if (path.resolve() != path.absolute() or linked(path)
                 or (info.st_size, info.st_mtime_ns, info.st_ino) != (size, modified, inode)):

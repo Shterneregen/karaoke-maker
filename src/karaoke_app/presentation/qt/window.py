@@ -24,6 +24,7 @@ from .editor import Editor, cached_clip
 from .export import ExportPage
 from .forms import button, open_local
 from .generate import GenerationJobs, NewProjectPage, project_file
+from .media_library import MediaLibrary
 from .player import PlayerPage
 from .settings import SettingsPage
 
@@ -183,6 +184,9 @@ class Library(QWidget):
         self.design = DesignPage(self.export, lambda: self.navigate(self.export))
         self.export.design_button.clicked.connect(lambda: self.navigate(self.design))
         self.settings = SettingsPage(cfg, self.saved, self.pool, self.storage_busy)
+        self.media_library = MediaLibrary(self.pool, lambda: not (self.jobs.active or self.export.busy
+                                                                  or self.settings.maintaining()), self.sidebar)
+        self.settings.open_library.clicked.connect(lambda: self.navigate(self.media_library))
         self.player.selected.connect(self.activate)
         self.export.selected.connect(self.activate)
         self.export.finished.connect(self.export_finished)
@@ -197,6 +201,7 @@ class Library(QWidget):
         for icon, title, page in [
             ("M5 12h14M12 5v14", "New Project", self.generate),
             ("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", "Projects", self.projects),
+            ("M12 3v12m-5-5 5 5 5-5M3 15v6h18v-6", "Media Library", self.media_library),
             ("M4 20l1-5L17 3l4 4L9 19zM14 6l4 4", "Editor", self.editor_page),
             ("M3 5h18v14H3zM7 15l4-5 3 3 2-2 3 4M16 8h1", "Design", self.design),
             ("M6 3l14 9-14 9z", "Player", self.player),
@@ -732,6 +737,10 @@ class Window(QWidget):
         return True
 
     def closeEvent(self, event):
+        if self.library.media_library.job and not self.library.sidebar.isEnabled():
+            QMessageBox.information(self, "Media Library", "Cancel the operation or wait for it to finish.")
+            event.ignore()
+            return
         if self.library.copy_job:
             QMessageBox.information(self, "Copying project", "Wait for the project copy to finish.")
             event.ignore()

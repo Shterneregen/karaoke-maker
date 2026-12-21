@@ -56,6 +56,37 @@ Cancellation stops media tools and removes the unfinished project and partial do
 
 After an unexpected exit, the next generation or recalculation in the same output folder checks for abandoned workspaces. Interrupted YouTube downloads are checked when the same video is requested again. Cleanup only targets marked, unlocked folders in their original location.
 
+## Media Library
+
+Open **Media Library** in the sidebar or **Settings > Storage > Open Media Library**.
+The library reads the local cache without contacting YouTube. Search by title, channel
+or ID and filter by file type. A recording with both audio and video has one row.
+The download date reflects the most recent audio or video cache write.
+
+For older entries, choose **Update missing metadata** to fetch titles, channels,
+durations and available thumbnails. **Update metadata** refreshes just the selected
+recording. Both actions need internet access and leave audio and video intact.
+An unavailable video keeps its previous details. **Refresh** only rescans local files.
+
+### Download Center
+
+1. Choose **+ Download**, paste a single YouTube link and click **Analyze**.
+   Live streams and recordings longer than ten minutes are excluded.
+2. Select **Audio** for a WAV recording, **Video background** for a silent MP4,
+   or both. The resolution limit applies to new video downloads. Source size is
+   approximate when available and excludes space needed for the converted WAV.
+   Subtitle availability is informational only.
+3. Choose **Download selected**. Wait for completion or cancel the operation.
+   Completed files remain in the library. **Download more** lets you add a missing track.
+4. Use **Copy link** to reuse the URL in New Project or Export, or **Open folder**
+   to choose a local file. Valid cached files are reused. To replace a video with
+   a different resolution, remove the cached video first.
+
+Choose **Audio** or **Video** next to **Remove...** to delete only that cached track.
+Common metadata stays until the last track is removed. Projects are kept.
+Display fields and available cover art are stored in `info.json` and `thumbnail.img`
+in the recording folder. The full yt-dlp response is temporary.
+
 ## YouTube audio cache
 
 KaraokeMaker reuses recordings in `downloads/youtube/<video_id>/` beside the application. Each folder contains the downloaded audio in its original format, a converted `audio.wav` and `metadata.json` with SHA-256 checksums. Different YouTube links to the same video share one entry. Local files bypass the cache.

@@ -54,6 +54,40 @@ class WorkflowTests(unittest.TestCase):
                 self.fail("Background job did not finish")
             time.sleep(.01)
 
+    def test_media_library(self):
+        from karaoke_app.application.services import media_library as media
+
+        folder = self.root / "downloads/youtube/abcdefghijk"
+        folder.mkdir(parents=True)
+        info = dict(video_id=folder.name, title="Example", channel="Artist", duration=60, heights=[720])
+        for filename in ("video.json", "metadata.json", "info.json"):
+            write_json(folder / filename, info)
+        (folder / "audio.wav").touch()
+        (folder / "video.mp4").touch()
+        page = self.lib.media_library
+        self.lib.nav[page].click()
+        self.wait(lambda: page.job)
+        self.assertEqual(page.table.rowCount(), 1)
+        self.assertIn("Example", page.table.item(0, 0).text())
+        page.search.setText("missing")
+        self.assertFalse(page.actions.isEnabled())
+        page.search.setText("artist")
+        self.assertTrue(page.actions.isEnabled())
+        page.tabs.setCurrentIndex(1)
+        page.link.setText("https://youtu.be/abcdefghijk")
+        with patch.object(media, "analyze", return_value=(info, b"")):
+            page.analyze()
+            self.wait(lambda: page.job)
+        self.assertTrue(page.download.isEnabled())
+        page.video.setChecked(True)
+        with patch.object(media, "download", return_value="Ready") as download:
+            page.download.click()
+            self.wait(lambda: page.job)
+            self.assertEqual(download.call_args.args[2:4], (True, 720))
+        self.assertEqual(page.tabs.currentIndex(), 0)
+        page.link.clear()
+        self.assertFalse(page.download.isEnabled())
+
     def test_tab_changes_save_discard_and_startup(self):
         from PySide6.QtWidgets import QMessageBox
         from karaoke_app.presentation.qt.window import Window

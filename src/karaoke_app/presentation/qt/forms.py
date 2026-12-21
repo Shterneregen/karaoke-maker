@@ -115,3 +115,12 @@ class Page(QScrollArea):
         self.status = QLabel(wordWrap=True)
         self.status.setTextFormat(Qt.PlainText)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+
+def style_tabs(tabs):
+    tabs.setStyleSheet("""
+            QTabWidget::pane {border:0; border-top:1px solid #343646}
+            QTabBar::tab {padding:10px 13px; color:#b9bfd2; background:transparent}
+            QTabBar::tab:selected {color:#d7bcff; border-bottom:3px solid #a87aff}
+            QTabBar::tab:hover {background:#282434}
+        """)

@@ -1,0 +1,88 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from karaoke_app.application.services import media_library as media
+from karaoke_app.core import config
+from karaoke_app.infrastructure import storage
+from karaoke_app.infrastructure.media import instrumental, video
+
+
+class MediaLibraryTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.folder = root / "downloads/youtube/abcdefghijk"
+        self.folder.mkdir(parents=True)
+        for obj, name, value in [(config, "APP_DIR", root), (config, "CONFIG_PATH", root / "config.json"),
+                                 (config, "PORTABLE", False)]:
+            ctx = patch.object(obj, name, value)
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        python = media.components.runtime(root, "cpu")
+        python.parent.mkdir(parents=True)
+        python.touch()
+        self.url = "https://youtu.be/abcdefghijk"
+        self.data = dict(id="abcdefghijk", title="A song", channel="The artist", duration=123,
+                         subtitles={"en": []}, formats=[dict(height=720, filesize=123), dict(height=2160)],
+                         url="private-stream")
+        self.commands = []
+
+    def tool(self, cmd, log, cwd=None):
+        if cwd:
+            self.commands.append(cmd)
+            work = Path(cwd)
+            (work / "source.info.json").write_text(json.dumps(self.data))
+            (work / "cover.webp").write_bytes(b"cover")
+            if "--skip-download" not in cmd:
+                (work / "download.webm").write_bytes(b"recording")
+        else:
+            Path(cmd[-1]).write_bytes(b"converted")
+
+    def test_analysis_download_reuse_and_selective_removal(self):
+        with patch.object(instrumental, "_run", self.tool), patch.object(video, "_run", self.tool), \
+                patch.object(video, "_probe", return_value=123):
+            info, image = media.analyze(self.url)
+            self.assertEqual(info["heights"], [720])
+            self.assertEqual(info["sizes"], {"720": 123})
+            self.assertEqual(info["subtitles"], ["en"])
+            self.assertFalse(media.inventory())
+            media.download(info, image, True, 720, lambda _: None)
+            self.assertIn("height<=720", str(self.commands[-1]))
+            media.download(info, image, True, 720, lambda _: None)
+            self.assertEqual(len(self.commands), 3)
+        record, = media.inventory()
+        self.assertEqual(record.cover, b"cover")
+        self.assertNotIn("private-stream", (self.folder / "info.json").read_text())
+        self.assertEqual([e.label for e in record.entries], ["A song", "A song"])
+        storage.remove_entry(record.entries[0])
+        remaining, = media.inventory()
+        self.assertEqual(remaining.info, info)
+        storage.remove_entry(remaining.entries[0])
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_refresh_legacy_cache_without_download(self):
+        manifest = self.folder / "metadata.json"
+        manifest.write_text(json.dumps(dict(video_id=self.folder.name)))
+        wav = self.folder / "audio.wav"
+        wav.write_bytes(b"old")
+        with patch.object(instrumental, "_run", self.tool):
+            media.refresh(media.inventory(), lambda _: None)
+            self.assertIn("--skip-download", self.commands[0])
+            self.data["id"] = "wrong"
+            self.assertIn("Failed", media.refresh(media.inventory(), lambda _: None))
+        record, = media.inventory()
+        self.assertEqual(record.info["title"], "A song")
+        self.assertEqual(wav.read_bytes(), b"old")
+        self.assertEqual(json.loads(manifest.read_text()), dict(video_id=self.folder.name))
+
+    def test_generation_also_writes_metadata(self):
+        with patch.object(instrumental, "_run", self.tool):
+            instrumental._cached_audio(media.recording_url(self.url), media.runtime(), lambda _: None)
+        record, = media.inventory()
+        self.assertEqual(record.info["title"], "A song")
+        self.assertEqual(record.cover, b"cover")
+        self.assertFalse((record.folder / "source.info.json").exists())
