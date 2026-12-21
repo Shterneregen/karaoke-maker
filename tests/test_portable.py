@@ -31,6 +31,7 @@ class PortableTests(unittest.TestCase):
         self.get = download.start()
         self.addCleanup(download.stop)
         self.response = self.get.return_value.__enter__.return_value
+        self.response.status_code = 200
         self.response.iter_content.return_value = [data]
 
     def test_only_selected_files_and_reuse(self):
@@ -43,6 +44,7 @@ class PortableTests(unittest.TestCase):
         self.get.assert_called_once()
 
     def test_bad_checksum_or_cancel_does_not_publish(self):
+        self.response.iter_content.return_value = [b"a", b"b"]
         with self.assertRaises(InterruptedError):
             seen = []
             components.install(self.pkg, seen.append, lambda: bool(seen))
@@ -50,6 +52,140 @@ class PortableTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verification failed"):
             components.install(self.pkg, seen.append, lambda: False)
         self.assertEqual(list((self.root / "tools").iterdir()), [])
+
+    def test_interrupted_download_resumes_and_clears_cache(self):
+        data = self.payload.getvalue()
+        self.response.iter_content.return_value = [data[:20], data[20:]]
+        progress = []
+        with self.assertRaises(InterruptedError):
+            components.install(self.pkg, progress.append, lambda: bool(progress))
+        cache = components.cache_folder(self.pkg)
+        self.assertEqual(components.disk_usage(cache), 20)
+        self.response.status_code = 206
+        self.response.headers = {"Content-Range": f"bytes 20-{len(data)-1}/{len(data)}"}
+        self.response.iter_content.return_value = [data[20:]]
+        components.install(self.pkg, progress.append, lambda: False)
+        self.assertEqual(self.get.call_args.kwargs["headers"]["Range"], "bytes=20-")
+        self.assertEqual(progress[-1], len(data))
+        self.assertEqual(components.disk_usage(self.pkg.folder), 6)
+        self.assertFalse(cache.exists())
+
+    def test_truncated_response_and_server_ignoring_range(self):
+        data = self.payload.getvalue()
+        self.response.iter_content.return_value = [data[:32]]
+        with self.assertRaisesRegex(IOError, "Incomplete download"):
+            components.install(self.pkg, Mock(), lambda: False)
+        self.response.iter_content.return_value = [data]
+        components.install(self.pkg, Mock(), lambda: False)
+        self.assertEqual(self.get.call_args.kwargs["headers"]["Range"], "bytes=32-")
+        self.assertTrue(self.pkg.ready())
+
+    def test_discard_interrupted_repair_preserves_installed_copy(self):
+        tool = self.pkg.folder / "tool.exe"
+        tool.parent.mkdir(parents=True)
+        tool.write_bytes(b"old")
+        progress = []
+        self.response.iter_content.return_value = [b"a", b"b"]
+        with self.assertRaises(InterruptedError):
+            components.install(self.pkg, progress.append, lambda: bool(progress), repair=True)
+        self.assertEqual(components.disk_usage(components.cache_folder(self.pkg)), 1)
+        components.remove(self.pkg, downloads_only=True)
+        self.assertFalse(components.cache_folder(self.pkg).exists())
+        self.assertEqual(tool.read_bytes(), b"old")
+
+    def test_invalid_resume_range_or_digest_never_publishes(self):
+        data = self.payload.getvalue()
+        cache = components.cache_folder(self.pkg)
+        cache.mkdir(parents=True)
+        archive = cache / self.pkg.sha256
+        archive.write_bytes(data[:10])
+        self.response.status_code = 206
+        self.response.headers = {"Content-Range": "bytes 0-5/6"}
+        with self.assertRaisesRegex(ValueError, "range"):
+            components.install(self.pkg, Mock(), lambda: False)
+        self.assertFalse(archive.exists())
+        archive.write_bytes(b"x" * len(data))
+        with self.assertRaisesRegex(ValueError, "verification failed"):
+            components.install(self.pkg, Mock(), lambda: False)
+        self.assertFalse(archive.exists())
+        self.assertFalse(self.pkg.ready())
+
+    def test_repair_rollback_and_reuse_verified_download(self):
+        tool = self.pkg.folder / "tool.exe"
+        tool.parent.mkdir(parents=True)
+        tool.write_bytes(b"old")
+        rename = Path.rename
+
+        def fail_publish(path, dest):
+            if path.name == "ready":
+                raise OSError("locked")
+            return rename(path, dest)
+
+        with patch.object(Path, "rename", fail_publish), self.assertRaisesRegex(OSError, "locked"):
+            components.install(self.pkg, Mock(), lambda: False, repair=True)
+        self.assertEqual(tool.read_bytes(), b"old")
+        components.install(self.pkg, Mock(), lambda: False, repair=True)
+        self.get.assert_called_once()
+        self.assertEqual(tool.read_bytes(), b"sample")
+        tool.unlink()
+        components.install(self.pkg, Mock(), lambda: False, repair=True)
+        self.assertTrue(self.pkg.ready())
+
+    def test_remove_preserves_other_components_and_refuses_unmanaged_files(self):
+        cpu, gpu = portable_runtime.CPU, portable_runtime.CUDA
+        for pkg in (cpu, gpu):
+            pkg.folder.mkdir(parents=True)
+            (pkg.folder / "python.exe").write_bytes(b"runtime")
+        cache = components.cache_folder(cpu)
+        cache.mkdir(parents=True)
+        (cache / portable_runtime.PYTHON.sha256).write_bytes(b"partial")
+        components.remove(cpu)
+        self.assertFalse(cache.exists())
+        self.assertFalse(cpu.folder.exists())
+        self.assertTrue(gpu.ready())
+        (gpu.folder / "pyvenv.cfg").touch()
+        with self.assertRaises(ValueError):
+            components.remove(gpu)
+        self.assertTrue(gpu.ready())
+        self.pkg.folder.mkdir(parents=True)
+        (self.pkg.folder / "mine.txt").touch()
+        with self.assertRaises(ValueError):
+            components.remove(self.pkg)
+        self.assertTrue((self.pkg.folder / "mine.txt").exists())
+
+    def test_manager_repair_remove_and_discard_confirmation(self):
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from karaoke_app.presentation.qt.components import ComponentManager
+
+        app = QApplication.instance() or QApplication([])
+        with patch.object(components, "MEDIA", self.pkg):
+            manager = ComponentManager(None)
+        tool = self.pkg.folder / "tool.exe"
+        tool.parent.mkdir(parents=True)
+        tool.write_bytes(b"old")
+        manager.refresh()
+        _, state, button = manager.rows[0]
+        self.assertEqual(button.text(), "Repair")
+        with patch.object(QMessageBox, "question", side_effect=[QMessageBox.Yes, QMessageBox.No,
+                                                               QMessageBox.Yes, QMessageBox.Yes]):
+            button.click()
+            self.assertEqual(tool.read_bytes(), b"sample")
+            remove = manager.removals[self.pkg]
+            remove.click()
+            self.assertTrue(tool.exists())
+            remove.click()
+            self.assertFalse(tool.exists())
+            self.assertEqual(state.text(), "Not installed")
+            cache = components.cache_folder(self.pkg)
+            cache.mkdir(parents=True)
+            (cache / self.pkg.sha256).write_bytes(b"partial")
+            manager.refresh()
+            self.assertEqual(button.text(), "Resume")
+            self.assertEqual(remove.text(), "Discard")
+            remove.click()
+            self.assertFalse(cache.exists())
+        manager.close()
+        app.processEvents()
 
     def test_portable_output_moves_with_application(self):
         config.save_config(config.AppConfig(output_dir=str(self.root / "projects")))
@@ -199,7 +335,7 @@ class PortableTests(unittest.TestCase):
         gpu.folder.mkdir(parents=True)
         (gpu.folder / "python.exe").touch()
         manager.refresh()
-        self.assertFalse(gpu_button.isEnabled())
+        self.assertEqual(gpu_button.text(), "Repair")
         from karaoke_app.presentation.qt.components import ensure_tools
         self.assertTrue(ensure_tools(page, (portable_runtime.CPU,)))
         self.assertTrue(button.isEnabled())
@@ -207,7 +343,7 @@ class PortableTests(unittest.TestCase):
         (portable_runtime.CPU.folder / "python.exe").touch()
         manager.refresh()
         self.assertEqual(state.text(), "Installed")
-        self.assertFalse(button.isEnabled())
+        self.assertEqual(button.text(), "Repair")
         page.close()
         app.processEvents()
 

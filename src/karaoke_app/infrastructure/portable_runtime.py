@@ -11,7 +11,7 @@ from time import monotonic
 from urllib.parse import unquote, urlsplit
 
 from karaoke_app.core import config
-from .components import Package, download
+from .components import Package, cache_folder, check_folder, check_target, disk_usage, download, publish
 
 PYTHON = Package(
     "Python 3.11.18",
@@ -117,26 +117,28 @@ class ProcessingRuntime:
     def ready(self):
         return (self.folder / "python.exe").is_file()
 
-    def install(self, progress, cancelled, status):
+    def install(self, progress, cancelled, status, *, repair=False):
         def check():
             if cancelled():
                 raise InterruptedError("Runtime installation cancelled.")
 
         check()
-        if self.ready():
+        if self.ready() and not repair:
             return
         target = self.folder
-        if target.exists():
-            raise ValueError(f"Move the incomplete runtime aside and retry. Folder: {target}")
+        check_target(self)
+        cache = cache_folder(self)
+        check_folder(cache)
         if self.kind == "cuda":
             status("Checking NVIDIA driver")
             check_cuda_driver()
         target.parent.mkdir(exist_ok=True)
-        if shutil.disk_usage(target.parent).free < self.required_space:
+        if shutil.disk_usage(target.parent).free < self.required_space - min(self.size, disk_usage(cache)):
             raise OSError(f"{self.kind.upper()} installation requires {self.required_space // 1024**3} GiB free.")
+        cache.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=target.parent, prefix=f".{self.kind}-") as tmp:
             directory = Path(tmp).resolve()
-            archive = directory / "python.tar.gz"
+            archive = cache / PYTHON.sha256
             status("Downloading Python 3.11.18")
             download(PYTHON, archive, progress, check)
             status("Unpacking Python")
@@ -145,8 +147,8 @@ class ProcessingRuntime:
             files = []
             for index, wheel in enumerate(self.wheels, 1):
                 status(f"Downloading {index}/{len(self.wheels)} · {wheel.title.split('-')[0]}")
-                download(wheel, directory / wheel.title, lambda count: progress(done + count), check)
-                files.append(wheel.title)
+                download(wheel, cache / wheel.title, lambda count: progress(done + count), check)
+                files.append(str(cache / wheel.title))
                 done += wheel.size
             status(f"Installing verified {self.kind.upper()} packages")
             pip = ["-m", "pip", "--isolated", "--disable-pip-version-check"]
@@ -165,7 +167,7 @@ class ProcessingRuntime:
                                   "librosa, transformers, soundfile; "
                                   "from transformers import Wav2Vec2ForCTC; " + probe], check)
             check()
-            (directory / "python").rename(target)
+            publish(self, directory / "python", repair)
 
 
 CPU = ProcessingRuntime("cpu", "CPU processing", locked_wheels(), 3)

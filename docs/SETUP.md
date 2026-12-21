@@ -19,7 +19,14 @@ Open **Settings → Component Manager** to see versions, download sizes and inst
 - **FFmpeg and FFprobe** support rendering, thumbnails, waveforms and audio processing. Reopen an existing editor after installation to load waveforms.
 - **yt-dlp and Deno** support YouTube recordings and video backgrounds.
 
-Each package is verified before installation. Cancelling discards the unfinished component. Completed components remain available. No system PATH changes are required. **Run diagnostics** checks the resulting environment.
+**Installed size** shows the total file size of each component. **Saved download** shows how much data is available for a retry in \`.component-downloads\` beside the EXE. Both figures exclude shared model weights.
+
+- **Resume** continues a cancelled or interrupted installation or repair, even after restarting the app. Completed files are verified again. If a server ignores range requests, that file starts over. A failed SHA-256 check discards the bad file. Retry to fetch it again.
+- **Repair** builds a fresh copy in a temporary folder. The installed copy stays in place until the replacement passes verification. Allow space for both copies during repair.
+- **Discard** clears saved downloads without changing an installed copy. Successful setup clears the component's saved downloads automatically.
+- **Remove** deletes the selected component folder and its saved downloads after confirmation. Keep personal files outside the managed folders. Use **Install** to restore a removed component.
+
+Finish active jobs before managing components. No system PATH changes are required. Use **Run diagnostics** to check the resulting environment.
 
 Model weights are separate. The first run may download them into the shared caches on this computer. To choose another location, see [local storage](#local-storage). Moving the portable folder to another computer may require downloading the models again.
 

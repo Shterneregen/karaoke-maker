@@ -95,7 +95,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Install a standalone Python distribution locally without a system interpreter.
 - [x] Assemble the CPU environment from pinned PyPI and PyTorch wheels, including prebuilt Demucs.
 - [x] Offer missing processing components before generation and alignment, then resume the requested operation.
-- [ ] Add repair, removal, installed disk usage and resumable downloads.
+- [x] Add repair, removal, installed disk usage and resumable downloads.
 - [x] Assemble and validate an optional CUDA environment from pinned GPU wheels.
 - [ ] Manage project-independent model downloads and support an offline cache inside the portable folder.
 
