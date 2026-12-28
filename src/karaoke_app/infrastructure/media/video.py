@@ -15,6 +15,7 @@ from karaoke_app.infrastructure.transcript import read_project
 from karaoke_app.core.helpers import ensure_dir, read_json, write_json
 from karaoke_app.core.subtitles import Appearance, color, make_ass
 from .youtube_details import save_details
+from .generation_job import checkpoint
 from .instrumental import _checksum, _download, _valid, reference_audio, youtube_url
 from .pipeline import PipelineError, _run, get_app_dir
 
@@ -56,6 +57,34 @@ def _probe(path: Path, stream: str) -> float:
     if result.returncode or not data.get("streams"):
         raise ValueError(f"Cannot read the requested media stream in {path.name}.")
     return float(data.get("format", {}).get("duration", 0))
+
+
+def import_clip(source, folder, url):
+    clip = folder / "video.mp4"
+    manifest = folder / "video.json"
+    if clip.exists() or manifest.exists():
+        raise ValueError("Remove the existing video in Library before importing another clip.")
+    duration = _probe(source, "V:0")
+    if not 0 < duration <= 600:
+        raise ValueError("Choose a video up to 10 minutes long.")
+    with TemporaryDirectory(dir=folder) as temp:
+        work = Path(temp)
+        converted = work / clip.name
+        _run([components.media_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", source,
+              "-map", "0:V:0", "-an", "-map_metadata", "-1", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+              converted], lambda _: None)
+        if not _probe(converted, "v:0") > 0:
+            raise ValueError("Could not verify the imported video.")
+        write_json(work / manifest.name, {"video_id": folder.name, "url": url, "origin": "local",
+                                          "sha256": _checksum(converted)})
+        checkpoint()
+        converted.rename(clip)
+        try:
+            (work / manifest.name).rename(manifest)
+        except OSError:
+            clip.unlink()
+            raise
 
 
 def cached_video(value: str, log, *, height=1080) -> Path:

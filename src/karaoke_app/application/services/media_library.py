@@ -27,10 +27,12 @@ class Recording:
                    if path.suffix == ".json" and path.name != "info.json") / 1e9
 
 
-def inventory():
+def inventory(video_id=None):
     records = {}
     for entry in storage.youtube_entries():
         folder = entry.folder
+        if video_id and folder.name != video_id:
+            continue
         if folder not in records:
             image = folder / "thumbnail.img"
             cover = b""
@@ -58,8 +60,32 @@ def recording_url(value):
         raise ValueError("Enter a valid YouTube video URL.") from exc
 
 
-def analyze(value):
+def cached_record(value):
+    video_id = recording_url(value).split("v=")[1]
+    return next(iter(inventory(video_id)), None)
+
+
+def available(record):
+    result = []
+    for entry in record.entries if record else ():
+        names = {path.name for path, size, *_ in entry.files if size}
+        if entry.kind == "Audio":
+            ready = "audio.wav" in names
+        elif entry.kind == "Video":
+            ready = "video.mp4" in names
+        else:
+            ready = all(any(name.endswith(ext) for name in names) for ext in (".txt", ".srt"))
+        if ready:
+            result.append(entry.kind)
+    return result
+
+
+def analyze(value, *, force=False):
     url = recording_url(value)
+    if not force:
+        record = cached_record(url)
+        if record and record.info:
+            return record.info, record.cover
     python = runtime()
     video_id = url.split("v=")[1]
     error = "yt-dlp returned no video details."
@@ -85,7 +111,9 @@ def analyze(value):
             work = Path(temp)
             if (work / "source.info.json").is_file():
                 return youtube_details.extract(work, video_id)
-            if any(reason in error.lower() for reason in ("private video", "sign in", "video unavailable")):
+            if instrumental.requires_sign_in(error):
+                raise ValueError(instrumental.SIGN_IN_MESSAGE)
+            if any(reason in error.lower() for reason in ("private video", "video unavailable")):
                 break
     raise ValueError(f"Could not analyze video. {error}")
 
@@ -98,13 +126,22 @@ def store(folder, info, cover):
         youtube_details.publish(Path(temp), folder, info, cover)
 
 
+def refresh_one(url):
+    info, cover = analyze(url, force=True)
+    record = cached_record(url)
+    if record:
+        cover = cover or record.cover
+        store(record.folder, info, cover)
+    return info, cover
+
+
 def refresh(records, progress):
     failed = []
     for index, record in enumerate(records, 1):
         checkpoint()
         progress(f"Updating metadata {index} of {len(records)}")
         try:
-            store(record.folder, *analyze(record.url))
+            refresh_one(record.url)
         except (OSError, ValueError, RuntimeError) as exc:
             failed.append(f"{record.folder.name} ({exc})")
     result = f"Updated {len(records) - len(failed)} of {len(records)} recordings."
@@ -113,6 +150,17 @@ def refresh(records, progress):
 
 def preview(info, track):
     return captions.fetch(runtime(), info, track)
+
+
+def import_video(url, filename):
+    record = cached_record(url)
+    if not record or record.folder.resolve() != config.APP_DIR.resolve() / "downloads/youtube" / record.folder.name:
+        raise ValueError("Select an existing library recording.")
+    source = Path(filename).resolve(strict=True)
+    if not source.is_file():
+        raise ValueError("Select a local video file.")
+    video.import_clip(source, record.folder, record.url)
+    return "Silent video imported. The original file is unchanged."
 
 
 def cached_captions(entry):

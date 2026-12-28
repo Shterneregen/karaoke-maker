@@ -119,6 +119,37 @@ class MediaLibraryTests(unittest.TestCase):
         self.assertEqual(record.cover, b"cover")
         self.assertFalse((record.folder / "source.info.json").exists())
 
+    def test_cached_metadata_and_sign_in(self):
+        with patch.object(instrumental, "_run", self.tool):
+            instrumental._cached_audio(media.recording_url(self.url), media.runtime(), lambda _: None)
+        with patch.object(media, "runtime", side_effect=AssertionError):
+            info, cover = media.analyze(self.url)
+        self.assertEqual(media.available(media.cached_record(self.url)), ["Audio"])
+
+        def blocked(cmd, log, cwd):
+            log("ERROR: Sign in to confirm you're not a bot. Use --cookies")
+            raise instrumental.PipelineError("Blocked")
+
+        with patch.object(instrumental, "_run", blocked):
+            with self.assertRaisesRegex(ValueError, "requires sign-in"):
+                media.refresh_one(self.url)
+        self.assertEqual(media.analyze(self.url), (info, cover))
+
+    def test_import_silent_video(self):
+        with patch.object(instrumental, "_run", self.tool):
+            instrumental._cached_audio(media.recording_url(self.url), media.runtime(), lambda _: None)
+        source = self.folder.parent / "local.mov"
+        source.write_bytes(b"original")
+        with patch.object(video, "_probe", return_value=20), patch.object(video, "_run", side_effect=self.tool) as run:
+            media.import_video(self.url, source)
+            self.assertIn("-an", run.call_args.args[0])
+            with self.assertRaisesRegex(ValueError, "existing video"):
+                media.import_video(self.url, source)
+            clip = video.cached_video(self.url, lambda _: None)
+        self.assertEqual(clip.read_bytes(), b"converted")
+        self.assertEqual(source.read_bytes(), b"original")
+        self.assertEqual(media.available(media.cached_record(self.url)), ["Audio", "Video"])
+
     def test_analysis_retries_without_cover(self):
         def probe(cmd, log, cwd):
             self.commands.append(cmd)

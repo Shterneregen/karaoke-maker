@@ -115,6 +115,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Save YouTube titles, channels, duration and available thumbnails. Refresh metadata for older cache entries without downloading media again.
 - [x] Add an offline [Media Library](CREATING.md#media-library) with grouped recordings, search, filters and selective file removal.
 - [x] Add Download Center for single-link analysis, audio and silent video downloads, resolution limits and cancellation.
+- [x] Reuse cached metadata offline, list saved tracks, refresh details on demand and import a local background video into an existing recording.
 - [x] Download manual and automatic subtitles, preview the text and convert to SRT and TXT.
 - [ ] Select library items directly from New Project, Design and Export.
 - [ ] Queue background downloads with progress, cancellation and resume.

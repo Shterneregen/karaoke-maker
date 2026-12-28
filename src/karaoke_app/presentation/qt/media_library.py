@@ -3,7 +3,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
                                QMessageBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from karaoke_app.application.services import media_library as media
@@ -150,9 +150,14 @@ class MediaLibrary(QWidget):
         self.link.textChanged.connect(self.reset)
         self.link.returnPressed.connect(self.analyze)
         source = row(self.link, button("Paste", lambda: self.link.setText(QApplication.clipboard().text().strip())),
-                     button("Analyze", self.analyze, True))
+                     button("Analyze", self.analyze, True),
+                     button("Refresh metadata", lambda: self.analyze(force=True)))
         source.setStretch(0, 1)
         layout.addLayout(source)
+        self.saved_files = QLabel(wordWrap=True)
+        self.saved_files.setTextFormat(Qt.PlainText)
+        self.import_button = button("Import local video...", self.choose_video)
+        layout.addLayout(row(self.saved_files, self.import_button))
         self.analysis_error = QLabel(wordWrap=True)
         self.analysis_error.setTextFormat(Qt.PlainText)
         self.analysis_error.setStyleSheet("color: #ffaba9; padding: 4px")
@@ -191,6 +196,11 @@ class MediaLibrary(QWidget):
 
     def reset(self):
         self.analysis_error.hide()
+        self.saved_files.clear()
+        self.import_button.setEnabled(False)
+        self.record = None
+        self.audio.setEnabled(True)
+        self.video.setEnabled(True)
         self.details = None
         self.previewed = None
         self.track.clear()
@@ -201,7 +211,7 @@ class MediaLibrary(QWidget):
         self.options()
 
     def options(self):
-        self.height.setEnabled(self.video.isChecked())
+        self.height.setEnabled(self.video.isChecked() and self.video.isEnabled())
         available = self.track.count() > 0
         self.track.setEnabled(available)
         self.subtitles.setEnabled(available)
@@ -246,18 +256,31 @@ class MediaLibrary(QWidget):
             self.previewed = (info["video_id"], track, result)
             self.show_text(result)
 
+        if self.record:
+            for entry in self.record.entries:
+                if entry.kind == f"Subtitles ({track[0]}, {track[1]})" and entry.kind in media.available(self.record):
+                    self.run("Reading saved subtitles...", lambda: media.cached_captions(entry), self.show_text, local=True)
+                    return
         self.run("Fetching subtitles...", lambda: media.preview(info, track), display, tools=True)
 
     def more(self):
         record = self.current()
         self.link.setText(record.url)
-        kinds = [entry.kind for entry in record.entries]
+        kinds = media.available(record)
         self.audio.setChecked("Audio" not in kinds)
         self.video.setChecked("Video" not in kinds)
         self.tabs.setCurrentIndex(1)
         self.analyze()
 
-    def analyze(self):
+    def choose_video(self):
+        url = self.record.url
+        path, _ = QFileDialog.getOpenFileName(self, "Import a silent copy of a video", "",
+                                              "Video (*.mp4 *.mkv *.webm *.mov *.avi *.m4v);;All files (*)")
+        if path:
+            self.run("Importing silent video...", lambda: media.import_video(url, path),
+                     self.finished_download, tools=True, media_only=True)
+
+    def analyze(self, force=False):
         value = self.link.text().strip()
         self.reset()
         try:
@@ -265,19 +288,42 @@ class MediaLibrary(QWidget):
         except ValueError as exc:
             self.show_analysis_error(str(exc))
             return
-        self.run("Analyzing recording...", lambda: media.analyze(url), self.analyzed, tools=True)
+        def loaded(record):
+            self.record = record
+            files = media.available(record)
+            self.saved_files.setText("Already saved: " + (", ".join(files) or "None"))
+            self.import_button.setEnabled(bool(record) and "Video" not in files)
+            for control, kind in ((self.audio, "Audio"), (self.video, "Video")):
+                control.setEnabled(kind not in files)
+                if kind in files:
+                    control.setChecked(False)
+            if record and record.info:
+                self.analyzed((record.info, record.cover))
+                self.status.setText("Using cached metadata. Refresh metadata checks YouTube.")
+                if not force:
+                    return
+            self.run("Checking YouTube...", lambda: media.refresh_one(url), self.analyzed, tools=True)
+
+        self.run("Checking local files...", lambda: media.cached_record(url), loaded)
 
     def analyzed(self, result):
         info, cover = self.details = result
+        self.track.clear()
+        self.height.clear()
+        self.previewed = None
         self.image.setPixmap(thumbnail(cover, 256))
         for source, key in (("manual", "subtitles"), ("automatic", "automatic_captions")):
-            for language in info.get(key, []):
-                self.track.addItem(f"{source.title()} - {language}", (source, language))
-        self.track.setPlaceholderText("No subtitles available")
+            languages = info.get(key)
+            for language in languages if isinstance(languages, list) else []:
+                saved = f"Subtitles ({source}, {language})" in media.available(self.record)
+                suffix = " (saved)" if saved else ""
+                self.track.addItem(f"{source.title()} - {language}{suffix}", (source, language))
+        self.track.setPlaceholderText("Refresh to check languages" if isinstance(info.get("automatic_captions"), bool)
+                                      else "No subtitles available")
         if self.track.count():
             self.track.setCurrentIndex(0)
-        self.title.setText(f"{info['title']}\n{info['channel']}  |  {duration(info)}")
-        for height in info["heights"] or [1080]:
+        self.title.setText(f"{info['title']}\n{info.get('channel', '')}  |  {duration(info)}")
+        for height in info.get("heights") or [1080]:
             self.height.addItem(f"Up to {height}p", height)
         self.options()
         self.status.setText("Choose the files to download.")
@@ -293,6 +339,7 @@ class MediaLibrary(QWidget):
                  self.finished_download, tools=True)
 
     def finished_download(self, message):
+        self.reset()
         self.search.clear()
         self.kind.setCurrentIndex(0)
         self.tabs.setCurrentIndex(0)
@@ -318,18 +365,21 @@ class MediaLibrary(QWidget):
     def scan(self, message=None):
         def display(records):
             self.records = records
+            if self.record and self.tabs.currentIndex() == 0:
+                self.reset()
             self.render()
             self.status.setText(message or ("Browse cached files or update missing metadata." if records
                                              else "No recordings yet. Choose + Download to get started."))
         self.run("Reading library...", media.inventory, display, local=True)
 
-    def run(self, message, operation, done, *, local=False, tools=False):
+    def run(self, message, operation, done, *, local=False, tools=False, media_only=False):
         if self.job:
             return
         if not local and not self.allowed():
             self.status.setText("Wait for active jobs to finish first.")
             return
-        if tools and not ensure_tools(self, (components.MEDIA, *components.YOUTUBE)):
+        packages = (components.MEDIA,) if media_only else (components.MEDIA, *components.YOUTUBE)
+        if tools and not ensure_tools(self, packages):
             return
         self.status.setText(message)
         self.tabs.setEnabled(False)

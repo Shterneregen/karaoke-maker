@@ -70,6 +70,20 @@ An unavailable video keeps its previous details. **Refresh** only rescans local 
 
 ### Download Center
 
+**Analyze** and **Download more** use saved metadata first. **Already saved**
+lists local tracks. Saved audio and video are disabled in the download options.
+Use **Refresh metadata** to request current details from YouTube, including
+subtitle languages for older cache entries. If YouTube requires sign-in or the
+request fails, previously cached details remain available. Getting missing
+tracks from YouTube still requires access to the source.
+
+To pair an existing recording with a local clip, select **Download more** in
+Library or analyze its URL, then choose **Import local video**. Choose a clip
+that matches the recording. FFmpeg creates a silent H.264 MP4 in the recording
+folder, keeping the source file unchanged. Clips must be at most ten minutes
+long. Remove any existing cached video before importing a replacement.
+Export can reuse the imported clip through the same YouTube URL.
+
 1. Choose **+ Download**, paste a single YouTube link and click **Analyze**.
    Live streams and recordings longer than ten minutes are excluded.
 2. Select **Audio** for a WAV recording, **Video background** for a silent MP4,

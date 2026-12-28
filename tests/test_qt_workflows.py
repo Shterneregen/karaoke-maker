@@ -75,15 +75,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(page.actions.isEnabled())
         page.tabs.setCurrentIndex(1)
         page.link.setText("https://youtu.be/abcdefghijk")
-        with patch.object(media, "analyze", side_effect=ValueError("Private video")):
+        with patch.object(media, "analyze", side_effect=ValueError("Private video")) as remote:
             page.analyze()
             self.wait(lambda: page.job)
+            remote.assert_not_called()
+            self.assertIn("Example", page.title.text())
+            self.assertTrue(page.import_button.isEnabled())
+            page.analyze(force=True)
+            self.wait(lambda: page.job)
+            self.assertIn("Example", page.title.text())
         self.assertTrue(page.analysis_error.isVisible())
         self.assertIn("Private video", page.analysis_error.text())
-        self.assertFalse(page.download.isEnabled())
+        self.assertTrue(page.download.isEnabled())
         info.update(subtitles=["ru"], automatic_captions=["en"])
-        with patch.object(media, "analyze", return_value=(info, b"")):
-            page.analyze()
+        with patch.object(media.config, "APP_DIR", self.root), patch.object(media, "analyze", return_value=(info, b"")):
+            page.analyze(force=True)
             self.wait(lambda: page.job)
         self.assertEqual(page.track.currentData(), ("manual", "ru"))
         page.track.setCurrentIndex(1)
