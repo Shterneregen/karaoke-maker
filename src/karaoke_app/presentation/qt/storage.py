@@ -118,7 +118,7 @@ class CachePanel(QWidget):
         self.table.setRowCount(len(self.entries))
         models = media = 0
         for index, entry in enumerate(self.entries):
-            if entry.kind in ("Audio", "Video"):
+            if not self.models:
                 media += entry.size
             else:
                 models += entry.size
@@ -159,6 +159,7 @@ class CachePanel(QWidget):
         entry = self.entries[self.table.currentRow()]
         warning = ("Recalculation may require the original audio." if entry.kind == "Audio" else
                    "Previews may require another download." if entry.kind == "Video" else
+                   "Both TXT and SRT will be removed." if entry.kind.startswith("Subtitles") else
                    "This model may download again the next time it is needed.")
         if QMessageBox.question(self, "Remove cached files",
                                 f"Permanently remove {entry.kind} / {entry.label} ({size_text(entry.size)}) "

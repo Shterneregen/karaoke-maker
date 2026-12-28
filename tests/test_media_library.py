@@ -42,6 +42,38 @@ class MediaLibraryTests(unittest.TestCase):
         else:
             Path(cmd[-1]).write_bytes(b"converted")
 
+    def test_caption_tracks_preview_save_and_remove(self):
+        self.data["automatic_captions"] = {"en": [{"ext": "json3"}]}
+        with patch.object(instrumental, "_run", self.tool):
+            info, cover = media.analyze(self.url)
+        self.assertEqual(info["automatic_captions"], ["en"])
+        events = [{"tStartMs": 500, "dDurationMs": 2500, "segs": [{"utf8": "Привет"}, {"utf8": " мир!"}]},
+                  {"tStartMs": 1200, "segs": [{"utf8": "\n"}]},
+                  {"tStartMs": 2001, "dDurationMs": 999, "segs": [{"utf8": "Привет мир!"}]}]
+
+        def subtitles(cmd, log, cwd):
+            self.assertIn("--skip-download", cmd)
+            self.assertIn(flag, cmd)
+            (Path(cwd) / "download.en.json3").write_text(json.dumps({"events": events}))
+
+        for source, flag in (("manual", "--write-subs"), ("automatic", "--write-auto-subs")):
+            track = (source, "en")
+            with patch.object(instrumental, "_run", side_effect=subtitles) as run:
+                preview = media.preview(info, track)
+                self.assertEqual(preview[0], "Привет мир!\n" * 2)
+                self.assertIn("00:00:00,500 --> 00:00:02,001", preview[1])
+                self.assertIn("\n\n2\n00:00:02,001 --> 00:00:03,000", preview[1])
+                media.download(info, cover, False, None, lambda _: None, track, (info["video_id"], track, preview))
+                run.assert_called_once()
+        record, = media.inventory()
+        self.assertGreater(record.timestamp, 0)
+        self.assertEqual(len(record.entries), 2)
+        storage.remove_entry(record.entries[0])
+        remaining, = media.inventory()
+        self.assertEqual(media.cached_captions(remaining.entries[0]), preview)
+        storage.remove_entry(remaining.entries[0])
+        self.assertFalse(list(self.folder.iterdir()))
+
     def test_analysis_download_reuse_and_selective_removal(self):
         with patch.object(instrumental, "_run", self.tool), patch.object(video, "_run", self.tool), \
                 patch.object(video, "_probe", return_value=123):

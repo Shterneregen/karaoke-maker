@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from karaoke_app.core import config
 from karaoke_app.infrastructure import components, storage
-from karaoke_app.infrastructure.media import instrumental, video, youtube_details
+from karaoke_app.infrastructure.media import captions, instrumental, video, youtube_details
 from karaoke_app.infrastructure.media.generation_job import checkpoint
 
 
@@ -24,7 +24,7 @@ class Recording:
     @property
     def timestamp(self):
         return max(modified for entry in self.entries for path, _, modified, _ in entry.files
-                   if path.name in ("metadata.json", "video.json")) / 1e9
+                   if path.suffix == ".json" and path.name != "info.json") / 1e9
 
 
 def inventory():
@@ -111,10 +111,23 @@ def refresh(records, progress):
     return result + (f" Failed: {failed[0]}" if failed else "")
 
 
-def download(info, cover, audio, height, progress):
+def preview(info, track):
+    return captions.fetch(runtime(), info, track)
+
+
+def cached_captions(entry):
+    if not entry.kind.startswith("Subtitles") or entry not in storage.youtube_entries():
+        raise ValueError("Refresh the library and select a subtitle track.")
+    files = {path.suffix: path for path, size, *_ in entry.files if size <= 8000000}
+    if not {".txt", ".srt"} <= files.keys():
+        raise ValueError("Missing or oversized subtitles. Download the track again.")
+    return files[".txt"].read_text(encoding="utf-8"), files[".srt"].read_text(encoding="utf-8")
+
+
+def download(info, cover, audio, height, progress, track=None, previewed=None):
     url = instrumental.youtube_url("https://www.youtube.com/watch?v=" + info["video_id"])
-    if not audio and not height:
-        raise ValueError("Select audio or video.")
+    if not audio and not height and not track:
+        raise ValueError("Select audio, video or subtitles.")
     folder = config.APP_DIR / "downloads/youtube" / info["video_id"]
     if folder.resolve() != folder.absolute():
         raise ValueError("Invalid cache folder.")
@@ -125,5 +138,14 @@ def download(info, cover, audio, height, progress):
         checkpoint()
         progress("Preparing video...")
         video.cached_video(url, lambda _: None, height=height)
+    if track:
+        checkpoint()
+        progress("Preparing subtitles...")
+        if previewed and previewed[:2] == (info["video_id"], track):
+            result = previewed[2]
+        else:
+            result = preview(info, track)
+        folder.mkdir(parents=True, exist_ok=True)
+        captions.save(folder, track, result)
     store(folder, info, cover)
     return "Ready in Media Library. Existing valid files were reused."

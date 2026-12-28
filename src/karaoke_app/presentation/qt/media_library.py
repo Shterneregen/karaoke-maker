@@ -3,7 +3,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
                                QMessageBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from karaoke_app.application.services import media_library as media
@@ -69,7 +69,7 @@ class MediaLibrary(QWidget):
 
     def browser(self, layout):
         self.search = QLineEdit(placeholderText="Search by title, channel or video ID")
-        self.kind = combo(["All files", "Audio", "Video"])
+        self.kind = combo(["All files", "Audio", "Video", "Subtitles"])
         self.update_all = button("Update missing metadata", self.update_missing)
         tools = row(self.search, self.kind, button("Refresh", self.scan), self.update_all)
         tools.setStretch(0, 1)
@@ -93,9 +93,11 @@ class MediaLibrary(QWidget):
                       button("Update metadata", lambda: self.update_records([self.current()])),
                       button("Download more", self.more))
         self.remove = combo([])
-        actions.addWidget(self.remove)
-        actions.addWidget(button("Remove...", self.delete))
-        self.actions.setLayout(actions)
+        self.cached_preview = button("Preview subtitles", self.open_cached)
+        self.remove.currentTextChanged.connect(lambda text: self.cached_preview.setEnabled(text.startswith("Subtitles")))
+        controls = QVBoxLayout(self.actions)
+        controls.addLayout(actions)
+        controls.addLayout(row(self.remove, self.cached_preview, button("Remove...", self.delete)))
         layout.addWidget(self.actions)
         self.table.itemSelectionChanged.connect(self.selection)
         self.search.textChanged.connect(self.render)
@@ -120,7 +122,7 @@ class MediaLibrary(QWidget):
             info = record.info
             title = info.get("title") or "Untitled video"
             channel = str(info.get("channel") or "")
-            files = " + ".join(entry.kind for entry in record.entries)
+            files = " + ".join(dict.fromkeys(entry.kind.split()[0] for entry in record.entries))
             searchable = f"{title} {channel} {record.folder.name}".casefold()
             if (kind != "All files" and kind not in files) or query not in searchable:
                 continue
@@ -165,6 +167,11 @@ class MediaLibrary(QWidget):
         self.video = check("Video background (MP4, no audio)", False)
         self.height = combo([])
         layout.addLayout(row(self.audio, self.video, self.height))
+        self.subtitles = check("Subtitles (TXT + SRT)", False)
+        self.track = combo([])
+        self.preview_button = button("Preview subtitles", self.preview_track)
+        layout.addLayout(row(self.subtitles, self.track, self.preview_button))
+        self.subtitles.toggled.connect(self.options)
         layout.addWidget(QLabel("Valid cached files are reused. Resolution limits apply only to new video downloads.",
                                 objectName="detail", wordWrap=True))
         self.estimate = QLabel()
@@ -185,6 +192,9 @@ class MediaLibrary(QWidget):
     def reset(self):
         self.analysis_error.hide()
         self.details = None
+        self.previewed = None
+        self.track.clear()
+        self.subtitles.setChecked(False)
         self.image.clear()
         self.title.clear()
         self.height.clear()
@@ -192,7 +202,11 @@ class MediaLibrary(QWidget):
 
     def options(self):
         self.height.setEnabled(self.video.isChecked())
-        selected = self.audio.isChecked() or self.video.isChecked()
+        available = self.track.count() > 0
+        self.track.setEnabled(available)
+        self.subtitles.setEnabled(available)
+        self.preview_button.setEnabled(available)
+        selected = self.audio.isChecked() or self.video.isChecked() or (available and self.subtitles.isChecked())
         self.download.setEnabled(bool(self.details and selected))
         self.estimate.clear()
         if self.details and selected:
@@ -200,8 +214,39 @@ class MediaLibrary(QWidget):
             values = [sizes.get("audio")] if self.audio.isChecked() else []
             if self.video.isChecked():
                 values.append(sizes.get(str(self.height.currentData())))
-            estimate = size_text(sum(values)) if all(values) else "Unavailable"
-            self.estimate.setText(f"Estimated source size: {estimate}")
+            if values:
+                estimate = size_text(sum(values)) if all(values) else "Unavailable"
+                self.estimate.setText(f"Estimated media size: {estimate}")
+
+    def show_text(self, result):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Subtitle preview")
+        dialog.resize(700, 500)
+        layout = QVBoxLayout(dialog)
+        tabs = QTabWidget()
+        style_tabs(tabs)
+        for label, content in zip(("TXT", "SRT"), result):
+            view = QPlainTextEdit(readOnly=True)
+            view.setPlainText(content)
+            tabs.addTab(view, label)
+        layout.addWidget(tabs)
+        layout.addWidget(button("Close", dialog.accept))
+        self.status.setText("Subtitle preview ready.")
+        dialog.exec()
+
+    def open_cached(self):
+        entry = self.current().entries[self.remove.currentIndex()]
+        self.run("Reading subtitles...", lambda: media.cached_captions(entry), self.show_text, local=True)
+
+    def preview_track(self):
+        info, _ = self.details
+        track = self.track.currentData()
+
+        def display(result):
+            self.previewed = (info["video_id"], track, result)
+            self.show_text(result)
+
+        self.run("Fetching subtitles...", lambda: media.preview(info, track), display, tools=True)
 
     def more(self):
         record = self.current()
@@ -225,10 +270,13 @@ class MediaLibrary(QWidget):
     def analyzed(self, result):
         info, cover = self.details = result
         self.image.setPixmap(thumbnail(cover, 256))
-        subtitles = ", ".join(info.get("subtitles", [])) or "None listed"
-        if info.get("automatic_captions"):
-            subtitles += " (automatic captions available)"
-        self.title.setText(f"{info['title']}\n{info['channel']}  |  {duration(info)}\nSubtitles: {subtitles}")
+        for source, key in (("manual", "subtitles"), ("automatic", "automatic_captions")):
+            for language in info.get(key, []):
+                self.track.addItem(f"{source.title()} - {language}", (source, language))
+        self.track.setPlaceholderText("No subtitles available")
+        if self.track.count():
+            self.track.setCurrentIndex(0)
+        self.title.setText(f"{info['title']}\n{info['channel']}  |  {duration(info)}")
         for height in info["heights"] or [1080]:
             self.height.addItem(f"Up to {height}p", height)
         self.options()
@@ -238,7 +286,10 @@ class MediaLibrary(QWidget):
         info, cover = self.details
         audio = self.audio.isChecked()
         height = self.height.currentData() if self.video.isChecked() else None
-        self.run("Preparing download...", lambda: media.download(info, cover, audio, height, self.progress.emit),
+        track = self.track.currentData() if self.subtitles.isChecked() else None
+        previewed = self.previewed
+        self.run("Preparing download...", lambda: media.download(info, cover, audio, height, self.progress.emit,
+                                                                 track, previewed),
                  self.finished_download, tools=True)
 
     def finished_download(self, message):

@@ -1,5 +1,6 @@
 """Retain only public display fields, never signed stream URLs or request headers."""
 from pathlib import Path
+import re
 
 from karaoke_app.core.helpers import read_json, write_json
 
@@ -20,8 +21,10 @@ def extract(work: Path, video_id: str):
     info = dict(video_id=video_id, title=str(data["title"])[:500],
                 channel=str(data.get("channel") or data.get("uploader") or "")[:250],
                 duration=round(duration), heights=sorted(heights, reverse=True))
-    info["subtitles"] = sorted(data.get("subtitles") or {})[:100]
-    info["automatic_captions"] = bool(data.get("automatic_captions"))
+    for key in ("subtitles", "automatic_captions"):
+        info[key] = sorted(code for code, formats in (data.get(key) or {}).items()
+                           if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", code)
+                           and code != "live_chat" and (not formats or any(f.get("ext") == "json3" for f in formats)))
     sizes = {}
     for fmt in data.get("formats", []):
         size = fmt.get("filesize") or fmt.get("filesize_approx")

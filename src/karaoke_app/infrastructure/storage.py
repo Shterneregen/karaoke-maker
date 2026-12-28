@@ -173,7 +173,13 @@ def youtube_entries():
         image = folder / "thumbnail.img"
         if details and image.is_file() and not linked(image):
             shared.append(image)
-        for kind, filename, media in (("Audio", "metadata.json", "audio.wav"), ("Video", "video.json", "video.mp4")):
+        tracks = [("Audio", "metadata.json", "audio.wav"), ("Video", "video.json", "video.mp4")]
+        for item in sorted(folder.glob("captions.*.json")):
+            match = re.fullmatch(r"captions\.(manual|automatic)\.([a-zA-Z0-9_-]{1,40})\.json", item.name)
+            if match:
+                source, code = match.groups()
+                tracks.append((f"Subtitles ({source}, {code})", item.name, item.stem + ".txt"))
+        for kind, filename, media in tracks:
             manifest = folder / filename
             try:
                 if linked(manifest) or manifest.stat().st_size > 65536:
@@ -182,6 +188,8 @@ def youtube_entries():
                 if not isinstance(meta, dict) or meta.get("video_id") != folder.name:
                     continue
                 files = {manifest, folder / media}
+                if kind.startswith("Subtitles"):
+                    files.add(manifest.with_suffix(".srt"))
                 ext = meta.get("source_ext")
                 if kind == "Audio" and isinstance(ext, str) and ext.lower() in {
                         "wav", "opus", "mp3", "m4a", "webm", "ogg", "aac", "mp4", "flac"}:
@@ -238,7 +246,7 @@ def inventory():
 def remove_entry(entry):
     if not entry.removable:
         raise ValueError("Shared model files are read-only.")
-    media = entry.kind in ("Audio", "Video")
+    media = entry.kind in ("Audio", "Video") or entry.kind.startswith("Subtitles")
     entries = list(youtube_entries()) if media else model_entries()
     keep_info = media and any(other.folder == entry.folder and other.kind != entry.kind for other in entries)
     if entry not in entries:
