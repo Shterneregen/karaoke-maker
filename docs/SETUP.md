@@ -12,7 +12,7 @@ Settings shows the semantic version and installation mode. A `portable.json` mar
 | Processing | Set language, models, device, compute type and lyrics alignment. Model names are editable. |
 | Components | Run [diagnostics](#system-diagnostics) and open logs. Thin Portable also provides installation, repair and removal. |
 | Models | Filter models, prepare weights, choose a model for processing or switch to **Cached files and location**. |
-| Storage | Review disk usage and remove cached media or interrupted downloads. |
+| Storage | Review disk usage and remove local library copies, cached YouTube media or interrupted downloads. |
 | Advanced | Configure optional LLM cleanup and diagnostic check logging. |
 | About | View the release channel, open GitHub releases in your browser and expand **Technical information** for the Git revision and EXE build time. |
 

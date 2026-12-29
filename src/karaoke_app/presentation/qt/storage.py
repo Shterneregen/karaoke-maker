@@ -42,7 +42,7 @@ class CachePanel(QWidget):
         self.reset.setVisible(models)
         self.table = QTableWidget(0, 3)
         self.table.setMinimumHeight(240)
-        self.table.setHorizontalHeaderLabels(["Type", "Model" if models else "YouTube title", "Disk space"])
+        self.table.setHorizontalHeaderLabels(["Type", "Model" if models else "Recording", "Disk space"])
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setColumnWidth(0, 145)
@@ -84,7 +84,7 @@ class CachePanel(QWidget):
                 operation(*args)
             if models:
                 return storage.model_roots(), list(storage.model_entries())
-            return storage.space_summary(), list(storage.youtube_entries())
+            return storage.space_summary(), list(storage.library_entries())
 
         self.clear.setEnabled(False)
         self.status.setText("Updating storage...")
@@ -129,7 +129,7 @@ class CachePanel(QWidget):
         if self.models:
             self.status.setText(f"Model files: {size_text(models)}")
         else:
-            self.status.setText(f"YouTube: {size_text(media)}    |    Total listed: {size_text(sum(roots.values()) + media)}")
+            self.status.setText(f"Media: {size_text(media)}    |    Total listed: {size_text(sum(roots.values()) + media)}")
         self.update_buttons()
 
     def clear_downloads(self):
@@ -159,7 +159,8 @@ class CachePanel(QWidget):
         entry = self.entries[self.table.currentRow()]
         warning = ("Recalculation may require the original audio." if entry.kind == "Audio" else
                    "Previews may require another download." if entry.kind == "Video" else
-                   "Both TXT and SRT will be removed." if entry.kind.startswith("Subtitles") else
+                   "Saved title and cover will be removed." if entry.kind == "Metadata" else
+                   "Saved subtitle files will be removed." if entry.kind.startswith("Subtitles") else
                    "This model may download again the next time it is needed.")
         if QMessageBox.question(self, "Remove cached files",
                                 f"Permanently remove {entry.kind} / {entry.label} ({size_text(entry.size)}) "

@@ -187,6 +187,7 @@ class Library(QWidget):
         self.media_library = MediaLibrary(self.pool, lambda: not (self.jobs.active or self.export.busy
                                                                   or self.settings.maintaining()), self.sidebar)
         self.settings.open_library.clicked.connect(lambda: self.navigate(self.media_library))
+        self.media_library.diagnostics_requested.connect(self.check_media_tools)
         self.player.selected.connect(self.activate)
         self.export.selected.connect(self.activate)
         self.export.finished.connect(self.export_finished)
@@ -272,6 +273,10 @@ class Library(QWidget):
         startup = prefs.get("startup")
         if startup in ("Settings", "New Project"):
             self.navigate(self.settings if startup == "Settings" else self.generate)
+
+    def check_media_tools(self):
+        self.settings.go("Components")
+        self.navigate(self.settings)
 
     def storage_busy(self):
         self.outstanding = [job for job in self.outstanding if not job.done()]

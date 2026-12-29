@@ -68,7 +68,31 @@ durations and available thumbnails. **Update metadata** refreshes just the selec
 recording. Both actions need internet access and leave audio and video intact.
 An unavailable video keeps its previous details. **Refresh** only rescans local files.
 
+### Import local files
+
+Choose **Media Library > + Import** and select one or more files belonging to
+one recording. Leave the title blank to use the first file name. No YouTube
+link or sign-in is required. Each import creates an independent copy under
+`downloads/local`. **Open folder** reveals the prepared files. Removing a
+track from the library keeps the original file.
+
+- Audio is converted to stereo WAV. Video becomes a silent H.264 MP4.
+  Both are limited to ten minutes. Choose **Also extract audio from video**
+  to create a WAV from the clip when no separate audio file is selected.
+  Thin Portable may prompt to install FFmpeg before the first media import.
+- UTF-8 SRT retains cue times and provides a plain text copy. UTF-8 TXT stays
+  untimed. Select the subtitle track and choose **Preview subtitles** to read it.
+  Importing text alone requires no media tools.
+
 ### Download Center
+
+If full analysis fails and no details are cached, KaraokeMaker tries YouTube
+oEmbed for the public title, channel and thumbnail. The **Metadata** entry
+can be used to attach a local video. Duration, available streams and subtitle
+languages still require full analysis. **Retry analysis** requests fresh details.
+**Open in browser** opens the canonical video page. Browser sign-in does not
+transfer cookies to KaraokeMaker. **Check components** opens Settings for
+diagnostics. **Import local files** creates an independent recording.
 
 **Analyze** and **Download more** use saved metadata first. **Already saved**
 lists local tracks. Saved audio and video are disabled in the download options.

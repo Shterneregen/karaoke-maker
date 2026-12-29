@@ -177,7 +177,7 @@ class SettingsPage(QWidget):
         page.addWidget(self.cached)
         self.cached.hide()
         page = self.pages["Storage"]
-        page.addWidget(QLabel("Disk usage and YouTube cache", objectName="active"))
+        page.addWidget(QLabel("Disk usage and Media Library", objectName="active"))
         page.addWidget(self.media)
         self.open_library = QPushButton("Open Media Library")
         page.addLayout(row(self.open_library, button("Manage models", lambda: self.go("Models")),

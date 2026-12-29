@@ -1,8 +1,32 @@
 """Retain only public display fields, never signed stream URLs or request headers."""
 from pathlib import Path
 import re
+import json
+from urllib.parse import urlencode, urlsplit
+from urllib.request import urlopen
 
 from karaoke_app.core.helpers import read_json, write_json
+
+
+def oembed(url, video_id):
+    endpoint = "https://www.youtube.com/oembed?" + urlencode({"url": url, "format": "json"})
+    with urlopen(endpoint, timeout=8) as response:
+        data = json.loads(response.read(65536))
+    if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
+        raise ValueError("Missing oEmbed title.")
+    info = dict(video_id=video_id, title=data["title"][:500], channel=str(data.get("author_name") or "")[:250],
+                origin="oembed", metadata_only=True)
+    cover = b""
+    try:
+        image = urlsplit(str(data.get("thumbnail_url", "")))
+        if image.scheme == "https" and image.hostname in ("i.ytimg.com", "img.youtube.com"):
+            with urlopen(image.geturl(), timeout=6) as response:
+                body = response.read(2000001)
+                if len(body) <= 2000000:
+                    cover = body
+    except (OSError, ValueError):
+        pass
+    return info, cover
 
 
 def extract(work: Path, video_id: str):

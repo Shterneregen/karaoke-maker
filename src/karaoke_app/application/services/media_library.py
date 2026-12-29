@@ -19,17 +19,19 @@ class Recording:
 
     @property
     def url(self):
+        if self.folder.parent.name == "local":
+            return ""
         return "https://www.youtube.com/watch?v=" + self.folder.name
 
     @property
     def timestamp(self):
         return max(modified for entry in self.entries for path, _, modified, _ in entry.files
-                   if path.suffix == ".json" and path.name != "info.json") / 1e9
+                   if path.suffix == ".json" and (path.name != "info.json" or entry.kind == "Metadata")) / 1e9
 
 
 def inventory(video_id=None):
     records = {}
-    for entry in storage.youtube_entries():
+    for entry in storage.library_entries():
         folder = entry.folder
         if video_id and folder.name != video_id:
             continue
@@ -80,6 +82,10 @@ def available(record):
     return result
 
 
+class LookupFailed(ValueError):
+    pass
+
+
 def analyze(value, *, force=False):
     url = recording_url(value)
     if not force:
@@ -112,10 +118,12 @@ def analyze(value, *, force=False):
             if (work / "source.info.json").is_file():
                 return youtube_details.extract(work, video_id)
             if instrumental.requires_sign_in(error):
-                raise ValueError(instrumental.SIGN_IN_MESSAGE)
+                raise LookupFailed(instrumental.SIGN_IN_MESSAGE)
             if any(reason in error.lower() for reason in ("private video", "video unavailable")):
                 break
-    raise ValueError(f"Could not analyze video. {error}")
+    if any(token in error.lower() for token in ("timeout", "timed out", "connection", "getaddrinfo", "network")):
+        raise LookupFailed("Could not reach YouTube. Check your connection and retry.")
+    raise LookupFailed(f"Could not analyze video. {error}")
 
 
 def store(folder, info, cover):
@@ -127,9 +135,29 @@ def store(folder, info, cover):
 
 
 def refresh_one(url):
-    info, cover = analyze(url, force=True)
+    url = recording_url(url)
     record = cached_record(url)
+    try:
+        info, cover = analyze(url, force=True)
+    except LookupFailed as exc:
+        if record and record.info:
+            raise
+        checkpoint()
+        video_id = url.split("v=")[1]
+        try:
+            info, cover = youtube_details.oembed(url, video_id)
+        except (OSError, ValueError):
+            raise exc from None
+        checkpoint()
+        folder = config.APP_DIR / "downloads/youtube" / video_id
+        if folder.resolve() != folder.absolute():
+            raise ValueError("Invalid cache folder.")
+        folder.mkdir(parents=True, exist_ok=True)
+        store(folder, info, cover)
+        return dict(info, lookup_error=str(exc)), cover
     if record:
+        if any(entry.kind == "Metadata" for entry in record.entries):
+            info = dict(info, metadata_only=True)
         cover = cover or record.cover
         store(record.folder, info, cover)
     return info, cover
@@ -164,9 +192,11 @@ def import_video(url, filename):
 
 
 def cached_captions(entry):
-    if not entry.kind.startswith("Subtitles") or entry not in storage.youtube_entries():
+    if not entry.kind.startswith("Subtitles") or entry not in storage.library_entries():
         raise ValueError("Refresh the library and select a subtitle track.")
     files = {path.suffix: path for path, size, *_ in entry.files if size <= 8000000}
+    if ".txt" in files and ".srt" not in files and entry.folder.parent.name == "local":
+        return files[".txt"].read_text(encoding="utf-8"), None
     if not {".txt", ".srt"} <= files.keys():
         raise ValueError("Missing or oversized subtitles. Download the track again.")
     return files[".txt"].read_text(encoding="utf-8"), files[".srt"].read_text(encoding="utf-8")

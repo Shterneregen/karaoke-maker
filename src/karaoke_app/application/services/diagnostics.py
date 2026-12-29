@@ -98,7 +98,8 @@ def runtime_checks(label, kind, data):
         missing = [key for key in ("yt_dlp", "librosa") if key not in packages]
         yield Check("YouTube / sync", "Missing" if missing else "OK",
                     f"Install requirements_instrumental.txt in CPU. Missing {', '.join(missing)}."
-                    if missing else "yt-dlp and librosa available")
+                    if missing else f"yt-dlp {packages['yt_dlp']} | librosa {packages['librosa']} | "
+                    f"JavaScript: {data.get('javascript') or 'Install Deno or Node.js for full YouTube support.'}")
     if kind == "cuda" or data["cuda"]:
         if data["cuda"]:
             detail = f"{data.get('gpu', 'GPU')}   |   CUDA {data.get('cuda_build')}"

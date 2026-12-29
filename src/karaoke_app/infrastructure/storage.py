@@ -162,11 +162,20 @@ def youtube_info(folder):
 
 
 def youtube_entries():
-    root = config.CONFIG_PATH.parent / "downloads/youtube"
+    yield from media_entries("youtube", r"[a-zA-Z0-9_-]{11}")
+
+
+def library_entries():
+    yield from youtube_entries()
+    yield from media_entries("local", r"[a-f0-9]{32}")
+
+
+def media_entries(group, pattern):
+    root = config.CONFIG_PATH.parent / "downloads" / group
     if not root.is_dir() or root.resolve() != root.absolute():
         return
     for folder in root.iterdir():
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", folder.name) or linked(folder) or not folder.is_dir():
+        if not re.fullmatch(pattern, folder.name) or linked(folder) or not folder.is_dir():
             continue
         details = youtube_info(folder)
         shared = [folder / "info.json"] if details else []
@@ -175,7 +184,7 @@ def youtube_entries():
             shared.append(image)
         tracks = [("Audio", "metadata.json", "audio.wav"), ("Video", "video.json", "video.mp4")]
         for item in sorted(folder.glob("captions.*.json")):
-            match = re.fullmatch(r"captions\.(manual|automatic)\.([a-zA-Z0-9_-]{1,40})\.json", item.name)
+            match = re.fullmatch(r"captions\.(manual|automatic|local)\.([a-zA-Z0-9_-]{1,40})\.json", item.name)
             if match:
                 source, code = match.groups()
                 tracks.append((f"Subtitles ({source}, {code})", item.name, item.stem + ".txt"))
@@ -200,6 +209,8 @@ def youtube_entries():
                 yield entry
             except (OSError, ValueError):
                 continue
+        if shared and group == "youtube" and details.get("metadata_only"):
+            yield snapshot("Metadata", details["title"], folder, shared)
 
 
 def hub_files(folder):
@@ -240,14 +251,14 @@ def model_entries():
 
 
 def inventory():
-    return [*youtube_entries(), *model_entries()]
+    return [*library_entries(), *model_entries()]
 
 
 def remove_entry(entry):
     if not entry.removable:
         raise ValueError("Shared model files are read-only.")
-    media = entry.kind in ("Audio", "Video") or entry.kind.startswith("Subtitles")
-    entries = list(youtube_entries()) if media else model_entries()
+    media = entry.kind in ("Audio", "Video", "Metadata") or entry.kind.startswith("Subtitles")
+    entries = list(library_entries()) if media else model_entries()
     keep_info = media and any(other.folder == entry.folder and other.kind != entry.kind for other in entries)
     if entry not in entries:
         raise ValueError("Storage changed. Refresh and select the entry again.")

@@ -8,6 +8,7 @@ from karaoke_app.application.services import media_library as media
 from karaoke_app.core import config
 from karaoke_app.infrastructure import storage
 from karaoke_app.infrastructure.media import instrumental, video
+from karaoke_app.infrastructure.media import local_import, youtube_details
 
 
 class MediaLibraryTests(unittest.TestCase):
@@ -149,6 +150,56 @@ class MediaLibraryTests(unittest.TestCase):
         self.assertEqual(clip.read_bytes(), b"converted")
         self.assertEqual(source.read_bytes(), b"original")
         self.assertEqual(media.available(media.cached_record(self.url)), ["Audio", "Video"])
+
+    def test_oembed_fallback_and_upgrade(self):
+        from io import BytesIO
+        response = dict(title="Public title", author_name="Channel", thumbnail_url="https://i.ytimg.com/test.jpg")
+        with patch.object(media, "analyze", side_effect=media.LookupFailed("Sign in")), \
+                patch.object(youtube_details, "urlopen", side_effect=[
+                    BytesIO(json.dumps(response).encode()), BytesIO(b"image")]):
+            info, image = media.refresh_one(self.url)
+        self.assertEqual(info["origin"], "oembed")
+        self.assertEqual(image, b"image")
+        record, = media.inventory()
+        self.assertEqual(record.info["title"], "Public title")
+        self.assertGreater(record.timestamp, 0)
+        self.assertNotIn("lookup_error", record.info)
+        with patch.object(instrumental, "_run", self.tool):
+            media.refresh_one(self.url)
+        record, = media.inventory()
+        self.assertEqual(record.info["title"], "A song")
+        storage.remove_entry(record.entries[0])
+        self.assertEqual(media.inventory(), [])
+
+    def test_local_import_and_cleanup(self):
+        source = self.folder / "sample.srt"
+        source.write_text("1\n00:00:00,000 --> 00:00:01,000\nRepeat\nRepeat")
+        clip = self.folder / "movie.mp4"
+        clip.write_bytes(b"video")
+        with patch.object(video, "_probe", return_value=2), patch.object(video, "_run", self.tool), \
+                patch.object(instrumental, "_run", self.tool):
+            local_import.create("Local", "", clip, source, True, lambda _: None)
+        record, = media.inventory()
+        self.assertFalse(record.url)
+        self.assertEqual(record.info["title"], "Local")
+        self.assertEqual(len(record.entries), 3)
+        self.assertEqual(media.cached_captions(record.entries[-1])[0], "Repeat\nRepeat\n")
+        while media.inventory():
+            storage.remove_entry(media.inventory()[0].entries[0])
+        self.assertTrue(source.is_file())
+        self.assertEqual(clip.read_bytes(), b"video")
+
+    def test_local_txt_and_invalid_srt(self):
+        source = self.folder / "words.txt"
+        source.write_text("One\nTwo")
+        local_import.create("", "", "", source, False, lambda _: None)
+        record, = media.inventory()
+        self.assertEqual(media.cached_captions(record.entries[0]), ("One\nTwo\n", None))
+        invalid = source.with_suffix(".srt")
+        invalid.write_text("Missing timestamps")
+        with self.assertRaises(ValueError):
+            local_import.create("", "", "", invalid, False, lambda _: None)
+        self.assertEqual(len(media.inventory()), 1)
 
     def test_analysis_retries_without_cover(self):
         def probe(cmd, log, cwd):

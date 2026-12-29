@@ -1,17 +1,19 @@
 """Local YouTube library and single-recording downloads."""
 from datetime import datetime
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtWidgets import QFormLayout
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
                                QMessageBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from karaoke_app.application.services import media_library as media
 from karaoke_app.core import config
 from karaoke_app.infrastructure import components, storage
+from karaoke_app.infrastructure.media import local_import
 from karaoke_app.infrastructure.media.generation_job import GenerationJob
 from .components import ensure_tools
-from .forms import button, check, combo, open_local, row, style_tabs
+from .forms import FileField, button, check, combo, open_local, row, style_tabs
 from .storage import size_text
 
 
@@ -31,6 +33,7 @@ def thumbnail(data, width):
 
 class MediaLibrary(QWidget):
     progress = Signal(str)
+    diagnostics_requested = Signal()
 
     def __init__(self, pool, allowed, sidebar):
         super().__init__()
@@ -41,7 +44,8 @@ class MediaLibrary(QWidget):
         self.timer.timeout.connect(self.poll)
         layout = QVBoxLayout(self)
         new = button("+ Download", self.open_center, True)
-        header = row(QLabel("Media Library", objectName="title"), new)
+        self.add_local = button("+ Import", self.import_files)
+        header = row(QLabel("Media Library", objectName="title"), self.add_local, new)
         header.setStretch(0, 1)
         layout.addLayout(header)
         self.tabs = QTabWidget()
@@ -60,6 +64,38 @@ class MediaLibrary(QWidget):
         footer = row(self.status, self.cancel)
         footer.setStretch(0, 1)
         layout.addLayout(footer)
+
+    def import_files(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Import local files")
+        dialog.resize(640, 320)
+        form = QFormLayout(dialog)
+        form.addRow(QLabel("Choose one or more files for one recording. Originals stay in place."))
+        title = QLineEdit(placeholderText="Use the file name")
+        audio = FileField("Optional audio track")
+        video = FileField("Optional video", "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")
+        subtitles = FileField("Optional UTF-8 subtitles", "Subtitles (*.srt *.txt)")
+        extract = check("Also extract audio from video", False)
+        submit = button("Import", dialog.accept, True)
+
+        def update():
+            extract.setEnabled(bool(video.value() and not audio.value()))
+            submit.setEnabled(bool(audio.value() or video.value() or subtitles.value()))
+
+        for field in (audio, video, subtitles):
+            field.edit.textChanged.connect(update)
+        update()
+        form.addRow("Title", title)
+        form.addRow("Audio", audio)
+        form.addRow("Video", video)
+        form.addRow("", extract)
+        form.addRow("Subtitles", subtitles)
+        form.addRow(QLabel("Audio and video up to 10 minutes. Video is saved as a silent MP4."))
+        form.addRow(row(button("Cancel", dialog.reject), submit))
+        if dialog.exec():
+            args = (title.text(), audio.value(), video.value(), subtitles.value(), extract.isChecked())
+            self.run("Importing files...", lambda: local_import.create(*args, self.progress.emit),
+                     self.finished_download, tools=bool(args[1] or args[2]), media_only=True)
 
     def open_center(self):
         if not self.job:
@@ -88,10 +124,10 @@ class MediaLibrary(QWidget):
             self.table.setColumnWidth(i, width)
         layout.addWidget(self.table)
         self.actions = QWidget()
-        actions = row(button("Open folder", lambda: open_local(self, self.current().folder)),
-                      button("Copy link", lambda: QApplication.clipboard().setText(self.current().url)),
-                      button("Update metadata", lambda: self.update_records([self.current()])),
-                      button("Download more", self.more))
+        self.online_actions = [button("Copy link", lambda: QApplication.clipboard().setText(self.current().url)),
+                               button("Update metadata", lambda: self.update_records([self.current()])),
+                               button("Download more", self.more)]
+        actions = row(button("Open folder", lambda: open_local(self, self.current().folder)), *self.online_actions)
         self.remove = combo([])
         self.cached_preview = button("Preview subtitles", self.open_cached)
         self.remove.currentTextChanged.connect(lambda text: self.cached_preview.setEnabled(text.startswith("Subtitles")))
@@ -112,6 +148,8 @@ class MediaLibrary(QWidget):
         selected = bool(self.table.selectedItems())
         self.actions.setEnabled(selected)
         if selected:
+            for action in self.online_actions:
+                action.setEnabled(bool(self.current().url))
             self.remove.addItems([entry.kind for entry in self.current().entries])
 
     def render(self):
@@ -138,7 +176,8 @@ class MediaLibrary(QWidget):
                     item.setIcon(QIcon(thumbnail(record.cover, 96)))
                 item.setToolTip(title + "\n" + record.url)
                 self.table.setItem(index, col, item)
-        self.update_all.setEnabled(any(not r.info or not r.cover for r in self.records))
+        self.update_all.setEnabled(any(r.url and (not r.info or not r.cover or r.info.get("origin") == "oembed")
+                                       for r in self.records))
         if self.visible_records:
             self.table.selectRow(0)
         self.selection()
@@ -162,6 +201,12 @@ class MediaLibrary(QWidget):
         self.analysis_error.setTextFormat(Qt.PlainText)
         self.analysis_error.setStyleSheet("color: #ffaba9; padding: 4px")
         layout.addWidget(self.analysis_error)
+        self.recovery = QWidget()
+        self.browser_button = button("Open in browser", self.open_watch)
+        self.recovery.setLayout(row(button("Retry analysis", lambda: self.analyze(force=True)), self.browser_button,
+                                    button("Import local files", self.import_files),
+                                    button("Check components", self.diagnostics_requested.emit)))
+        layout.addWidget(self.recovery)
         self.image = QLabel()
         self.title = QLabel(wordWrap=True)
         self.title.setTextFormat(Qt.PlainText)
@@ -189,12 +234,23 @@ class MediaLibrary(QWidget):
         self.audio.toggled.connect(self.options)
         self.reset()
 
+    def open_watch(self):
+        url = media.recording_url(self.link.text())
+        QDesktopServices.openUrl(QUrl(url))
+
     def show_analysis_error(self, message):
         self.analysis_error.setText(message)
         self.analysis_error.show()
+        try:
+            media.recording_url(self.link.text())
+            self.browser_button.setEnabled(True)
+        except ValueError:
+            self.browser_button.setEnabled(False)
+        self.recovery.show()
         self.status.clear()
 
     def reset(self):
+        self.recovery.hide()
         self.analysis_error.hide()
         self.saved_files.clear()
         self.import_button.setEnabled(False)
@@ -217,7 +273,7 @@ class MediaLibrary(QWidget):
         self.subtitles.setEnabled(available)
         self.preview_button.setEnabled(available)
         selected = self.audio.isChecked() or self.video.isChecked() or (available and self.subtitles.isChecked())
-        self.download.setEnabled(bool(self.details and selected))
+        self.download.setEnabled(bool(self.details and selected and self.details[0].get("origin") != "oembed"))
         self.estimate.clear()
         if self.details and selected:
             sizes = self.details[0].get("sizes", {})
@@ -236,6 +292,8 @@ class MediaLibrary(QWidget):
         tabs = QTabWidget()
         style_tabs(tabs)
         for label, content in zip(("TXT", "SRT"), result):
+            if content is None:
+                continue
             view = QPlainTextEdit(readOnly=True)
             view.setPlainText(content)
             tabs.addTab(view, label)
@@ -299,12 +357,26 @@ class MediaLibrary(QWidget):
                     control.setChecked(False)
             if record and record.info:
                 self.analyzed((record.info, record.cover))
-                self.status.setText("Using cached metadata. Refresh metadata checks YouTube.")
+                if record.info.get("origin") != "oembed":
+                    self.status.setText("Using cached metadata. Refresh metadata checks YouTube.")
                 if not force:
                     return
-            self.run("Checking YouTube...", lambda: media.refresh_one(url), self.analyzed, tools=True)
+            self.recovery.hide()
+            self.analysis_error.hide()
+            self.run("Checking YouTube...", lambda: (media.refresh_one(url), media.inventory()),
+                     self.online_result, tools=True)
 
         self.run("Checking local files...", lambda: media.cached_record(url), loaded)
+
+    def online_result(self, result):
+        details, self.records = result
+        self.render()
+        self.record = next((r for r in self.records if r.folder.name == details[0]["video_id"]), None)
+        files = media.available(self.record)
+        self.import_button.setEnabled(bool(self.record) and "Video" not in files)
+        self.audio.setEnabled("Audio" not in files)
+        self.video.setEnabled("Video" not in files)
+        self.analyzed(details)
 
     def analyzed(self, result):
         info, cover = self.details = result
@@ -323,6 +395,13 @@ class MediaLibrary(QWidget):
         if self.track.count():
             self.track.setCurrentIndex(0)
         self.title.setText(f"{info['title']}\n{info.get('channel', '')}  |  {duration(info)}")
+        if info.get("origin") == "oembed":
+            self.audio.setEnabled(False)
+            self.video.setEnabled(False)
+            self.options()
+            reason = info.get("lookup_error", "Full analysis unavailable.")
+            self.show_analysis_error(f"{reason} Only public details are available via YouTube oEmbed.")
+            return
         for height in info.get("heights") or [1080]:
             self.height.addItem(f"Up to {height}p", height)
         self.options()
@@ -346,7 +425,8 @@ class MediaLibrary(QWidget):
         self.scan(message)
 
     def update_missing(self):
-        self.update_records([r for r in self.records if not r.info or not r.cover])
+        self.update_records([r for r in self.records if r.url and
+                             (not r.info or not r.cover or r.info.get("origin") == "oembed")])
 
     def update_records(self, records):
         self.run("Updating metadata...", lambda: media.refresh(records, self.progress.emit), self.scan, tools=True)
@@ -382,6 +462,7 @@ class MediaLibrary(QWidget):
         if tools and not ensure_tools(self, packages):
             return
         self.status.setText(message)
+        self.add_local.setEnabled(False)
         self.tabs.setEnabled(False)
         self.sidebar.setEnabled(local)
         self.cancel.setVisible(tools)
@@ -409,6 +490,7 @@ class MediaLibrary(QWidget):
         self.timer.stop()
         job, self.job = self.job, None
         self.sidebar.setEnabled(True)
+        self.add_local.setEnabled(True)
         self.tabs.setEnabled(True)
         self.cancel.hide()
         try:
@@ -416,10 +498,13 @@ class MediaLibrary(QWidget):
         except Exception as exc:
             if self.control.cancelled.is_set():
                 self.scan("Cancelled. Completed downloads were kept.")
-            elif self.done == self.analyzed:
+            elif self.done == self.online_result:
                 self.show_analysis_error(str(exc))
             elif self.done == self.finished_download:
-                self.scan(str(exc))
+                if self.tabs.currentIndex() == 1:
+                    self.show_analysis_error(str(exc))
+                else:
+                    self.status.setText(str(exc))
             else:
                 self.status.setText(str(exc))
         else:
