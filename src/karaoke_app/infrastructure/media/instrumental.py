@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from typing import Callable
 
-from karaoke_app.infrastructure import components
+from karaoke_app.infrastructure import components, youtube_tools
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
@@ -61,11 +61,12 @@ def requires_sign_in(line):
 
 
 def _youtube_command(python: Path, *, analyze=False, thumbnail=True):
-    launcher = [python, "-m", "yt_dlp"]
+    launcher = youtube_tools.launcher(python)
+    engine, path = youtube_tools.javascript()
     if components.config.PORTABLE:
-        launcher = [components.YTDLP.folder / "yt-dlp.exe", "--no-cache-dir",
-                    "--js-runtimes", f"deno:{components.DENO.folder / 'deno.exe'}",
-                    "--ffmpeg-location", components.MEDIA.folder]
+        launcher.extend(["--no-cache-dir", "--ffmpeg-location", components.MEDIA.folder])
+    if engine:
+        launcher.extend(["--js-runtimes", f"{engine}:{path}"])
     cmd = [*launcher, "--ignore-config", "--no-playlist", "--no-progress",
            "--socket-timeout", "20", "--retries", "2",
            "--write-info-json", "-o", "infojson:source.%(ext)s",
@@ -286,7 +287,8 @@ def generate_alternative(reference: str, instrumental: str | None, cfg: AppConfi
 
     python = components.audio_runtime(get_app_dir())
     online = "://" in reference or "://" in (instrumental or "")
-    needs_cpu = (instrumental is not None and synchronize) or (not components.config.PORTABLE and online)
+    needs_cpu = (instrumental is not None and synchronize) or (
+        not components.config.PORTABLE and online and not youtube_tools.updated())
     if (needs_cpu and not python.is_file()) or not components.has_tool("ffmpeg"):
         raise PipelineError("Install the CPU runtime and add FFmpeg to PATH.")
     # A named job stages its own source so transcription cannot pick up an unrelated sidecar.

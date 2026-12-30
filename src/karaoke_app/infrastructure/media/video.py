@@ -102,7 +102,8 @@ def cached_video(value: str, log, *, height=1080) -> Path:
         log(f"Using cached video: {video_id}")
         return clip
     python = components.runtime(root, "cpu")
-    if not components.config.PORTABLE and not python.is_file():
+    from .. import youtube_tools
+    if not components.config.PORTABLE and not python.is_file() and not youtube_tools.updated():
         raise PipelineError("Install the CPU runtime with yt-dlp or select a local clip.")
     with TemporaryDirectory(dir=folder) as temp:
         work = Path(temp)

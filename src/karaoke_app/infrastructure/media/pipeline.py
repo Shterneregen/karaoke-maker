@@ -41,6 +41,13 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
     """Run a command and stream its output and errors to the log."""
 
     cmd = [str(x) for x in cmd]
+    if "yt_dlp" in cmd or Path(cmd[0]).name == "yt-dlp.exe":
+        from .. import youtube_tools
+        return youtube_tools.run(_run_process, cmd, log, cwd)
+    return _run_process(cmd, log, cwd)
+
+
+def _run_process(cmd, log, cwd):
     log('$ ' + ' '.join(cmd))
     env = os.environ.copy()
     if components.config.PORTABLE:

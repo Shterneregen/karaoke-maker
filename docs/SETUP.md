@@ -90,6 +90,16 @@ For an existing installation, update the desktop dependencies from the project r
 .\runtimes\app_env\Scripts\python.exe -m pip install -r requirements_app.txt
 ```
 
+## YouTube tools
+
+Open **Settings → Components → YouTube** in either installation mode.
+
+1. Select **Check YouTube** to check the active yt-dlp version, Deno or Node.js, FFmpeg and FFprobe. This contacts YouTube for a connectivity check and GitHub for the latest stable release. It sends no recording URL.
+2. If an update is available, choose **Update yt-dlp** and confirm the version and download size. KaraokeMaker checks the size, SHA-256 digest and reported version before replacing the app-local copy in `tools/youtube-update`. The original CPU package or portable fallback stays in place. The update takes effect on the next request.
+3. Return to Download Center and select **Retry analysis**. YouTube can still require sign-in for a specific request even when connectivity works. Use **Import local files** if you have a local copy.
+
+**Request and error log** shows up to 30 recent events, newest first. The last yt-dlp request appears separately. Cached lookups and public oEmbed results leave that status unchanged. Turn off **Save diagnostic results to the local log** in **Advanced** to stop recording new YouTube events.
+
 ## System diagnostics
 
 Open **Settings > Components**. The first visit runs diagnostics. Choose **Run diagnostics** to refresh the report. Missing alignment weights for unselected languages appear as **Optional** with automatic language detection. The checks run in the background using the values currently shown in the audio settings. You can try different settings without saving them. Run the checks again after editing those fields.

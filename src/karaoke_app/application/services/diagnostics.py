@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from threading import Event
 
 from karaoke_app.core import config
-from karaoke_app.infrastructure.components import YOUTUBE
+from karaoke_app.infrastructure.components import YOUTUBE, YTDLP
+from karaoke_app.infrastructure import youtube_tools
 from karaoke_app.infrastructure.media.diagnostics import check_runtime, check_tool
 from karaoke_app.infrastructure.media.pipeline import CTC_LANGUAGES, preferred_runtime
 
@@ -75,6 +76,9 @@ class Diagnostics:
                 rows = [Check(r.name, "Optional", "CUDA processing includes CPU audio tools.")
                         if r.name == "CPU runtime" and r.status == "Missing" else r for r in rows]
             for package in YOUTUBE:
+                if package is YTDLP and youtube_tools.updated():
+                    rows.append(Check("yt-dlp", "OK", "App update installed"))
+                    continue
                 ready = package.ready()
                 rows.append(Check(package.title, "OK" if ready else "Missing",
                                   "Installed" if ready else "Install in Settings > Components."))
@@ -95,6 +99,9 @@ def runtime_checks(label, kind, data):
         details.append(hint + ", ".join(failed))
     yield Check(label, "Error" if failed else "OK", "   |   ".join(details))
     if kind == "cpu" and not config.PORTABLE:
+        packages = dict(packages)
+        if youtube_tools.updated():
+            packages["yt_dlp"] = "app update"
         missing = [key for key in ("yt_dlp", "librosa") if key not in packages]
         yield Check("YouTube / sync", "Missing" if missing else "OK",
                     f"Install requirements_instrumental.txt in CPU. Missing {', '.join(missing)}."

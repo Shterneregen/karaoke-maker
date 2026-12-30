@@ -280,7 +280,7 @@ class Library(QWidget):
 
     def storage_busy(self):
         self.outstanding = [job for job in self.outstanding if not job.done()]
-        return bool(self.jobs.active or self.export.busy or self.copy_job or self.outstanding
+        return bool(self.jobs.active or self.export.busy or self.copy_job or self.outstanding or self.media_library.job
                     or any(not job.done() for job in self.covers.values()))
 
     def toggle_sidebar(self):

@@ -115,7 +115,7 @@ See the [README](../README.md) for setup and usage.
 - [x] Import local audio, silent video and TXT or SRT subtitles as independent library recordings, with optional audio extraction.
 - [x] Fall back to YouTube oEmbed for public details when full analysis fails. Keep existing cached details available.
 - [x] Offer retry, browser, local import and component checks after YouTube errors. Report yt-dlp version and JavaScript runtime availability.
-
+- [x] Add [YouTube tools](SETUP.md#youtube-tools) to Settings → Components in both modes. Check connectivity and stable releases, verify app-local yt-dlp updates and display the last request and error history.
 - [x] Save YouTube titles, channels, duration and available thumbnails. Refresh metadata for older cache entries without downloading media again.
 - [x] Add an offline [Media Library](CREATING.md#media-library) with grouped recordings, search, filters and selective file removal.
 - [x] Add Download Center for single-link analysis, audio and silent video downloads, resolution limits and cancellation.

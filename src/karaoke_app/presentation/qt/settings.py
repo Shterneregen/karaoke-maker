@@ -16,6 +16,7 @@ from .components import ComponentManager, ModelManager
 from .diagnostic_table import DiagnosticTable
 from .forms import style_tabs, FileField, button, check, combo, open_local, row, section
 from .storage import CachePanel
+from .youtube import YouTubePanel
 
 
 REPOSITORY = "https://github.com/Shterneregen/karaoke-maker"
@@ -144,6 +145,8 @@ class SettingsPage(QWidget):
 
     def make_components(self):
         page = self.pages["Components"]
+        self.youtube = YouTubePanel(self)
+        page.addWidget(self.youtube)
         self.run_checks = button("Run diagnostics", self.start_diagnostics, True)
         self.summary = QLabel("Check the current processing settings without downloading models.", wordWrap=True)
         self.summary.setTextFormat(Qt.PlainText)
@@ -237,6 +240,7 @@ class SettingsPage(QWidget):
         if not self.isVisible():
             return
         if title == "Components":
+            self.youtube.refresh()
             if config.PORTABLE:
                 self.components.refresh()
             if self.checked is None and not self.diagnostic_job:
@@ -275,7 +279,7 @@ class SettingsPage(QWidget):
         self.go("Processing")
 
     def maintaining(self):
-        return any(panel.job and panel.mutating for panel in (self.cached, self.media))
+        return self.youtube.updating or any(panel.job and panel.mutating for panel in (self.cached, self.media))
 
     def allowed(self):
         if self.diagnostic_job or self.storage_busy() or self.maintaining():
@@ -402,7 +406,7 @@ class SettingsPage(QWidget):
 
     def can_leave(self):
         if self.maintaining():
-            self.status.setText("Wait for storage changes to finish.")
+            self.status.setText("Wait for component or storage changes to finish.")
             return False
         if not self.dirty:
             return True

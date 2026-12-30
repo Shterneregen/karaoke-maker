@@ -92,7 +92,8 @@ can be used to attach a local video. Duration, available streams and subtitle
 languages still require full analysis. **Retry analysis** requests fresh details.
 **Open in browser** opens the canonical video page. Browser sign-in does not
 transfer cookies to KaraokeMaker. **Check components** opens Settings for
-diagnostics. **Import local files** creates an independent recording.
+[YouTube checks, updates and error history](SETUP.md#youtube-tools).
+**Import local files** creates an independent recording.
 
 **Analyze** and **Download more** use saved metadata first. **Already saved**
 lists local tracks. Saved audio and video are disabled in the download options.

@@ -105,7 +105,9 @@ class InstallDialog(QDialog):
 def ensure_tools(parent, packages, *, manual=False):
     if not components.config.PORTABLE:
         return True
-    missing = [p for p in packages if manual or (not p.ready() and not (p is CPU and CUDA.ready()))]
+    from karaoke_app.infrastructure import youtube_tools
+    missing = [p for p in packages if manual or (not p.ready() and not (p is CPU and CUDA.ready())
+                                                and not (p is components.YTDLP and youtube_tools.updated()))]
     if not missing:
         return True
     names = "\n".join(p.title for p in missing)
@@ -156,7 +158,7 @@ class ComponentManager(QWidget):
             discard.clicked.connect(lambda checked=False, item=pkg: self.remove(item, downloads_only=True))
             self.discards[pkg] = discard
             self.sizes[pkg] = (QLabel(), QLabel())
-            title = QLabel(pkg.title, wordWrap=True)
+            title = QLabel(pkg.title + (" (fallback)" if pkg is components.YTDLP else ""), wordWrap=True)
             grid.addWidget(title, row, 0, 1, 4)
             grid.addWidget(state, row, 4, 1, 2)
             widgets = (QLabel(f"Download\n{size_text(pkg.size)}"), *self.sizes[pkg], install, remove, discard)

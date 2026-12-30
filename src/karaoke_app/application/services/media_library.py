@@ -49,8 +49,9 @@ def inventory(video_id=None):
 
 
 def runtime():
+    from karaoke_app.infrastructure import youtube_tools
     python = components.runtime(config.APP_DIR, "cpu")
-    if not config.PORTABLE and not python.is_file():
+    if not config.PORTABLE and not python.is_file() and not youtube_tools.updated():
         raise ValueError("Install the CPU runtime with yt-dlp first.")
     return python
 

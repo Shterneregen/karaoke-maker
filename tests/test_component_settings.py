@@ -51,6 +51,17 @@ class ComponentSettingsTests(unittest.TestCase):
                 self.assertFalse(page.findChildren(QDialog))
                 buttons = [b.text() for b in page.findChildren(QPushButton)]
                 self.assertEqual(buttons.count("Run diagnostics"), 1)
+                self.assertEqual(buttons.count("Check YouTube"), 1)
+                panel = page.youtube
+                self.assertFalse(panel.update_button.isEnabled())
+                with patch("karaoke_app.infrastructure.youtube_tools.check", return_value=("available", Mock())):
+                    panel.check_button.click()
+                    panel.task.result(timeout=5)
+                    panel.poll()
+                    self.assertTrue(panel.update_button.isEnabled())
+                    self.assertEqual(panel.report.text(), "available")
+                    panel.log_task.result(timeout=5)
+                    panel.poll()
                 self.assertEqual(len(page.components.rows), 5 if portable else 0)
                 diagnostics.return_value.pending.return_value = []
                 diagnostics.return_value.options = page.options()

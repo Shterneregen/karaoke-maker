@@ -14,6 +14,9 @@ class YouTubeKaraokeTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        app_dir = patch.object(media.components.config, "APP_DIR", self.root)
+        app_dir.start()
+        self.addCleanup(app_dir.stop)
         self.cfg = AppConfig(output_dir=str(self.root / "output"), language="ru")
         self.lyrics = self.root / "Song.txt"
         self.lyrics.write_text("Test", encoding="utf-8-sig")
