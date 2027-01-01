@@ -59,6 +59,50 @@ class WorkflowTests(unittest.TestCase):
                 self.fail("Background job did not finish")
             time.sleep(.01)
 
+    def test_drop_subtitles_on_cached_record_during_pause(self):
+        from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl
+        from PySide6.QtGui import QDragEnterEvent, QDropEvent
+        from PySide6.QtWidgets import QDialog
+        from karaoke_app.application.services import media_library as media
+        from karaoke_app.infrastructure import youtube_tools
+
+        folder = self.root / "downloads/youtube/abcdefghijk"
+        folder.mkdir(parents=True)
+        write_json(folder / "info.json", dict(video_id=folder.name, title="Example",
+                                               origin="oembed", metadata_only=True))
+        source = self.root / "local.txt"
+        source.write_text("Test")
+        page = self.lib.media_library
+        with (patch.object(media.config, "APP_DIR", self.root),
+              patch.object(youtube_tools, "pause", youtube_tools.RequestPause()),
+              patch.object(youtube_tools, "monotonic", return_value=100) as clock,
+              patch.object(media, "refresh_one") as remote):
+            youtube_tools.pause.start("Bot verification required", 900)
+            self.lib.nav[page].click()
+            self.wait(lambda: page.job)
+            page.tabs.setCurrentIndex(1)
+            page.link.setText("https://youtu.be/abcdefghijk")
+            page.analyze()
+            self.wait(lambda: page.job)
+            self.assertIn("15:00", page.pause_label.text())
+            self.assertFalse(page.retry_button.isEnabled())
+            self.assertTrue(page.import_button.isEnabled())
+            self.assertEqual(page.record.folder, folder)
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(str(source))])
+            args = (QPoint(80, 80), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+            enter = QDragEnterEvent(*args)
+            self.app.sendEvent(page, enter)
+            self.assertTrue(enter.isAccepted())
+            with patch.object(QDialog, "exec", return_value=QDialog.Accepted):
+                self.app.sendEvent(page, QDropEvent(*args))
+            self.wait(lambda: page.job)
+            self.assertEqual((folder / "captions.local.und.txt").read_text(), "Test\n")
+            clock.return_value += 900
+            page.update_pause()
+            self.assertTrue(page.retry_button.isEnabled())
+            remote.assert_not_called()
+
     def test_media_library(self):
         from karaoke_app.application.services import media_library as media
         from karaoke_app.infrastructure import youtube_tools

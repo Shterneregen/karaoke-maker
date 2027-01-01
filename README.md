@@ -6,7 +6,7 @@ Turn a local recording or YouTube video into karaoke with synchronized, word-by-
 
 Open [Settings](docs/SETUP.md#installation-mode-and-build-version) to configure processing, check components, manage models and review disk usage. The header shows the version and installation mode.
 
-[Download Center](docs/CREATING.md#download-center) checks JavaScript compatibility and offers to install Deno when needed. Open [Settings → Components → YouTube](docs/SETUP.md#youtube-tools) to update Deno or yt-dlp, check connectivity and review errors.
+[Download Center](docs/CREATING.md#download-center) checks JavaScript compatibility and offers to install Deno when needed. If YouTube requests verification, use **Check network** or [drop local files onto a recording](docs/CREATING.md#attach-files-to-a-youtube-recording) while requests are paused. Open [Settings → Components → YouTube](docs/SETUP.md#youtube-tools) to update Deno or yt-dlp and review errors.
 
 **Thin Portable preview** — Extract [KaraokeMaker-Portable.zip](docs/SETUP.md#thin-portable-preview) to a writable folder on Windows 11 x64 and run `KaraokeMaker.exe`. Create a project to install the portable CPU runtime on demand. For GPU acceleration, install **NVIDIA CUDA 12.8** from **Settings → Components**. Use [Components](docs/SETUP.md#components) to resume downloads, check disk usage, repair or remove components. No system Python, Git or FFmpeg setup is required.
 

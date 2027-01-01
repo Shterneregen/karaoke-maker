@@ -241,7 +241,8 @@ class MediaLibraryTests(unittest.TestCase):
                 log("ERROR: [youtube] " + error + " https://example.com/?token=secret")
                 raise pipeline.PipelineError("private command")
 
-            with self.subTest(error=error), patch.object(pipeline, "_run_process", fail):
+            with (self.subTest(error=error), patch.object(pipeline, "_run_process", fail),
+                  patch.object(youtube_tools, "pause", youtube_tools.RequestPause())):
                 with self.assertRaisesRegex(media.LookupFailed, category) as result:
                     media.analyze(self.url)
                 last, history = youtube_tools.history()
@@ -249,6 +250,48 @@ class MediaLibraryTests(unittest.TestCase):
                 self.assertIn(advice, last)
                 self.assertNotIn("secret", history)
                 self.assertNotIn("private command", history)
+
+    def test_attach_tracks_to_public_details_without_network(self):
+        info = dict(video_id=self.folder.name, title="Example", origin="oembed", metadata_only=True)
+        media.store(self.folder, info, b"")
+        clip = self.folder.parent / "test.mp4"
+        audio = self.folder.parent / "test.wav"
+        text = self.folder.parent / "test.txt"
+        for path in (clip, audio, text):
+            path.write_bytes(b"Test")
+        tracks = local_import.dropped_files([clip, text, audio])
+        with (patch.object(video, "_probe", return_value=20), patch.object(video, "_run", self.tool),
+              patch.object(instrumental, "_run", self.tool)):
+            media.attach(self.url, tracks["audio"], tracks["video"], tracks["subtitles"], False, lambda _: None)
+            record = media.cached_record(self.url)
+            self.assertEqual(record.info["title"], "Example")
+            self.assertEqual(media.available(record), ["Audio", "Video", "Subtitles (local, und)"])
+            self.assertEqual(media.cached_captions(record.entries[-1]), ("Test\n", None))
+            self.assertEqual(video.cached_video(self.url, lambda _: None), self.folder / "video.mp4")
+            self.assertEqual(instrumental._cached_audio(record.url, media.runtime(), lambda _: None),
+                             self.folder / "audio.wav")
+        self.assertFalse(self.commands)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            media.attach(self.url, "", "", text, False, lambda _: None)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            local_import.dropped_files([text, text])
+        self.assertEqual(audio.read_bytes(), b"Test")
+
+    def test_attachment_rollback(self):
+        staged = self.folder.parent / "staged"
+        staged.mkdir()
+        (staged / "audio.wav").touch()
+        (staged / "metadata.json").touch()
+        original = Path.rename
+
+        def fail(path, dest):
+            if path.suffix == ".json":
+                raise PermissionError()
+            return original(path, dest)
+
+        with patch.object(Path, "rename", fail), self.assertRaises(PermissionError):
+            local_import.publish_tracks(staged, self.folder)
+        self.assertFalse(list(self.folder.iterdir()))
 
     def test_challenge_warning_survives_generic_download_and_subtitle_errors(self):
         def fail(cmd, log, cwd):

@@ -116,5 +116,39 @@ class YouTubeToolsTests(unittest.TestCase):
             self.assertIsNone(release)
             self.assertIn("2026.01.01", report)
             self.assertIn("Install Deno", report)
-            self.assertIn("connection failed", report)
+            self.assertIn("timed out", report)
             self.assertEqual(tools.history(), ("", ""))
+
+    def test_network_checks_classify_without_logging_secrets(self):
+        with patch.object(tools.requests, "get") as get:
+            response = Mock()
+            response.__enter__ = Mock(return_value=response)
+            response.__exit__ = Mock(return_value=False)
+            response.status_code = 403
+            get.side_effect = [tools.requests.exceptions.SSLError("secret"), response,
+                               tools.requests.exceptions.ProxyError("secret")]
+            result = tools.network_check()
+            self.assertIn("TLS", result)
+            self.assertIn("HTTP 403", result)
+            self.assertIn("Proxy", result)
+            self.assertNotIn("secret", result)
+
+    def test_cooldown_blocks_other_operations_until_expiry(self):
+        for message, seconds in [("HTTP Error 429", 300), ("not a bot", 900)]:
+            def fail(cmd, log, cwd):
+                log("ERROR: " + message)
+                raise pipeline.PipelineError("Command exited with code 1: private")
+
+            with (patch.object(tools, "monotonic", return_value=10) as clock,
+                  patch.object(tools, "pause", tools.RequestPause())):
+                with self.assertRaises(pipeline.PipelineError):
+                    tools.run(fail, ["--skip-download"], Mock(), None)
+                self.assertIn("exit 1", tools.history()[0])
+                clock.return_value += seconds - 1
+                process = Mock()
+                with self.assertRaisesRegex(pipeline.PipelineError, "00:01"):
+                    tools.run(process, ["--write-subs"], Mock(), None)
+                process.assert_not_called()
+                clock.return_value += 1
+                tools.run(process, ["--write-subs"], Mock(), None)
+                process.assert_called_once()

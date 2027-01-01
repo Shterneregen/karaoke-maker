@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from karaoke_app.core import config
 from karaoke_app.infrastructure import components, storage, youtube_tools
-from karaoke_app.infrastructure.media import captions, instrumental, video, youtube_details
+from karaoke_app.infrastructure.media import captions, instrumental, video, youtube_details, local_import
 from karaoke_app.infrastructure.media.generation_job import checkpoint
 
 
@@ -74,6 +74,8 @@ def available(record):
             ready = "audio.wav" in names
         elif entry.kind == "Video":
             ready = "video.mp4" in names
+        elif entry.kind == "Subtitles (local, und)":
+            ready = "captions.local.und.txt" in names
         else:
             ready = all(any(name.endswith(ext) for name in names) for ext in (".txt", ".srt"))
         if ready:
@@ -124,6 +126,8 @@ def store(folder, info, cover):
 
 def refresh_one(url):
     url = recording_url(url)
+    if waiting := youtube_tools.pause.message():
+        raise LookupFailed(waiting)
     record = cached_record(url)
     try:
         info, cover = analyze(url, force=True)
@@ -155,6 +159,8 @@ def refresh(records, progress):
     failed = []
     for index, record in enumerate(records, 1):
         checkpoint()
+        if waiting := youtube_tools.pause.message():
+            return f"Updated {index - 1 - len(failed)} of {len(records)} recordings. {waiting}"
         progress(f"Updating metadata {index} of {len(records)}")
         try:
             refresh_one(record.url)
@@ -166,6 +172,14 @@ def refresh(records, progress):
 
 def preview(info, track):
     return captions.fetch(runtime(), info, track)
+
+
+def attach(url, audio, clip, subtitles, extract_audio, progress):
+    record = cached_record(url)
+    if not record or record.folder != config.APP_DIR / "downloads/youtube" / record.folder.name:
+        raise ValueError("Select an existing YouTube recording in Library.")
+    return local_import.create(record.info.get("title", record.folder.name), audio, clip, subtitles,
+                               extract_audio, progress, target=record.folder, url=record.url)
 
 
 def import_video(url, filename):
@@ -183,7 +197,7 @@ def cached_captions(entry):
     if not entry.kind.startswith("Subtitles") or entry not in storage.library_entries():
         raise ValueError("Refresh the library and select a subtitle track.")
     files = {path.suffix: path for path, size, *_ in entry.files if size <= 8000000}
-    if ".txt" in files and ".srt" not in files and entry.folder.parent.name == "local":
+    if ".txt" in files and ".srt" not in files and entry.kind == "Subtitles (local, und)":
         return files[".txt"].read_text(encoding="utf-8"), None
     if not {".txt", ".srt"} <= files.keys():
         raise ValueError("Missing or oversized subtitles. Download the track again.")

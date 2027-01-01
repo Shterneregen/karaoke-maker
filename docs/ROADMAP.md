@@ -110,6 +110,13 @@ See the [README](../README.md) for setup and usage.
 - [ ] Run downloads in the background with a shared progress indicator across pages.
 - [ ] Validate release tags against VERSION and automate publication to GitHub Releases.
 
+### YouTube Reliability & Recovery
+
+- [x] Check HTTPS connectivity to YouTube, thumbnail hosting and GitHub. Report response times, HTTP status and common network failures.
+- [x] Show sanitized technical details for failed yt-dlp requests in Download Center and the request history.
+- [x] Pause yt-dlp after bot verification or rate limiting. Show a countdown to manual retry and keep cached files accessible.
+- [x] [Attach local audio, video and subtitles](CREATING.md#attach-files-to-a-youtube-recording) to YouTube recordings via drag and drop or file selection. Preserve original files and reject conflicting tracks.
+
 ### Media Library & Downloader
 
 - [x] Import local audio, silent video and TXT or SRT subtitles as independent library recordings, with optional audio extraction.

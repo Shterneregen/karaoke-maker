@@ -35,7 +35,42 @@ def import_text(source, folder):
     write_json(folder / "captions.local.und.json", {"video_id": folder.name})
 
 
-def create(title, audio, clip, subtitles, extract_audio, progress):
+def dropped_files(paths):
+    tracks = {"audio": "", "video": "", "subtitles": ""}
+    for path in map(Path, paths):
+        ext = path.suffix.lower()
+        if ext in {".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg", ".opus"}:
+            kind = "audio"
+        elif ext in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}:
+            kind = "video"
+        elif ext in {".srt", ".txt"}:
+            kind = "subtitles"
+        else:
+            raise ValueError("Drop an audio file, a video or UTF-8 TXT or SRT subtitles.")
+        if tracks[kind]:
+            raise ValueError(f"Drop only one {kind} file per recording.")
+        tracks[kind] = str(path)
+    return tracks
+
+
+def publish_tracks(staged, target):
+    paths = sorted(staged.iterdir(), key=lambda p: p.suffix == ".json")
+    names = {path.name for path in paths}
+    if "captions.local.und.txt" in names:
+        names.add("captions.local.und.srt")
+    if any((target / name).exists() or (target / name).is_symlink() for name in names):
+        raise ValueError("Track already exists. Remove it in Library before attaching a replacement.")
+    published = []
+    try:
+        for path in paths:
+            published.append(path.rename(target / path.name))
+    except OSError:
+        for path in reversed(published):
+            path.unlink(missing_ok=True)
+        raise
+
+
+def create(title, audio, clip, subtitles, extract_audio, progress, *, target=None, url=""):
     if not any((audio, clip, subtitles)):
         raise ValueError("Select audio, video or subtitles.")
     paths = []
@@ -46,19 +81,19 @@ def create(title, audio, clip, subtitles, extract_audio, progress):
         paths.append(path)
     audio, clip, subtitles = paths
     title = title.strip() or (audio or clip or subtitles).stem
-    root = config.APP_DIR / "downloads/local"
+    root = config.APP_DIR / "downloads" / ("youtube" if target else "local")
     if root.resolve() != root.absolute():
         raise ValueError("Invalid local library folder.")
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=root) as temp:
-        folder = Path(temp) / uuid4().hex
+        folder = Path(temp) / (target.name if target else uuid4().hex)
         folder.mkdir()
         duration = 0
         if subtitles:
             import_text(subtitles, folder)
         if clip:
             progress("Preparing silent video...")
-            video.import_clip(clip, folder, "")
+            video.import_clip(clip, folder, url)
             duration = video._probe(folder / "video.mp4", "v:0")
             if extract_audio and not audio:
                 audio = clip
@@ -70,6 +105,12 @@ def create(title, audio, clip, subtitles, extract_audio, progress):
             wav = folder / "audio.wav"
             instrumental._convert(audio, wav, lambda _: None)
             write_json(folder / "metadata.json", {"video_id": folder.name, "wav_sha256": instrumental._checksum(wav)})
+        if target:
+            checkpoint()
+            if target.parent != root or target.resolve(strict=True) != target.absolute():
+                raise ValueError("Invalid recording folder.")
+            publish_tracks(folder, target)
+            return f"Attached local files to {title}."
         write_json(folder / "info.json", dict(video_id=folder.name, title=title[:500], channel="Local files",
                                                duration=round(duration), origin="local"))
         checkpoint()

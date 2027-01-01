@@ -101,7 +101,9 @@ Open **Settings → Components → YouTube** in either installation mode.
 
 Both modes prefer the managed copy of Deno under `tools`. Full installations can also use system Deno, then Node.js. Thin Portable uses only managed Deno. The [yt-dlp JavaScript requirements](https://github.com/yt-dlp/yt-dlp/wiki/EJS) are Deno 2.3.0+ or Node.js 22.0.0+. **Run diagnostics** checks compatibility locally. If no compatible runtime is available, the next online workflow offers to install the version pinned by KaraokeMaker. It also offers an update when managed Deno is older than that version. Use **Check YouTube** to discover newer releases.
 
-**Request and error log** shows up to 30 recent events, newest first. The last yt-dlp request appears separately. Cached lookups and public oEmbed results leave that status unchanged. Turn off **Save diagnostic results to the local log** in **Advanced** to stop recording new YouTube events.
+**Request and error log** shows up to 30 recent events, newest first. The last yt-dlp request appears separately. Failed requests include the operation, launcher type, elapsed time and, when available, JavaScript engine, HTTP status and process exit code. Raw commands, request URLs and response text are excluded. Cached lookups and public oEmbed results leave that status unchanged. Turn off **Save diagnostic results to the local log** in **Advanced** to stop recording new YouTube events.
+
+Use **Check network** in [Download Center](CREATING.md#download-center) to run just the connectivity tests. They distinguish DNS, TLS, proxy and timeout failures when the network library provides that information.
 
 ## System diagnostics
 

@@ -4,8 +4,8 @@ from datetime import datetime
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import QFormLayout
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
-                               QMessageBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
+                               QMessageBox, QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from karaoke_app.application.services import media_library as media
 from karaoke_app.core import config
@@ -39,6 +39,8 @@ class MediaLibrary(QWidget):
         super().__init__()
         self.pool, self.allowed, self.sidebar = pool, allowed, sidebar
         self.job = self.details = None
+        self.setAcceptDrops(True)
+        self.paused = False
         self.records = []
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -53,12 +55,22 @@ class MediaLibrary(QWidget):
         layout.addWidget(self.tabs)
         library, center = QWidget(), QWidget()
         self.tabs.addTab(library, "Library")
-        self.tabs.addTab(center, "Download Center")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setWidget(center)
+        self.tabs.addTab(scroll, "Download Center")
+        self.pause_label = QLabel(wordWrap=True)
+        self.pause_label.setStyleSheet("color: #ffce80")
+        layout.addWidget(self.pause_label)
         self.browser(QVBoxLayout(library))
         self.downloader(QVBoxLayout(center))
         self.js_timer = QTimer(self)
         self.js_timer.timeout.connect(self.show_javascript)
         self.tabs.currentChanged.connect(self.check_javascript)
+        self.pause_timer = QTimer(self)
+        self.pause_timer.timeout.connect(self.update_pause)
+        self.update_pause()
         self.status = QLabel(wordWrap=True)
         self.status.setTextFormat(Qt.PlainText)
         self.progress.connect(self.status.setText)
@@ -68,27 +80,56 @@ class MediaLibrary(QWidget):
         footer.setStretch(0, 1)
         layout.addLayout(footer)
 
-    def import_files(self):
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls()
+        if not self.job and urls and all(url.isLocalFile() for url in urls):
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+
+    def dropEvent(self, event):
+        urls = event.mimeData().urls()
+        if self.job or not urls or not all(url.isLocalFile() for url in urls):
+            return
+        try:
+            files = local_import.dropped_files(url.toLocalFile() for url in urls)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        target = self.record
+        if self.tabs.currentIndex() == 0:
+            pos = self.table.viewport().mapFrom(self, event.position().toPoint())
+            index = self.table.indexAt(pos)
+            target = self.visible_records[index.row()] if index.isValid() else None
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+        self.import_files(target if target and target.url else None, files)
+
+    def import_files(self, target=None, files=None):
+        files = files or {}
         dialog = QDialog(self)
-        dialog.setWindowTitle("Import local files")
+        dialog.setWindowTitle("Attach local files" if target else "Import local files")
         dialog.resize(640, 320)
         form = QFormLayout(dialog)
-        form.addRow(QLabel("Choose one or more files for one recording. Originals stay in place."))
+        prompt = ("Attach to " + target.info.get("title", target.folder.name) + " (" + target.folder.name + ")"
+                  if target else "Create a separate local recording. Originals stay in place.")
+        form.addRow(QLabel(prompt, wordWrap=True, textFormat=Qt.PlainText))
         title = QLineEdit(placeholderText="Use the file name")
         audio = FileField("Optional audio track")
         video = FileField("Optional video", "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")
         subtitles = FileField("Optional UTF-8 subtitles", "Subtitles (*.srt *.txt)")
         extract = check("Also extract audio from video", False)
-        submit = button("Import", dialog.accept, True)
+        submit = button("Attach" if target else "Import", dialog.accept, True)
 
         def update():
             extract.setEnabled(bool(video.value() and not audio.value()))
             submit.setEnabled(bool(audio.value() or video.value() or subtitles.value()))
 
-        for field in (audio, video, subtitles):
+        for key, field in (("audio", audio), ("video", video), ("subtitles", subtitles)):
+            field.edit.setText(files.get(key, ""))
             field.edit.textChanged.connect(update)
         update()
-        form.addRow("Title", title)
+        if not target:
+            form.addRow("Title", title)
         form.addRow("Audio", audio)
         form.addRow("Video", video)
         form.addRow("", extract)
@@ -96,9 +137,11 @@ class MediaLibrary(QWidget):
         form.addRow(QLabel("Audio and video up to 10 minutes. Video is saved as a silent MP4."))
         form.addRow(row(button("Cancel", dialog.reject), submit))
         if dialog.exec():
-            args = (title.text(), audio.value(), video.value(), subtitles.value(), extract.isChecked())
-            self.run("Importing files...", lambda: local_import.create(*args, self.progress.emit),
-                     self.finished_download, tools=bool(args[1] or args[2]), media_only=True)
+            args = (audio.value(), video.value(), subtitles.value(), extract.isChecked(), self.progress.emit)
+            name = title.text()
+            operation = (lambda: media.attach(target.url, *args)) if target else (lambda: local_import.create(name, *args))
+            self.run("Importing files...", operation, self.finished_download,
+                     tools=bool(args[0] or args[1]), media_only=True)
 
     def open_center(self):
         if not self.job:
@@ -108,6 +151,7 @@ class MediaLibrary(QWidget):
 
     def browser(self, layout):
         self.search = QLineEdit(placeholderText="Search by title, channel or video ID")
+        self.search.setAcceptDrops(False)
         self.kind = combo(["All files", "Audio", "Video", "Subtitles"])
         self.update_all = button("Update missing metadata", self.update_missing)
         tools = row(self.search, self.kind, button("Refresh", self.scan), self.update_all)
@@ -127,8 +171,10 @@ class MediaLibrary(QWidget):
             self.table.setColumnWidth(i, width)
         layout.addWidget(self.table)
         self.actions = QWidget()
+        self.update_selected = button("Update metadata", lambda: self.update_records([self.current()]))
         self.online_actions = [button("Copy link", lambda: QApplication.clipboard().setText(self.current().url)),
-                               button("Update metadata", lambda: self.update_records([self.current()])),
+                               button("Attach files...", lambda: self.import_files(self.current())),
+                               self.update_selected,
                                button("Download more", self.more)]
         actions = row(button("Open folder", lambda: open_local(self, self.current().folder)), *self.online_actions)
         self.remove = combo([])
@@ -152,7 +198,7 @@ class MediaLibrary(QWidget):
         self.actions.setEnabled(selected)
         if selected:
             for action in self.online_actions:
-                action.setEnabled(bool(self.current().url))
+                action.setEnabled(bool(self.current().url) and not (self.paused and action is self.update_selected))
             self.remove.addItems([entry.kind for entry in self.current().entries])
 
     def render(self):
@@ -179,8 +225,7 @@ class MediaLibrary(QWidget):
                     item.setIcon(QIcon(thumbnail(record.cover, 96)))
                 item.setToolTip(title + "\n" + record.url)
                 self.table.setItem(index, col, item)
-        self.update_all.setEnabled(any(r.url and (not r.info or not r.cover or r.info.get("origin") == "oembed")
-                                       for r in self.records))
+        self.update_metadata_controls()
         if self.visible_records:
             self.table.selectRow(0)
         self.selection()
@@ -195,24 +240,29 @@ class MediaLibrary(QWidget):
         layout.addWidget(self.js_warning)
         layout.addWidget(QLabel("Paste a YouTube link to a single recording up to 10 minutes long."))
         self.link = QLineEdit(placeholderText="YouTube URL")
+        self.link.setAcceptDrops(False)
         self.link.textChanged.connect(self.reset)
         self.link.returnPressed.connect(self.analyze)
+        self.refresh_button = button("Refresh metadata", lambda: self.analyze(force=True))
         source = row(self.link, button("Paste", lambda: self.link.setText(QApplication.clipboard().text().strip())),
-                     button("Analyze", self.analyze, True),
-                     button("Refresh metadata", lambda: self.analyze(force=True)))
+                     button("Analyze", self.analyze, True), self.refresh_button)
         source.setStretch(0, 1)
         layout.addLayout(source)
         self.saved_files = QLabel(wordWrap=True)
         self.saved_files.setTextFormat(Qt.PlainText)
-        self.import_button = button("Import local video...", self.choose_video)
-        layout.addLayout(row(self.saved_files, self.import_button))
+        self.import_button = button("Attach local files...", lambda: self.import_files(self.record))
+        layout.addLayout(row(self.saved_files, self.import_button, button("Check network", self.check_network)))
+        layout.addWidget(QLabel("Drop audio, video or subtitles here to attach to a loaded YouTube recording. "
+                                "Without a loaded recording, a drop creates a separate entry.", wordWrap=True,
+                                objectName="detail"))
         self.analysis_error = QLabel(wordWrap=True)
         self.analysis_error.setTextFormat(Qt.PlainText)
         self.analysis_error.setStyleSheet("color: #ffaba9; padding: 4px")
         layout.addWidget(self.analysis_error)
         self.recovery = QWidget()
         self.browser_button = button("Open in browser", self.open_watch)
-        self.recovery.setLayout(row(button("Retry analysis", lambda: self.analyze(force=True)), self.browser_button,
+        self.retry_button = button("Retry analysis", lambda: self.analyze(force=True))
+        self.recovery.setLayout(row(self.retry_button, self.browser_button,
                                     button("Import local files", self.import_files),
                                     button("Check components", self.diagnostics_requested.emit)))
         layout.addWidget(self.recovery)
@@ -228,6 +278,7 @@ class MediaLibrary(QWidget):
         layout.addLayout(row(self.audio, self.video, self.height))
         self.subtitles = check("Subtitles (TXT + SRT)", False)
         self.track = combo([])
+        self.track.currentIndexChanged.connect(self.options)
         self.preview_button = button("Preview subtitles", self.preview_track)
         layout.addLayout(row(self.subtitles, self.track, self.preview_button))
         self.subtitles.toggled.connect(self.options)
@@ -248,7 +299,7 @@ class MediaLibrary(QWidget):
         QDesktopServices.openUrl(QUrl(url))
 
     def show_analysis_error(self, message):
-        self.analysis_error.setText(message)
+        self.analysis_error.setText(message.replace("  [", "\nDetails  [", 1))
         self.analysis_error.show()
         try:
             media.recording_url(self.link.text())
@@ -280,9 +331,11 @@ class MediaLibrary(QWidget):
         available = self.track.count() > 0
         self.track.setEnabled(available)
         self.subtitles.setEnabled(available)
-        self.preview_button.setEnabled(available)
+        saved = self.track.currentData()
+        cached = saved and f"Subtitles ({saved[0]}, {saved[1]})" in media.available(self.record)
+        self.preview_button.setEnabled(available and (not self.paused or bool(cached)))
         selected = self.audio.isChecked() or self.video.isChecked() or (available and self.subtitles.isChecked())
-        self.download.setEnabled(bool(self.details and selected and self.details[0].get("origin") != "oembed"))
+        self.download.setEnabled(bool(not self.paused and self.details and selected and self.details[0].get("origin") != "oembed"))
         self.estimate.clear()
         if self.details and selected:
             sizes = self.details[0].get("sizes", {})
@@ -339,13 +392,30 @@ class MediaLibrary(QWidget):
         self.tabs.setCurrentIndex(1)
         self.analyze()
 
-    def choose_video(self):
-        url = self.record.url
-        path, _ = QFileDialog.getOpenFileName(self, "Import a silent copy of a video", "",
-                                              "Video (*.mp4 *.mkv *.webm *.mov *.avi *.m4v);;All files (*)")
-        if path:
-            self.run("Importing silent video...", lambda: media.import_video(url, path),
-                     self.finished_download, tools=True, media_only=True)
+    def check_network(self):
+        def display(result):
+            self.status.setText("Network checks finished.")
+            QMessageBox.information(self, "Network diagnostics", result)
+
+        self.run("Checking network...", youtube_tools.network_check, display)
+
+    def update_metadata_controls(self):
+        self.update_all.setEnabled(not self.paused and any(
+            r.url and (not r.info or not r.cover or r.info.get("origin") == "oembed") for r in self.records))
+        if self.table.selectedItems():
+            self.update_selected.setEnabled(not self.paused and bool(self.current().url))
+
+    def update_pause(self):
+        message = youtube_tools.pause.message()
+        self.pause_label.setText(message)
+        self.pause_label.setVisible(bool(message))
+        if self.paused == bool(message):
+            return
+        self.paused = bool(message)
+        self.retry_button.setEnabled(not self.paused)
+        self.refresh_button.setEnabled(not self.paused)
+        self.update_metadata_controls()
+        self.options()
 
     def analyze(self, force=False):
         value = self.link.text().strip()
@@ -359,7 +429,7 @@ class MediaLibrary(QWidget):
             self.record = record
             files = media.available(record)
             self.saved_files.setText("Already saved: " + (", ".join(files) or "None"))
-            self.import_button.setEnabled(bool(record) and "Video" not in files)
+            self.import_button.setEnabled(bool(record))
             for control, kind in ((self.audio, "Audio"), (self.video, "Video")):
                 control.setEnabled(kind not in files)
                 if kind in files:
@@ -382,7 +452,7 @@ class MediaLibrary(QWidget):
         self.render()
         self.record = next((r for r in self.records if r.folder.name == details[0]["video_id"]), None)
         files = media.available(self.record)
-        self.import_button.setEnabled(bool(self.record) and "Video" not in files)
+        self.import_button.setEnabled(bool(self.record))
         self.audio.setEnabled("Audio" not in files)
         self.video.setEnabled("Video" not in files)
         self.analyzed(details)
@@ -462,8 +532,14 @@ class MediaLibrary(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.update_pause()
+        self.pause_timer.start(1000)
         self.check_javascript()
         self.scan()
+
+    def hideEvent(self, event):
+        self.pause_timer.stop()
+        super().hideEvent(event)
 
     def scan(self, message=None):
         def display(records):
@@ -480,6 +556,10 @@ class MediaLibrary(QWidget):
             return
         if not local and not self.allowed():
             self.status.setText("Wait for active jobs to finish first.")
+            return
+        if tools and not media_only and youtube_tools.pause.message():
+            self.update_pause()
+            self.status.clear()
             return
         packages = (components.MEDIA,) if media_only else (components.MEDIA, *components.YOUTUBE)
         if tools and not ensure_tools(self, packages):
@@ -517,6 +597,7 @@ class MediaLibrary(QWidget):
             return
         self.timer.stop()
         job, self.job = self.job, None
+        self.update_pause()
         self.sidebar.setEnabled(True)
         self.add_local.setEnabled(True)
         self.tabs.setEnabled(True)

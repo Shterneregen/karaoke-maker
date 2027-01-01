@@ -84,7 +84,19 @@ track from the library keeps the original file.
   untimed. Select the subtitle track and choose **Preview subtitles** to read it.
   Importing text alone requires no media tools.
 
+### Attach files to a YouTube recording
+
+Drop files onto a YouTube row in **Library** or select the row and choose **Attach files**. In **Download Center**, load the recording first and drop files onto the page or choose **Attach local files**. A recording with only public oEmbed details is enough. Check the target title and video ID in the dialog before choosing **Attach**.
+
+You can attach one audio file, one video and one UTF-8 TXT or SRT track together. A dropped WebM goes into the video field. For audio-only WebM, choose it in the audio field instead. Select **Also extract audio from video** to create a WAV from a clip. The attached video is silent. Choose files matching the recording because future operations can reuse them through the same URL.
+
+Existing tracks stay in place. Remove a conflicting track in Library before replacing it. The original files, cached title and thumbnail remain unchanged. Dropping files without a loaded YouTube target opens the separate local import dialog.
+
 ### Download Center
+
+**Check network** tests the YouTube website, thumbnail host and GitHub API without sending a video URL. The report shows response times and HTTP status or a connection failure. A successful response does not establish access to a particular video.
+
+KaraokeMaker pauses yt-dlp requests across the current session for **15 minutes** after bot verification or **5 minutes** after a rate limit. These are local waiting periods. YouTube may continue to restrict access after the countdown. Select **Retry analysis** when the timer expires. The app does not automatically resubmit requests. Cached metadata, local imports and saved subtitle previews remain available.
 
 Download Center checks JavaScript locally when opened. If the runtime is missing or incompatible, the next online request offers to install managed Deno. Confirm to continue the operation automatically. You can still browse cached recordings and import local files without installing Deno. See [YouTube tools](SETUP.md#youtube-tools) for updates.
 
@@ -101,7 +113,7 @@ When analysis, a download or a subtitle preview fails, check the message above t
 
 If full analysis fails and no details are cached, KaraokeMaker tries YouTube
 oEmbed for the public title, channel and thumbnail. The **Metadata** entry
-can be used to attach a local video. Duration, available streams and subtitle
+can be used to attach local files. Duration, available streams and subtitle
 languages still require full analysis. **Retry analysis** requests fresh details.
 **Open in browser** opens the canonical video page. Browser sign-in does not
 transfer cookies to KaraokeMaker. **Check components** opens Settings for
@@ -114,13 +126,6 @@ Use **Refresh metadata** to request current details from YouTube, including
 subtitle languages for older cache entries. If YouTube requires sign-in or the
 request fails, previously cached details remain available. Getting missing
 tracks from YouTube still requires access to the source.
-
-To pair an existing recording with a local clip, select **Download more** in
-Library or analyze its URL, then choose **Import local video**. Choose a clip
-that matches the recording. FFmpeg creates a silent H.264 MP4 in the recording
-folder, keeping the source file unchanged. Clips must be at most ten minutes
-long. Remove any existing cached video before importing a replacement.
-Export can reuse the imported clip through the same YouTube URL.
 
 1. Choose **+ Download**, paste a single YouTube link and click **Analyze**.
    Live streams and recordings longer than ten minutes are excluded.

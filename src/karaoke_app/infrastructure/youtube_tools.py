@@ -4,11 +4,15 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Lock
+from time import monotonic
 
 import requests
 
@@ -209,6 +213,44 @@ def _install(release):
         path.replace(target)
 
 
+def network_check():
+    """Only probe public infrastructure. Never send a recording URL or follow redirects."""
+    lines = []
+    for label, url in (("YouTube", "https://www.youtube.com/generate_204"),
+                       ("Thumbnails", "https://i.ytimg.com/robots.txt"),
+                       ("GitHub releases", "https://api.github.com/")):
+        start = monotonic()
+        try:
+            with requests.get(url, timeout=(4, 5), allow_redirects=False, stream=True) as response:
+                code = response.status_code
+                status = f"HTTPS reachable (HTTP {code})"
+                if 300 <= code < 400:
+                    status += ". Unexpected redirect. Check network sign-in."
+                elif code in (403, 429):
+                    status += ". Access limited. Retry later."
+                elif code >= 500:
+                    status += ". Service error. Retry later."
+        except requests.exceptions.SSLError:
+            status = "TLS verification failed. Check the system clock and trusted certificates."
+        except requests.exceptions.ProxyError:
+            status = "Proxy connection failed. Check proxy settings."
+        except requests.Timeout:
+            status = "Connection timed out. Check network connectivity."
+        except requests.RequestException as exc:
+            cause = exc
+            for _ in range(8):
+                if not cause.__context__ or isinstance(cause, socket.gaierror):
+                    break
+                cause = cause.__context__
+            status = ("DNS lookup failed. Check your DNS settings." if isinstance(cause, socket.gaierror)
+                      else "HTTPS connection failed. Check connectivity and firewall settings.")
+        line = f"{label}  {status}  ({(monotonic() - start) * 1000:.0f} ms)"
+        lines.append(line)
+        if not status.startswith("HTTPS reachable (HTTP 2"):
+            record("Connectivity", line)
+    return "\n".join(lines + ["These checks do not test access to a recording."])
+
+
 def check():
     current = active_version()
     source = "app update" if updated() else "portable" if config.PORTABLE else "CPU Python"
@@ -217,14 +259,7 @@ def check():
     lines = [f"yt-dlp ({source})  {current or 'missing or failed to start'}",
              f"JavaScript  {js.detail}",
              "Missing " + ", ".join(tools) if tools else "FFmpeg and FFprobe found"]
-    try:
-        with requests.get("https://www.youtube.com/generate_204", timeout=8, allow_redirects=False) as response:
-            status = "reachable" if response.status_code == 204 else f"HTTP {response.status_code}"
-    except requests.RequestException:
-        status = "connection failed"
-    if status != "reachable":
-        record("Connectivity", status)
-    lines.append(f"YouTube  {status}. This test does not check video access.")
+    lines.append(network_check())
     try:
         release = latest()
     except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
@@ -247,12 +282,15 @@ def check():
     return "\n".join(lines), release if release and release.available(current) else None, deno
 
 
+BOT = "Bot verification required. Check the video in your browser. Pause requests and retry later or import local files."
+LIMIT = "Rate limited. Pause requests and retry later. Avoid repeated analysis."
+COOLDOWNS = {BOT: ("Bot verification required", 900), LIMIT: ("Rate limited", 300)}
+
+
 # Higher priority wins across warnings and errors. Only fixed text goes into the UI and history.
 CAUSES = (
-    (("not a bot", "unusual traffic", "automated queries", "verify you are human"),
-     "Bot verification required. Check the video in your browser. Pause requests and retry later or import local files."),
-    (("http error 429", "http 429", "too many requests", "rate limit", "rate-limit"),
-     "Rate limited. Pause requests and retry later. Avoid repeated analysis."),
+    (("not a bot", "unusual traffic", "automated queries", "verify you are human"), BOT),
+    (("http error 429", "http 429", "too many requests", "rate limit", "rate-limit"), LIMIT),
     (("private video", "video is private"),
      "Video restricted. Private video. Check access with the owner or choose another recording."),
     (("age-restricted", "age restricted", "confirm your age", "members-only", "members only",
@@ -282,15 +320,44 @@ START_ERROR = "Could not start yt-dlp. Check the installation in Settings > Comp
 UNKNOWN = "yt-dlp failed. Check the link and run Check YouTube in Settings > Components."
 
 
+class RequestPause:
+    """One local cooldown for all yt-dlp workflows in this application session."""
+    def __init__(self):
+        self.lock = Lock()
+        self.until = 0
+        self.label = ""
+
+    def start(self, label, seconds):
+        with self.lock:
+            until = monotonic() + seconds
+            if until > self.until:
+                self.until, self.label = until, label
+
+    def message(self):
+        with self.lock:
+            seconds = math.ceil(self.until - monotonic())
+            if seconds <= 0:
+                return ""
+            return (f"{self.label}. Online requests paused. Retry in {seconds // 60:02}:{seconds % 60:02}. "
+                    "Cached and local files remain available.")
+
+
+pause = RequestPause()
+
+
 class RequestReport:
     def __init__(self, log=None):
         self.log = log
         self.priority = len(CAUSES)
         self.reason = ""
+        self.http = ""
 
     def __call__(self, line):
         if line.startswith(("ERROR:", "WARNING:", "ModuleNotFoundError:")) or ": No module named" in line:
             message = re.sub(r"https?://\S+", "", line.lower())
+            code = re.search(r"\bhttp(?: error)?\s+([45]\d\d)\b", message)
+            if code:
+                self.http = code[1]
             for index, (markers, reason) in enumerate(CAUSES):
                 if index >= self.priority:
                     break
@@ -303,10 +370,15 @@ class RequestReport:
 
 def run(process, cmd, log, cwd):
     from .media.generation_job import GenerationCancelled
+    from .media.pipeline import PipelineError
 
     action = ("Subtitles" if "--write-subs" in cmd or "--write-auto-subs" in cmd else
               "Analysis" if "--skip-download" in cmd else "Download")
     report = log if isinstance(log, RequestReport) else RequestReport(log)
+    if waiting := pause.message():
+        report.reason = waiting
+        raise PipelineError(waiting)
+    start = monotonic()
     try:
         process(cmd, report, cwd)
     except GenerationCancelled:
@@ -315,7 +387,21 @@ def run(process, cmd, log, cwd):
     except Exception as exc:
         if isinstance(exc, OSError):
             report.reason = START_ERROR
-        record(action, report.reason or UNKNOWN)
+        if report.reason in COOLDOWNS:
+            pause.start(*COOLDOWNS[report.reason])
+        launcher_type = "Python module" if "yt_dlp" in cmd else "standalone"
+        details = [action, f"yt-dlp ({launcher_type})", f"{monotonic() - start:.1f} s"]
+        if "--js-runtimes" in cmd:
+            runtime = str(cmd[cmd.index("--js-runtimes") + 1]).partition(":")[0]
+            if runtime in MINIMUM:
+                details.append(runtime)
+        if report.http:
+            details.append("HTTP " + report.http)
+        exit_code = re.match(r"Command exited with code (-?\d+):", str(exc))
+        if exit_code:
+            details.append("exit " + exit_code[1])
+        report.reason = (report.reason or UNKNOWN) + "  [" + " | ".join(details) + "]"
+        record(action, report.reason)
         raise
     record(action, "OK")
 
