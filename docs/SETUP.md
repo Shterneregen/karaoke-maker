@@ -10,13 +10,14 @@ Settings shows the semantic version and installation mode. A `portable.json` mar
 | --- | --- |
 | General | Choose the output folder, startup page, sidebar size and behavior after generation. |
 | Processing | Set language, models, device, compute type and lyrics alignment. Model names are editable. |
+| Network | [Configure and test a YouTube proxy](#network-and-proxy). |
 | Components | Run [diagnostics](#system-diagnostics) and open logs. Thin Portable also provides installation, repair and removal. |
 | Models | Filter models, prepare weights, choose a model for processing or switch to **Cached files and location**. |
 | Storage | Review disk usage and remove local library copies, cached YouTube media or interrupted downloads. |
 | Advanced | Configure optional LLM cleanup and diagnostic check logging. |
 | About | View the release channel, open GitHub releases in your browser and expand **Technical information** for the Git revision and EXE build time. |
 
-**Save changes** and **Discard** apply across General, Processing and Advanced. **Reset to defaults** stages defaults for all three tabs. Leaving Settings with unsaved edits prompts you to save, discard or stay. Running jobs keep their settings. Storage and component operations take effect immediately after confirmation. The last selected tab is remembered on normal exit.
+**Save changes** and **Discard** apply across General, Processing, Network and Advanced. On Network, **Reset to defaults** resets only the connection settings. On the other three tabs it resets those three together. Leaving Settings with unsaved edits prompts you to save, discard or stay. Running jobs keep their settings. Storage and component operations take effect immediately after confirmation. The last selected tab is remembered on normal exit.
 
 ### Models in a full installation
 
@@ -89,6 +90,16 @@ For an existing installation, update the desktop dependencies from the project r
 ```powershell
 .\runtimes\app_env\Scripts\python.exe -m pip install -r requirements_app.txt
 ```
+
+## Network and proxy
+
+Both installations use system defaults until you enable **Use a proxy for YouTube** in **Settings → Network**.
+
+1. Select **HTTP** or **SOCKS5**. Enter the server without a URL prefix and set the port. For example, if your local SOCKS5 proxy listens on `127.0.0.1` port `10808`, keep the prefilled values. Start the proxy separately.
+2. For SOCKS5, leave **Resolve destination names through the proxy** checked for remote DNS or clear it for local DNS. Adjust the timeout if needed.
+3. If required, enable authentication and enter your credentials. Windows Credential Manager stores them for your Windows user. Re-enter them after moving a portable installation to another computer. Clear the authentication checkbox and save to remove the stored credentials.
+4. Choose **Test connection** to check the current form without saving. The test checks the configured proxy port and HTTPS access to YouTube and its thumbnail server. It does not request a recording or confirm video access.
+5. Choose **Save changes**. New YouTube requests use the saved connection for analysis, audio, video, subtitles, oEmbed and thumbnails. A proxy failure stops the request without a direct retry. Browser links, tool updates, model downloads and LLM requests keep their own connection settings.
 
 ## YouTube tools
 

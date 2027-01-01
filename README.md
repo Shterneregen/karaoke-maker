@@ -4,7 +4,7 @@ Turn a local recording or YouTube video into karaoke with synchronized, word-by-
 
 ## Quick start
 
-Open [Settings](docs/SETUP.md#installation-mode-and-build-version) to configure processing, check components, manage models and review disk usage. The header shows the version and installation mode.
+Open [Settings](docs/SETUP.md#installation-mode-and-build-version) to configure processing, check components, manage models and review disk usage. Use [Settings → Network](docs/SETUP.md#network-and-proxy) to test and save an HTTP or SOCKS5 proxy for YouTube.
 
 [Download Center](docs/CREATING.md#download-center) checks JavaScript compatibility and offers to install Deno when needed. If YouTube requests verification, use **Check network** or [drop local files onto a recording](docs/CREATING.md#attach-files-to-a-youtube-recording) while requests are paused. Open [Settings → Components → YouTube](docs/SETUP.md#youtube-tools) to update Deno or yt-dlp and review errors.
 

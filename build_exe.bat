@@ -7,7 +7,7 @@ if not exist "%APP_PYTHON%" (
     goto failed
 )
 
-"%APP_PYTHON%" -c "import PyInstaller, requests; from PySide6 import QtWidgets, QtMultimedia, QtSvg" || (
+"%APP_PYTHON%" -c "import PyInstaller, requests, socks; from PySide6 import QtWidgets, QtMultimedia, QtSvg" || (
     echo Missing build dependencies. Run create_app_env.bat first.
     goto failed
 )
@@ -17,7 +17,7 @@ if not exist "%APP_PYTHON%" (
     --version-file "%CD%\build\windows-version.txt" ^
     --add-data "%CD%\VERSION;karaoke_app/infrastructure" ^
     --name KaraokeMaker --distpath . --specpath build ^
-    --paths "%CD%\src" --exclude-module tkinter --exclude-module _tkinter ^
+    --paths "%CD%\src" --hidden-import socks --hidden-import urllib3.contrib.socks --exclude-module tkinter --exclude-module _tkinter ^
     --add-data "%CD%\build\build-version.txt;karaoke_app/infrastructure" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\cpu-windows-x64.json;karaoke_app/infrastructure" ^
     --add-data "%CD%\src\karaoke_app\infrastructure\portable-models.json;karaoke_app/infrastructure" ^

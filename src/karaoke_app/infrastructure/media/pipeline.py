@@ -48,6 +48,15 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
 
 
 def _run_process(cmd, log, cwd):
+    proxy_input = None
+    if "yt_dlp" in cmd or Path(cmd[0]).name == "yt-dlp.exe":
+        from .. import network
+        route = network.current()
+        if route.enabled:
+            # Keep proxy credentials out of argv, subprocess errors and temporary files.
+            proxy_input = "--proxy " + route.url() + "\n"
+            prefix = 3 if cmd[1:3] == ["-m", "yt_dlp"] else 1
+            cmd = [*cmd[:prefix], "--config-locations", "-", *cmd[prefix:]]
     log('$ ' + ' '.join(cmd))
     env = os.environ.copy()
     if components.config.PORTABLE:
@@ -73,6 +82,7 @@ def _run_process(cmd, log, cwd):
     env["PYTHONIOENCODING"] = "utf-8"
     with media_process(
         cmd,
+        stdin=subprocess.PIPE if proxy_input else None,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -81,6 +91,9 @@ def _run_process(cmd, log, cwd):
         env=env,
         cwd=cwd,
     ) as process:
+        if proxy_input:
+            with process.stdin as stream:
+                stream.write(proxy_input)
         assert process.stdout is not None
         for line in process.stdout:
             log(line.rstrip())

@@ -102,13 +102,20 @@ See the [README](../README.md) for setup and usage.
 ### Settings redesign and versioning
 
 - [x] Use [VERSION](../VERSION) for Semantic Versioning, the Settings header, About, Windows file properties and named portable archives.
-- [x] Group [Settings](SETUP.md#installation-mode-and-build-version) into seven tabs with shared save, discard, reset and unsaved change protection.
+- [x] Group [Settings](SETUP.md#installation-mode-and-build-version) into tabs with shared save, discard, reset and unsaved change protection.
 - [x] Consolidate component checks and installation controls in Components for both installation modes.
 - [x] Combine model selection, filters, downloads, offline mode and cache locations in Models.
 - [x] Show disk usage, YouTube cache management and cleanup of interrupted downloads in Storage.
 - [x] Move LLM and diagnostic preferences to Advanced and build details and release links to About.
 - [ ] Run downloads in the background with a shared progress indicator across pages.
 - [ ] Validate release tags against VERSION and automate publication to GitHub Releases.
+
+### Network & Proxy Support
+
+- [x] Add [Settings → Network](SETUP.md#network-and-proxy) in both installation modes with HTTP, SOCKS5, DNS selection for SOCKS5 and a configurable timeout.
+- [x] Keep optional proxy credentials in Windows Credential Manager and out of settings, command arguments and request logs.
+- [x] Test unsaved connection settings against the proxy, YouTube and the thumbnail server without requesting a recording.
+- [x] Show the connection mode in Download Center and use the selected route for yt-dlp, oEmbed, thumbnails and YouTube connectivity checks. Keep verification and rate-limit pauses in effect.
 
 ### YouTube Reliability & Recovery
 

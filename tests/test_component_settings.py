@@ -72,7 +72,7 @@ class ComponentSettingsTests(unittest.TestCase):
                 self.assertNotIn("abc123", page.identity.text())
                 self.assertIn("abc123", page.build.text())
                 self.assertTrue(page.build.isHidden())
-                self.assertEqual(page.tabs.count(), 7)
+                self.assertEqual(page.tabs.count(), 8)
                 self.assertFalse(page.findChildren(QDialog))
                 buttons = [b.text() for b in page.findChildren(QPushButton)]
                 self.assertEqual(buttons.count("Run diagnostics"), 1)

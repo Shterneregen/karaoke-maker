@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
 from karaoke_app.application.services import SettingsInput, SettingsService
 from karaoke_app.application.services.diagnostics import Check, DiagnosticOptions, Diagnostics
 from karaoke_app.core import config
-from karaoke_app.infrastructure import build_info, desktop, portable_models
+from karaoke_app.infrastructure import build_info, desktop, network, portable_models
+from .network import NetworkPanel
 from .components import ComponentManager, ModelManager
 from .diagnostic_table import DiagnosticTable
 from .forms import style_tabs, FileField, button, check, combo, open_local, row, section
@@ -20,7 +21,7 @@ from .youtube import YouTubePanel
 
 
 REPOSITORY = "https://github.com/Shterneregen/karaoke-maker"
-TABS = ("General", "Processing", "Components", "Models", "Storage", "Advanced", "About")
+TABS = ("General", "Processing", "Network", "Components", "Models", "Storage", "Advanced", "About")
 
 
 class SettingsPage(QWidget):
@@ -53,12 +54,14 @@ class SettingsPage(QWidget):
             layout = QVBoxLayout(body)
             layout.setSpacing(12)
             layout.setAlignment(Qt.AlignTop)
-            if title in ("General", "Advanced", "About"):
+            if title in ("General", "Network", "Advanced", "About"):
                 body.setMaximumWidth(850)
             scroll.setWidget(body)
             self.tabs.addTab(scroll, title)
             self.pages[title] = layout
         self.make_forms()
+        self.network = NetworkPanel(pool, self.edited)
+        self.pages["Network"].addWidget(self.network)
         self.make_components()
         self.make_storage()
         self.make_about()
@@ -236,7 +239,7 @@ class SettingsPage(QWidget):
 
     def tab_changed(self):
         title = TABS[self.tabs.currentIndex()]
-        self.reset.setVisible(title in ("General", "Processing", "Advanced"))
+        self.reset.setVisible(title in ("General", "Processing", "Network", "Advanced"))
         if not self.isVisible():
             return
         if title == "Components":
@@ -369,7 +372,7 @@ class SettingsPage(QWidget):
                     collapsed=self.collapsed.isChecked(), details=self.details.isChecked(),
                     startup=self.startup.currentText(), log_checks=self.log_checks.isChecked())
 
-    def load_form(self, cfg, prefs):
+    def load_form(self, cfg, prefs, *, reset_network=True):
         self.syncing = True
         self.output.edit.setText(cfg.output_dir)
         for field, value in zip(self.processing, (cfg.language, cfg.whisper_model, cfg.demucs_model,
@@ -385,21 +388,26 @@ class SettingsPage(QWidget):
         self.collapsed.setChecked(prefs.get("collapsed") is True)
         self.details.setChecked(prefs.get("details") is True)
         self.log_checks.setChecked(prefs.get("log_checks") is not False)
+        if reset_network:
+            self.network.load(network.load(prefs))
         self.syncing = False
 
     def restore(self):
         self.load_form(self.cfg, self.prefs)
-        self.baseline = self.inputs(), self.interface()
+        self.baseline = self.inputs(), self.interface(), self.network.value()
         self.edited()
 
     def defaults(self):
-        self.load_form(config.AppConfig(), {})
+        if TABS[self.tabs.currentIndex()] == "Network":
+            self.network.load(network.Route())
+            return
+        self.load_form(config.AppConfig(), {}, reset_network=False)
         self.edited()
 
     def edited(self):
         if self.syncing:
             return
-        self.dirty = self.baseline != (self.inputs(), self.interface())
+        self.dirty = self.baseline != (self.inputs(), self.interface(), self.network.value())
         self.status.setText("Unsaved changes" if self.dirty else "")
         self.apply.setVisible(self.dirty)
         self.discard.setVisible(self.dirty)
@@ -420,8 +428,15 @@ class SettingsPage(QWidget):
     def save(self):
         changes = self.interface()
         try:
+            route = self.network.value()
+            network_changed = route != self.baseline[2]
+            if network_changed:
+                route.validate()
             cfg = SettingsService(deepcopy(self.cfg)).apply(self.inputs())
-            desktop.update_preferences(**changes)
+            if network_changed:
+                changes["youtube_proxy"] = network.save(route, **changes)
+            else:
+                desktop.update_preferences(**changes)
         except (OSError, ValueError) as exc:
             self.status.setText(str(exc))
             return False

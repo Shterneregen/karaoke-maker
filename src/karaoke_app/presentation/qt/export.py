@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from karaoke_app.core import config
+from karaoke_app.infrastructure import network
 from karaoke_app.infrastructure.components import MEDIA, YOUTUBE
 from .components import ensure_tools
 from karaoke_app.core.subtitles import Appearance
@@ -267,10 +268,12 @@ class ExportPage(Page):
         self.stop.setEnabled(action != "ASS")
         self.folder.setEnabled(False)
         self.update_progress(0, "Preparing export…")
+        route = network.current()
 
         def work():
             try:
-                result = export_video(path, options, action, self.progress.emit, self.cancel.is_set)
+                with network.using(route):
+                    result = export_video(path, options, action, self.progress.emit, self.cancel.is_set)
             except Exception as exc:
                 self.finished.emit(None, str(exc))
             else:

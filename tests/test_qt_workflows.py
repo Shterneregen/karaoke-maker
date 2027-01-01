@@ -103,6 +103,32 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(page.retry_button.isEnabled())
             remote.assert_not_called()
 
+    def test_network_settings_test_before_save_and_restore(self):
+        from karaoke_app.infrastructure import network, youtube_tools
+
+        page = self.lib.settings
+        self.lib.navigate(page)
+        page.go("Network")
+        panel = page.network
+        panel.enabled.setChecked(True)
+        panel.port.setValue(10080)
+        with patch.object(youtube_tools, "network_check", return_value="OK") as check:
+            panel.test.click()
+            self.wait(lambda: panel.task)
+            self.assertEqual(check.call_args.args[0].port, 10080)
+            self.assertEqual(panel.result.text(), "OK")
+        self.assertFalse(network.current().enabled)
+        self.assertTrue(page.save())
+        self.assertEqual(network.current().port, 10080)
+        page.defaults()
+        self.assertFalse(panel.enabled.isChecked())
+        page.discard.click()
+        self.assertTrue(panel.enabled.isChecked())
+        panel.host.setText("invalid/host")
+        self.assertFalse(page.save())
+        self.assertEqual(network.current().host, "127.0.0.1")
+        page.discard.click()
+
     def test_media_library(self):
         from karaoke_app.application.services import media_library as media
         from karaoke_app.infrastructure import youtube_tools

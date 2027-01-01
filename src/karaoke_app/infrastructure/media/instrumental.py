@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from typing import Callable
 
-from karaoke_app.infrastructure import components, youtube_tools
+from karaoke_app.infrastructure import components, network, youtube_tools
 from karaoke_app.core.config import AppConfig
 from karaoke_app.infrastructure.transcript import read_project, project_data
 from karaoke_app.core.helpers import build_lrc, ensure_dir, read_json, sanitize_name, transcript_to_lines, write_json
@@ -60,8 +60,9 @@ def _youtube_command(python: Path, *, analyze=False, thumbnail=True):
     launcher.append("--no-js-runtimes")
     if js.path:
         launcher.extend(["--js-runtimes", f"{js.engine}:{js.path}"])
+    route = network.current()
     cmd = [*launcher, "--ignore-config", "--no-playlist", "--no-progress",
-           "--socket-timeout", "20", "--retries", "2",
+           "--socket-timeout", str(route.timeout if route.enabled else 20), "--retries", "2",
            "--write-info-json", "-o", "infojson:source.%(ext)s",
            "-o", "download.%(ext)s"]
     if analyze:

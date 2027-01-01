@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHeader
 
 from karaoke_app.application.services import media_library as media
 from karaoke_app.core import config
-from karaoke_app.infrastructure import components, storage, youtube_tools
+from karaoke_app.infrastructure import components, network, storage, youtube_tools
 from karaoke_app.infrastructure.media import local_import
 from karaoke_app.infrastructure.media.generation_job import GenerationJob
 from .components import ensure_tools
@@ -238,7 +238,8 @@ class MediaLibrary(QWidget):
         self.js_warning.setLayout(row(self.js_message, button("Check components", self.diagnostics_requested.emit)))
         self.js_warning.hide()
         layout.addWidget(self.js_warning)
-        layout.addWidget(QLabel("Paste a YouTube link to a single recording up to 10 minutes long."))
+        self.route_label = QLabel(objectName="detail", textFormat=Qt.PlainText)
+        layout.addLayout(row(QLabel("Paste a YouTube link to a single recording up to 10 minutes long."), self.route_label))
         self.link = QLineEdit(placeholderText="YouTube URL")
         self.link.setAcceptDrops(False)
         self.link.textChanged.connect(self.reset)
@@ -519,6 +520,7 @@ class MediaLibrary(QWidget):
 
     def check_javascript(self):
         if self.tabs.currentIndex() == 1:
+            self.route_label.setText("Network  ·  " + network.current().label())
             self.js_task = self.pool.submit(youtube_tools.javascript)
             self.js_timer.start(100)
 

@@ -17,7 +17,7 @@ from time import monotonic
 import requests
 
 from karaoke_app.core import config
-from . import components, desktop
+from . import components, desktop, network
 from .storage import linked
 
 
@@ -213,15 +213,29 @@ def _install(release):
         path.replace(target)
 
 
-def network_check():
+def network_check(route=None):
     """Only probe public infrastructure. Never send a recording URL or follow redirects."""
-    lines = []
-    for label, url in (("YouTube", "https://www.youtube.com/generate_204"),
-                       ("Thumbnails", "https://i.ytimg.com/robots.txt"),
-                       ("GitHub releases", "https://api.github.com/")):
+    preview = route is not None
+    route = route or network.current()
+    lines = ["YouTube route  " + route.label()]
+    targets = [("YouTube", "https://www.youtube.com/generate_204"),
+               ("Thumbnails", "https://i.ytimg.com/robots.txt")]
+    if route.enabled:
+        try:
+            route.validate()
+            with socket.create_connection((route.host, route.port), timeout=route.timeout):
+                lines.append("Proxy TCP connection established.")
+        except ValueError as exc:
+            return str(exc)
+        except OSError:
+            return "\n".join(lines + ["Proxy unreachable. Check the server and port. No direct retry."])
+    if not preview:
+        targets.append(("GitHub (system defaults)", "https://api.github.com/"))
+    for label, url in targets:
         start = monotonic()
         try:
-            with requests.get(url, timeout=(4, 5), allow_redirects=False, stream=True) as response:
+            selected = network.Route() if url == "https://api.github.com/" else route
+            with network.get(url, selected, (4, 5)) as response:
                 code = response.status_code
                 status = f"HTTPS reachable (HTTP {code})"
                 if 300 <= code < 400:
@@ -234,6 +248,8 @@ def network_check():
             status = "TLS verification failed. Check the system clock and trusted certificates."
         except requests.exceptions.ProxyError:
             status = "Proxy connection failed. Check proxy settings."
+        except requests.exceptions.InvalidSchema:
+            status = "Proxy support unavailable. Repair the application installation."
         except requests.Timeout:
             status = "Connection timed out. Check network connectivity."
         except requests.RequestException as exc:
@@ -242,11 +258,15 @@ def network_check():
                 if not cause.__context__ or isinstance(cause, socket.gaierror):
                     break
                 cause = cause.__context__
-            status = ("DNS lookup failed. Check your DNS settings." if isinstance(cause, socket.gaierror)
-                      else "HTTPS connection failed. Check connectivity and firewall settings.")
+            if isinstance(cause, socket.gaierror):
+                status = "DNS lookup failed. Check your DNS settings."
+            elif selected.enabled:
+                status = "Proxy request failed. Check protocol, authentication and DNS settings."
+            else:
+                status = "HTTPS connection failed. Check connectivity and firewall settings."
         line = f"{label}  {status}  ({(monotonic() - start) * 1000:.0f} ms)"
         lines.append(line)
-        if not status.startswith("HTTPS reachable (HTTP 2"):
+        if not preview and not status.startswith("HTTPS reachable (HTTP 2"):
             record("Connectivity", line)
     return "\n".join(lines + ["These checks do not test access to a recording."])
 
@@ -289,6 +309,9 @@ COOLDOWNS = {BOT: ("Bot verification required", 900), LIMIT: ("Rate limited", 30
 
 # Higher priority wins across warnings and errors. Only fixed text goes into the UI and history.
 CAUSES = (
+    (("proxy authentication", "http error 407", "socks5", "proxyerror", "cannot connect to proxy",
+      "failed to connect to proxy", "proxy connection", "tunnel connection failed"),
+     "Proxy connection failed. Test the connection in Settings > Network."),
     (("not a bot", "unusual traffic", "automated queries", "verify you are human"), BOT),
     (("http error 429", "http 429", "too many requests", "rate limit", "rate-limit"), LIMIT),
     (("private video", "video is private"),
@@ -348,6 +371,7 @@ pause = RequestPause()
 class RequestReport:
     def __init__(self, log=None):
         self.log = log
+        self.private = False
         self.priority = len(CAUSES)
         self.reason = ""
         self.http = ""
@@ -364,7 +388,7 @@ class RequestReport:
                 if any(marker in message for marker in markers):
                     self.priority, self.reason = index, reason
                     break
-        elif self.log and not line.startswith("$ "):
+        elif self.log and not line.startswith("$ ") and not self.private:
             self.log(line)
 
 
@@ -375,6 +399,15 @@ def run(process, cmd, log, cwd):
     action = ("Subtitles" if "--write-subs" in cmd or "--write-auto-subs" in cmd else
               "Analysis" if "--skip-download" in cmd else "Download")
     report = log if isinstance(log, RequestReport) else RequestReport(log)
+    route = network.current()
+    report.private = route.enabled
+    if route.enabled:
+        try:
+            route.validate()
+        except ValueError as exc:
+            report.reason = str(exc)
+            record(action, report.reason)
+            raise PipelineError(report.reason) from None
     if waiting := pause.message():
         report.reason = waiting
         raise PipelineError(waiting)
@@ -390,7 +423,7 @@ def run(process, cmd, log, cwd):
         if report.reason in COOLDOWNS:
             pause.start(*COOLDOWNS[report.reason])
         launcher_type = "Python module" if "yt_dlp" in cmd else "standalone"
-        details = [action, f"yt-dlp ({launcher_type})", f"{monotonic() - start:.1f} s"]
+        details = [action, f"yt-dlp ({launcher_type})", route.label(), f"{monotonic() - start:.1f} s"]
         if "--js-runtimes" in cmd:
             runtime = str(cmd[cmd.index("--js-runtimes") + 1]).partition(":")[0]
             if runtime in MINIMUM:

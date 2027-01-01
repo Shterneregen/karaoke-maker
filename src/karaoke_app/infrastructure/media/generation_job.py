@@ -12,6 +12,7 @@ import subprocess
 from threading import Event, Lock, Thread
 
 from karaoke_app.infrastructure.storage import model_environment
+from karaoke_app.infrastructure import network
 
 
 class GenerationCancelled(Exception):
@@ -26,6 +27,7 @@ class GenerationJob:
         self.output = Path(output).resolve()
         self.workspace = None
         self.model_env = None
+        self.route = network.current()
         self.cancelled = Event()
         self._lock = Lock()
         self._finished = False
@@ -48,7 +50,8 @@ class GenerationJob:
         try:
             checkpoint()
             self.model_env = model_environment()
-            yield
+            with network.using(self.route):
+                yield
         finally:
             _current.reset(token)
 

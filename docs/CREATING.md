@@ -98,6 +98,8 @@ Existing tracks stay in place. Remove a conflicting track in Library before repl
 
 KaraokeMaker pauses yt-dlp requests across the current session for **15 minutes** after bot verification or **5 minutes** after a rate limit. These are local waiting periods. YouTube may continue to restrict access after the countdown. Select **Retry analysis** when the timer expires. The app does not automatically resubmit requests. Cached metadata, local imports and saved subtitle previews remain available.
 
+Download Center shows the saved YouTube connection mode. To test a different connection before applying it, open [Settings → Network](SETUP.md#network-and-proxy). A successful test does not guarantee access to a particular recording.
+
 Download Center checks JavaScript locally when opened. If the runtime is missing or incompatible, the next online request offers to install managed Deno. Confirm to continue the operation automatically. You can still browse cached recordings and import local files without installing Deno. See [YouTube tools](SETUP.md#youtube-tools) for updates.
 
 When analysis, a download or a subtitle preview fails, check the message above the recording. **Settings → Components → YouTube → Request and error log** shows the same guidance for failed yt-dlp requests when logging is enabled.
