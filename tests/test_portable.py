@@ -194,7 +194,10 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(components.runtime(self.root, "cpu"), self.root / "runtimes/cpu/python.exe")
 
     def test_standalone_youtube_tools(self):
-        with patch.object(instrumental, "_run") as run:
+        components.DENO.folder.mkdir(parents=True, exist_ok=True)
+        (components.DENO.folder / "deno.exe").touch()
+        with patch.object(instrumental, "_run") as run, patch.object(
+                instrumental.youtube_tools, "version", return_value="deno 2.9.10 (stable, release, x86_64-pc-windows-msvc)"):
             (self.root / "download.mp4").write_bytes(b"clip")
             instrumental._download("https://youtu.be/abcdefghijk", None, self.root, lambda _: None, video=True)
             cmd = run.call_args.args[0]
@@ -202,6 +205,28 @@ class PortableTests(unittest.TestCase):
             self.assertIn(f"deno:{components.DENO.folder / 'deno.exe'}", cmd)
             self.assertIn(components.MEDIA.folder, cmd)
             self.assertNotIn("-m", cmd)
+
+    def test_managed_deno_install_and_rejected_update_in_both_modes(self):
+        from dataclasses import replace
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("deno.exe", b"sample")
+        payload = data.getvalue()
+        package = replace(components.DENO, size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        self.response.iter_content.return_value = [payload]
+        for portable in (False, True):
+            with patch.object(config, "PORTABLE", portable), patch.object(
+                    instrumental.youtube_tools, "version", return_value=package.title.lower()) as probe:
+                components.install(package, lambda _: None, lambda: False)
+                self.assertTrue(package.ready())
+                probe.return_value = "deno 2.1.0"
+                with self.assertRaisesRegex(ValueError, "version verification"):
+                    components.install(package, lambda _: None, lambda: False, repair=True)
+                self.assertEqual((package.folder / "deno.exe").read_bytes(), b"sample")
+                components.remove(package)
+                if not portable:
+                    with self.assertRaises(ValueError):
+                        components.check_folder(components.MEDIA.folder)
 
     def test_cpu_lock_contains_only_pinned_binary_packages(self):
         names = set()

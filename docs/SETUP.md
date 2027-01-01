@@ -94,9 +94,12 @@ For an existing installation, update the desktop dependencies from the project r
 
 Open **Settings → Components → YouTube** in either installation mode.
 
-1. Select **Check YouTube** to check the active yt-dlp version, Deno or Node.js, FFmpeg and FFprobe. This contacts YouTube for a connectivity check and GitHub for the latest stable release. It sends no recording URL.
-2. If an update is available, choose **Update yt-dlp** and confirm the version and download size. KaraokeMaker checks the size, SHA-256 digest and reported version before replacing the app-local copy in `tools/youtube-update`. The original CPU package or portable fallback stays in place. The update takes effect on the next request.
-3. Return to Download Center and select **Retry analysis**. YouTube can still require sign-in for a specific request even when connectivity works. Use **Import local files** if you have a local copy.
+1. Select **Check YouTube** to see the active yt-dlp version, JavaScript runtime and path, FFmpeg and FFprobe. This contacts YouTube for a connectivity check and GitHub for the latest stable releases. It sends no recording URL.
+2. Select **Install Deno** or **Update Deno** when available. Confirm the download size and version. KaraokeMaker verifies the official Windows x64 archive against its SHA-256 digest and runs the staged executable to check its version before switching. The system PATH stays unchanged.
+3. If an update is available, choose **Update yt-dlp** and confirm the version and download size. KaraokeMaker checks the size, SHA-256 digest and reported version before replacing the app-local copy in `tools/youtube-update`. The original CPU package or portable fallback stays in place. The update takes effect on the next request.
+4. Return to Download Center and select **Retry analysis**. YouTube can still require sign-in or bot verification even when connectivity works. Use **Import local files** if you have a local copy.
+
+Both modes prefer the managed copy of Deno under `tools`. Full installations can also use system Deno, then Node.js. Thin Portable uses only managed Deno. The [yt-dlp JavaScript requirements](https://github.com/yt-dlp/yt-dlp/wiki/EJS) are Deno 2.3.0+ or Node.js 22.0.0+. **Run diagnostics** checks compatibility locally. If no compatible runtime is available, the next online workflow offers to install the version pinned by KaraokeMaker. It also offers an update when managed Deno is older than that version. Use **Check YouTube** to discover newer releases.
 
 **Request and error log** shows up to 30 recent events, newest first. The last yt-dlp request appears separately. Cached lookups and public oEmbed results leave that status unchanged. Turn off **Save diagnostic results to the local log** in **Advanced** to stop recording new YouTube events.
 
@@ -167,8 +170,7 @@ Existing installations can add the external instrumental dependencies from Power
 .\runtimes\cpu\Scripts\python.exe -m pip install -r requirements_instrumental.txt
 ```
 
-Keep FFmpeg on PATH. YouTube downloads use yt-dlp and can require a JavaScript runtime
-such as Node.js. If the video is unavailable, choose a local file instead.
+Keep FFmpeg on PATH. For JavaScript compatibility issues, see [YouTube tools](#youtube-tools).
 
 ### Demucs weights
 

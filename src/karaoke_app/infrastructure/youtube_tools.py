@@ -1,6 +1,7 @@
 """App-local yt-dlp updates and privacy-safe diagnostics."""
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -38,14 +39,84 @@ def launcher(python):
     return [python, "-m", "yt_dlp"]
 
 
+MINIMUM = {"deno": (2, 3, 0), "node": (22, 0, 0)}
+
+
+@dataclass(frozen=True)
+class JavaScript:
+    engine: str
+    path: Path | None
+    detail: str
+    managed: tuple = ()
+
+
+def parse_version(engine, output):
+    prefix = "deno " if engine == "deno" else "v"
+    match = re.fullmatch(prefix + r"(\d{1,5}\.\d{1,5}\.\d{1,5})(?: \(.+\))?", output)
+    return tuple(map(int, match[1].split("."))) if match else ()
+
+
+@lru_cache(maxsize=24)
+def _probe(engine, path, modified, size):
+    return parse_version(engine, version([path]))
+
+
 def javascript():
-    if config.PORTABLE:
-        return "deno", components.DENO.folder / "deno.exe"
-    for name in ("deno", "node"):
-        path = shutil.which(name + ".exe")
-        if path:
-            return name, Path(path)
-    return None, None
+    managed = components.DENO.folder / "deno.exe"
+    candidates = [("deno", managed)]
+    if not config.PORTABLE:
+        for engine in ("deno", "node"):
+            path = shutil.which(engine + ".exe")
+            if path:
+                candidates.append((engine, Path(path)))
+    problems = []
+    for engine, path in candidates:
+        try:
+            if path == managed:
+                components.check_folder(path.parent)
+                if not path.is_file():
+                    continue
+                if linked(path):
+                    raise ValueError("Linked executable")
+            stat = path.stat()
+            number = _probe(engine, path, stat.st_mtime_ns, stat.st_size)
+        except (OSError, ValueError):
+            number = ()
+        label = "Managed Deno" if path == managed else "System " + ("Deno" if engine == "deno" else "Node.js")
+        installed = ".".join(map(str, number)) or "unavailable"
+        if number >= MINIMUM[engine]:
+            return JavaScript(engine, path, f"{label} {installed}  |  {path}", number if path == managed else ())
+        required = ".".join(map(str, MINIMUM[engine]))
+        problems.append(f"{label} {installed} is incompatible. Required version {required} or newer.")
+    return JavaScript("", None, " ".join(problems + ["No compatible JavaScript runtime. Install Deno."]))
+
+
+def deno_version(package):
+    return parse_version("deno", package.title.lower())
+
+
+def verify_deno(path, package):
+    expected = deno_version(package)
+    if expected < MINIMUM["deno"] or parse_version("deno", version([path])) != expected:
+        raise ValueError("Deno version verification failed. The previous installation is unchanged.")
+    if javascript().managed > expected:
+        raise ValueError("A newer Deno is installed. Check YouTube for updates.")
+
+
+def latest_deno():
+    with requests.get("https://api.github.com/repos/denoland/deno/releases/latest", timeout=10) as response:
+        response.raise_for_status()
+        data = response.json()
+    tag = data["tag_name"]
+    asset = next((a for a in data["assets"] if a["name"] == components.DENO_ASSET), {})
+    digest = asset.get("digest") or ""
+    if (not re.fullmatch(r"v\d{1,5}\.\d{1,5}\.\d{1,5}", tag)
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+            or not 0 < asset["size"] <= 128 * 1024**2):
+        raise ValueError("Invalid Deno release metadata")
+    url = f"https://github.com/denoland/deno/releases/download/{tag}/{components.DENO_ASSET}"
+    package = replace(components.DENO, title="Deno " + tag[1:], url=url, size=asset["size"], sha256=digest[7:])
+    return package if deno_version(package) > deno_version(components.DENO) else components.DENO
 
 
 def version(command):
@@ -141,11 +212,10 @@ def _install(release):
 def check():
     current = active_version()
     source = "app update" if updated() else "portable" if config.PORTABLE else "CPU Python"
-    engine, path = javascript()
-    js = version([path]) if path else ""
+    js = javascript()
     tools = [name for name in ("ffmpeg", "ffprobe") if not components.has_tool(name)]
     lines = [f"yt-dlp ({source})  {current or 'missing or failed to start'}",
-             f"JavaScript  {engine or ''} {js or 'unavailable. Install Deno.'}",
+             f"JavaScript  {js.detail}",
              "Missing " + ", ".join(tools) if tools else "FFmpeg and FFprobe found"]
     try:
         with requests.get("https://www.youtube.com/generate_204", timeout=8, allow_redirects=False) as response:
@@ -166,7 +236,15 @@ def check():
     else:
         record("Release", "Could not verify GitHub release")
         lines.append("Could not verify the latest stable release on GitHub. Try again later.")
-    return "\n".join(lines), release if release and release.available(current) else None
+    try:
+        deno = latest_deno()
+        lines.append(f"Latest stable  {deno.title}")
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        deno = components.DENO
+        lines.append(f"Deno update check unavailable. Bundled installer targets {deno.title}.")
+    if js.managed >= deno_version(deno):
+        deno = None
+    return "\n".join(lines), release if release and release.available(current) else None, deno
 
 
 # Higher priority wins across warnings and errors. Only fixed text goes into the UI and history.

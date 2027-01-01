@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import time
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -43,10 +44,20 @@ YTDLP = Package(
     23676803, "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
     ("yt-dlp.exe",),
 )
-DENO = Package(
-    "Deno 2.9.9", "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
-    44360302, "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
-    ("deno.exe",), 180 * 1024**2,
+
+
+class DenoPackage(Package):
+    @property
+    def folder(self):
+        # Keep the original portable installation path across updates.
+        return config.APP_DIR / "tools" / "efdeb5d780faba02"
+
+
+DENO_ASSET = "deno-x86_64-pc-windows-msvc.zip"
+DENO = DenoPackage(
+    "Deno 2.9.10", f"https://github.com/denoland/deno/releases/download/v2.9.10/{DENO_ASSET}",
+    44231544, "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d",
+    ("deno.exe",), 256 * 1024**2,
 )
 YOUTUBE = (YTDLP, DENO)
 
@@ -79,7 +90,8 @@ def cache_folder(package):
 
 
 def check_folder(folder):
-    if (not config.PORTABLE or folder.parent.parent != config.APP_DIR
+    if ((not config.PORTABLE and folder not in (DENO.folder, cache_folder(DENO)))
+            or folder.parent.parent != config.APP_DIR
             or folder.parent.name not in {"tools", "runtimes", ".component-downloads"}
             or folder.resolve() != config.APP_DIR.resolve() / folder.parent.name / folder.name
             or any(path.exists() and linked(path) for path in (folder.parent, folder))):
@@ -144,11 +156,22 @@ def remove(package, *, downloads_only=False):
     clear_cache(package)
 
 
+def rename_folder(source, destination):
+    # Windows may briefly lock a folder after a version probe exits.
+    for attempt in range(6):
+        try:
+            return source.rename(destination)
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.1 * (attempt + 1))
+
+
 def publish(package, staged, repair):
     target = package.folder
     check_target(package)
     if not target.exists():
-        staged.rename(target)
+        rename_folder(staged, target)
     else:
         if not repair:
             raise FileExistsError(f"Component already exists: {target}")
@@ -157,11 +180,11 @@ def publish(package, staged, repair):
         backup = target.with_name("." + target.name + ".previous")
         if backup.exists():
             raise FileExistsError(f"Previous component backup exists: {backup}")
-        target.rename(backup)
+        rename_folder(target, backup)
         try:
-            staged.rename(target)
+            rename_folder(staged, target)
         except OSError:
-            backup.rename(target)
+            rename_folder(backup, target)
             raise
         shutil.rmtree(backup)
     clear_cache(package)
@@ -245,6 +268,8 @@ def install(package, progress, cancelled, *, repair=False):
         download(package, archive, progress, check)
         if package.expanded:
             with ZipFile(archive) as source:
+                if isinstance(package, DenoPackage) and source.getinfo("deno.exe").file_size > package.expanded:
+                    raise ValueError("Unexpected Deno executable size.")
                 for member in package.members:
                     with source.open(member) as src, (staged / Path(member).name).open("xb") as out:
                         while block := src.read(1024 * 1024):
@@ -253,5 +278,8 @@ def install(package, progress, cancelled, *, repair=False):
         else:
             check()
             archive.rename(staged / package.members[0])
+        if isinstance(package, DenoPackage):
+            from .youtube_tools import verify_deno
+            verify_deno(staged / "deno.exe", package)
         check()
         publish(package, staged, repair)

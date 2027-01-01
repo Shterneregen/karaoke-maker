@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDi
 
 from karaoke_app.application.services import media_library as media
 from karaoke_app.core import config
-from karaoke_app.infrastructure import components, storage
+from karaoke_app.infrastructure import components, storage, youtube_tools
 from karaoke_app.infrastructure.media import local_import
 from karaoke_app.infrastructure.media.generation_job import GenerationJob
 from .components import ensure_tools
@@ -56,6 +56,9 @@ class MediaLibrary(QWidget):
         self.tabs.addTab(center, "Download Center")
         self.browser(QVBoxLayout(library))
         self.downloader(QVBoxLayout(center))
+        self.js_timer = QTimer(self)
+        self.js_timer.timeout.connect(self.show_javascript)
+        self.tabs.currentChanged.connect(self.check_javascript)
         self.status = QLabel(wordWrap=True)
         self.status.setTextFormat(Qt.PlainText)
         self.progress.connect(self.status.setText)
@@ -184,6 +187,12 @@ class MediaLibrary(QWidget):
         self.tabs.setTabText(0, f"Library ({len(self.visible_records)})")
 
     def downloader(self, layout):
+        self.js_warning = QWidget()
+        self.js_message = QLabel(wordWrap=True, textFormat=Qt.PlainText)
+        self.js_message.setStyleSheet("color: #ffce80")
+        self.js_warning.setLayout(row(self.js_message, button("Check components", self.diagnostics_requested.emit)))
+        self.js_warning.hide()
+        layout.addWidget(self.js_warning)
         layout.addWidget(QLabel("Paste a YouTube link to a single recording up to 10 minutes long."))
         self.link = QLineEdit(placeholderText="YouTube URL")
         self.link.textChanged.connect(self.reset)
@@ -438,8 +447,22 @@ class MediaLibrary(QWidget):
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             self.run("Removing file...", lambda: storage.remove_entry(entry), self.scan)
 
+    def check_javascript(self):
+        if self.tabs.currentIndex() == 1:
+            self.js_task = self.pool.submit(youtube_tools.javascript)
+            self.js_timer.start(100)
+
+    def show_javascript(self):
+        if not self.js_task.done():
+            return
+        self.js_timer.stop()
+        js = self.js_task.result()
+        self.js_warning.setVisible(not js.path)
+        self.js_message.setText(js.detail + " Online requests will offer setup. Local files remain available.")
+
     def showEvent(self, event):
         super().showEvent(event)
+        self.check_javascript()
         self.scan()
 
     def scan(self, message=None):
@@ -463,6 +486,7 @@ class MediaLibrary(QWidget):
             return
         self.online_request = tools and not media_only and self.tabs.currentIndex() == 1
         if self.online_request:
+            self.check_javascript()
             self.recovery.hide()
             self.analysis_error.hide()
         self.status.setText(message)

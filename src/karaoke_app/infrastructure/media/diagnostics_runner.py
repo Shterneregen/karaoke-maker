@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 import platform
-import shutil
 from importlib.metadata import version
 import sys
 
@@ -69,7 +68,6 @@ def inspect_runtime(whisper, demucs, languages, cpu, portable=False):
             package = __import__(module)
             result["packages"][module] = getattr(package, "__version__", "installed")
             if module == "yt_dlp":
-                result["javascript"] = shutil.which("deno") or shutil.which("node")
                 result["packages"][module] = version("yt-dlp")
         except Exception as exc:
             result["errors"][module] = error_text(exc)

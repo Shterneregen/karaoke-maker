@@ -3,6 +3,8 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QGroupBox, QLabel, QMessageBox, QPlainTextEdit, QVBoxLayout
 
 from karaoke_app.infrastructure import youtube_tools as tools
+from karaoke_app.infrastructure import components
+from .components import ensure_tools
 from .forms import button, row
 
 
@@ -11,6 +13,7 @@ class YouTubePanel(QGroupBox):
         super().__init__("YouTube")
         self.settings = settings
         self.task = self.release = self.log_task = None
+        self.deno = None
         self.updating = False
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -21,7 +24,9 @@ class YouTubePanel(QGroupBox):
         self.check_button = button("Check YouTube", self.check)
         self.update_button = button("Update yt-dlp", self.update_tool)
         self.update_button.setEnabled(False)
-        layout.addLayout(row(self.check_button, self.update_button))
+        self.deno_button = button("Install Deno", self.install_deno)
+        self.deno_button.setEnabled(False)
+        layout.addLayout(row(self.check_button, self.update_button, self.deno_button))
         self.last = QLabel(wordWrap=True, textFormat=Qt.PlainText)
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setFixedHeight(125)
@@ -43,6 +48,20 @@ class YouTubePanel(QGroupBox):
         self.report.setText("Checking local tools, YouTube and GitHub…")
         self.start(tools.check)
 
+    def install_deno(self):
+        if not self.deno or not self.settings.allowed():
+            return
+        self.updating = True
+        try:
+            installed = ensure_tools(self, (self.deno,), manual=True)
+        finally:
+            self.updating = False
+        if installed:
+            self.settings.invalidate()
+            if components.config.PORTABLE:
+                self.settings.components.refresh()
+            self.check()
+
     def update_tool(self):
         if not self.release or not self.settings.allowed():
             return
@@ -58,6 +77,7 @@ class YouTubePanel(QGroupBox):
     def start(self, action, *args):
         self.update_button.setEnabled(False)
         self.check_button.setEnabled(False)
+        self.deno_button.setEnabled(False)
         self.task = self.settings.pool.submit(action, *args)
         self.timer.start(120)
 
@@ -84,10 +104,12 @@ class YouTubePanel(QGroupBox):
                 self.report.setText("Could not check the environment. Check local tool permissions.")
                 self.release = None
             else:
-                report, self.release = task.result()
+                report, self.release, self.deno = task.result()
                 self.report.setText(report)
                 self.refresh()
             self.check_button.setEnabled(True)
             self.update_button.setEnabled(bool(self.release))
+            self.deno_button.setText("Update Deno" if components.DENO.ready() else "Install Deno")
+            self.deno_button.setEnabled(bool(self.deno))
         if not self.task and not self.log_task:
             self.timer.stop()

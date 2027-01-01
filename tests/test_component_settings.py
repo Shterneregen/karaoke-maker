@@ -11,6 +11,31 @@ from karaoke_app.infrastructure import build_info
 
 
 class ComponentSettingsTests(unittest.TestCase):
+    def test_youtube_install_prompt_and_managed_update(self):
+        from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+        from karaoke_app.presentation.qt import components as ui
+        from karaoke_app.infrastructure import components, youtube_tools
+
+        app = QApplication.instance() or QApplication([])
+        parent = QWidget()
+        with (TemporaryDirectory() as folder, patch.object(config, "APP_DIR", Path(folder)),
+              patch.object(QMessageBox, "question", return_value=QMessageBox.Yes) as confirm,
+              patch.object(ui, "InstallDialog") as dialog,
+              patch.object(youtube_tools, "javascript") as probe):
+            dialog.return_value.run.return_value = True
+            for portable in (False, True):
+                with patch.object(config, "PORTABLE", portable):
+                    probe.return_value = youtube_tools.JavaScript("", None, "Install Deno")
+                    self.assertTrue(ui.ensure_tools(parent, (components.DENO,)))
+                    self.assertEqual(dialog.call_args.args[1], [components.DENO])
+                    probe.return_value = youtube_tools.JavaScript("deno", Path("deno.exe"), "old", (2, 3, 0))
+                    self.assertTrue(ui.ensure_tools(parent, (components.DENO,)))
+                    probe.return_value = youtube_tools.JavaScript("deno", Path("deno.exe"), "new", (3, 0, 0))
+                    self.assertTrue(ui.ensure_tools(parent, (components.DENO,)))
+            self.assertEqual(confirm.call_count, 4)
+            self.assertEqual(dialog.return_value.run.call_count, 4)
+        app.processEvents()
+
     def test_frozen_exe_reads_embedded_version_without_git(self):
         with TemporaryDirectory() as folder, patch.object(sys, "frozen", True, create=True), \
                 patch.object(build_info, "__file__", str(Path(folder) / "build_info.py")), \
@@ -54,11 +79,12 @@ class ComponentSettingsTests(unittest.TestCase):
                 self.assertEqual(buttons.count("Check YouTube"), 1)
                 panel = page.youtube
                 self.assertFalse(panel.update_button.isEnabled())
-                with patch("karaoke_app.infrastructure.youtube_tools.check", return_value=("available", Mock())):
+                with patch("karaoke_app.infrastructure.youtube_tools.check", return_value=("available", Mock(), Mock())):
                     panel.check_button.click()
                     panel.task.result(timeout=5)
                     panel.poll()
                     self.assertTrue(panel.update_button.isEnabled())
+                    self.assertTrue(panel.deno_button.isEnabled())
                     self.assertEqual(panel.report.text(), "available")
                     panel.log_task.result(timeout=5)
                     panel.poll()

@@ -23,6 +23,11 @@ class WorkflowTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        from karaoke_app.infrastructure import youtube_tools
+        js = patch.object(youtube_tools, "javascript", return_value=youtube_tools.JavaScript(
+            "node", self.root / "node.exe", "Node.js 22.0.0"))
+        js.start()
+        self.addCleanup(js.stop)
         config = patch("karaoke_app.core.config.CONFIG_PATH", self.root / "config.json")
         config.start()
         self.addCleanup(config.stop)
@@ -56,6 +61,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_media_library(self):
         from karaoke_app.application.services import media_library as media
+        from karaoke_app.infrastructure import youtube_tools
 
         folder = self.root / "downloads/youtube/abcdefghijk"
         folder.mkdir(parents=True)
@@ -74,6 +80,13 @@ class WorkflowTests(unittest.TestCase):
         page.search.setText("artist")
         self.assertTrue(page.actions.isEnabled())
         page.tabs.setCurrentIndex(1)
+        with patch.object(youtube_tools, "javascript", return_value=youtube_tools.JavaScript(
+                "", None, "Node.js 20.11.1 requires 22.0.0")):
+            page.check_javascript()
+            page.js_task.result(timeout=5)
+            page.show_javascript()
+            self.assertTrue(page.js_warning.isVisible())
+            self.assertIn("20.11.1", page.js_message.text())
         page.link.setText("https://youtu.be/abcdefghijk")
         with patch.object(media, "analyze", side_effect=ValueError("Private video")) as remote:
             page.analyze()
@@ -247,7 +260,10 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(page.run_checks.isEnabled())
             self.assertTrue(page.results.isVisible())
             self.assertEqual(page.results.item(0, 0).text(), "FFmpeg")
-            self.assertEqual(page.results.item(4, 1).text(), "Error")
+            statuses = {page.results.item(i, 0).text(): page.results.item(i, 1).text()
+                        for i in range(page.results.rowCount())}
+            self.assertEqual(statuses["Generation"], "Error")
+            self.assertEqual(statuses["JavaScript"], "OK")
             page.device.setCurrentText("cpu")
             self.assertTrue(page.results.isHidden())
             self.assertEqual(load_config().whisper_model, initial)

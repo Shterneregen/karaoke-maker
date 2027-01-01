@@ -32,6 +32,40 @@ class YouTubeToolsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tools.latest()
 
+    def test_javascript_minimum_and_managed_priority(self):
+        deno = config.APP_DIR / "deno.exe"
+        node = config.APP_DIR / "node.exe"
+        for path in (deno, node):
+            path.touch()
+        with patch.object(tools.shutil, "which", side_effect=lambda name: str(config.APP_DIR / name)), \
+                patch.object(tools, "version", side_effect=["deno 2.2.9", "v20.11.1", "v22.0.0", "deno 2.3.0"]):
+            js = tools.javascript()
+            self.assertIsNone(js.path)
+            self.assertIn("22.0.0", js.detail)
+            self.assertIn("2.3.0", js.detail)
+            node.write_bytes(b"new")
+            self.assertEqual(tools.javascript().path, node)
+            managed = tools.components.DENO.folder / "deno.exe"
+            managed.parent.mkdir(parents=True)
+            managed.touch()
+            for portable in (True, False):
+                with patch.object(config, "PORTABLE", portable):
+                    self.assertEqual(tools.javascript().path, managed)
+                    cmd = instrumental._youtube_command(Path("python"))
+                    self.assertIn(f"deno:{managed}", cmd)
+                    self.assertLess(cmd.index("--no-js-runtimes"), cmd.index("--js-runtimes"))
+
+    def test_latest_deno_validates_windows_asset(self):
+        asset = dict(name=tools.components.DENO_ASSET, size=100, digest="sha256:" + self.release.digest)
+        with patch.object(tools.requests, "get") as get:
+            get.return_value.__enter__.return_value.json.return_value = dict(tag_name="v3.0.1", assets=[asset])
+            package = tools.latest_deno()
+            self.assertEqual(tools.deno_version(package), (3, 0, 1))
+            self.assertEqual(package.folder, tools.components.DENO.folder)
+            asset["digest"] = "bad"
+            with self.assertRaises(ValueError):
+                tools.latest_deno()
+
     def test_failed_checks_preserve_previous_executable(self):
         target = tools.executable()
         target.parent.mkdir(parents=True)
@@ -75,9 +109,10 @@ class YouTubeToolsTests(unittest.TestCase):
     def test_offline_checks_keep_local_results(self):
         tools.desktop.update_preferences(log_checks=False)
         with (patch.object(tools, "active_version", return_value="2026.01.01"),
-              patch.object(tools, "javascript", return_value=(None, None)),
+              patch.object(tools, "javascript", return_value=tools.JavaScript("", None, "Install Deno")),
               patch.object(tools.requests, "get", side_effect=tools.requests.Timeout())):
-            report, release = tools.check()
+            report, release, deno = tools.check()
+            self.assertEqual(deno, tools.components.DENO)
             self.assertIsNone(release)
             self.assertIn("2026.01.01", report)
             self.assertIn("Install Deno", report)

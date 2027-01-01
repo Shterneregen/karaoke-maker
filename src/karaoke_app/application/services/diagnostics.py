@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from threading import Event
 
 from karaoke_app.core import config
-from karaoke_app.infrastructure.components import YOUTUBE, YTDLP
+from karaoke_app.infrastructure.components import YTDLP
 from karaoke_app.infrastructure import youtube_tools
 from karaoke_app.infrastructure.media.diagnostics import check_runtime, check_tool
 from karaoke_app.infrastructure.media.pipeline import CTC_LANGUAGES, preferred_runtime
@@ -41,6 +41,7 @@ class Diagnostics:
         self.tasks = {name: pool.submit(check_tool, name, self.stop) for name in ("ffmpeg", "ffprobe")}
         for kind in ("cpu", "cuda"):
             self.tasks[kind] = pool.submit(check_runtime, kind, options, self.stop)
+        self.tasks["javascript"] = pool.submit(youtube_tools.javascript)
 
     def pending(self):
         return [name for name, task in self.tasks.items() if not task.done()]
@@ -60,7 +61,9 @@ class Diagnostics:
             except Exception as exc:
                 rows.append(Check(label, "Error", str(exc)))
                 continue
-            if name in ("ffmpeg", "ffprobe"):
+            if name == "javascript":
+                rows.append(Check("JavaScript", "OK" if result.path else "Unavailable", result.detail))
+            elif name in ("ffmpeg", "ffprobe"):
                 rows.append(Check(label, "OK", result))
             elif result is None:
                 hint = f"Run create_runtime_{name}.bat to install."
@@ -75,13 +78,9 @@ class Diagnostics:
             if "cuda" in runtimes and "cpu" not in runtimes:
                 rows = [Check(r.name, "Optional", "CUDA processing includes CPU audio tools.")
                         if r.name == "CPU runtime" and r.status == "Missing" else r for r in rows]
-            for package in YOUTUBE:
-                if package is YTDLP and youtube_tools.updated():
-                    rows.append(Check("yt-dlp", "OK", "App update installed"))
-                    continue
-                ready = package.ready()
-                rows.append(Check(package.title, "OK" if ready else "Missing",
-                                  "Installed" if ready else "Install in Settings > Components."))
+            ready = youtube_tools.updated() or YTDLP.ready()
+            rows.append(Check("yt-dlp", "OK" if ready else "Missing",
+                              "Installed" if ready else "Install in Settings > Components."))
         return rows + generation_checks(self.options, runtimes)
 
 
@@ -103,10 +102,9 @@ def runtime_checks(label, kind, data):
         if youtube_tools.updated():
             packages["yt_dlp"] = "app update"
         missing = [key for key in ("yt_dlp", "librosa") if key not in packages]
-        yield Check("YouTube / sync", "Missing" if missing else "OK",
+        yield Check("yt-dlp / librosa", "Missing" if missing else "OK",
                     f"Install requirements_instrumental.txt in CPU. Missing {', '.join(missing)}."
-                    if missing else f"yt-dlp {packages['yt_dlp']} | librosa {packages['librosa']} | "
-                    f"JavaScript: {data.get('javascript') or 'Install Deno or Node.js for full YouTube support.'}")
+                    if missing else f"yt-dlp {packages['yt_dlp']} | librosa {packages['librosa']}")
     if kind == "cuda" or data["cuda"]:
         if data["cuda"]:
             detail = f"{data.get('gpu', 'GPU')}   |   CUDA {data.get('cuda_build')}"

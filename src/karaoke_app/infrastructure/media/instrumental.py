@@ -54,11 +54,12 @@ def youtube_url(value: str) -> str:
 
 def _youtube_command(python: Path, *, analyze=False, thumbnail=True):
     launcher = youtube_tools.launcher(python)
-    engine, path = youtube_tools.javascript()
+    js = youtube_tools.javascript()
     if components.config.PORTABLE:
         launcher.extend(["--no-cache-dir", "--ffmpeg-location", components.MEDIA.folder])
-    if engine:
-        launcher.extend(["--js-runtimes", f"{engine}:{path}"])
+    launcher.append("--no-js-runtimes")
+    if js.path:
+        launcher.extend(["--js-runtimes", f"{js.engine}:{js.path}"])
     cmd = [*launcher, "--ignore-config", "--no-playlist", "--no-progress",
            "--socket-timeout", "20", "--retries", "2",
            "--write-info-json", "-o", "infojson:source.%(ext)s",

@@ -86,6 +86,8 @@ track from the library keeps the original file.
 
 ### Download Center
 
+Download Center checks JavaScript locally when opened. If the runtime is missing or incompatible, the next online request offers to install managed Deno. Confirm to continue the operation automatically. You can still browse cached recordings and import local files without installing Deno. See [YouTube tools](SETUP.md#youtube-tools) for updates.
+
 When analysis, a download or a subtitle preview fails, check the message above the recording. **Settings → Components → YouTube → Request and error log** shows the same guidance for failed yt-dlp requests when logging is enabled.
 
 | Message | Suggested action |

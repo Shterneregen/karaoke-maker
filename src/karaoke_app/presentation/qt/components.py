@@ -2,14 +2,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import QEventLoop, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QGridLayout, QHeaderView, QLabel, QMessageBox,
-    QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QProgressBar, QProgressDialog, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from karaoke_app.infrastructure import components, portable_models, storage
+from karaoke_app.infrastructure import components, portable_models, storage, youtube_tools
 from karaoke_app.infrastructure.portable_runtime import CPU, CUDA, ProcessingRuntime
 from .storage import size_text
 from .forms import button, check, combo, row
@@ -102,20 +102,55 @@ class InstallDialog(QDialog):
         return bool(accepted)
 
 
+def check_javascript(parent):
+    pool = ThreadPoolExecutor(max_workers=1)
+    task = pool.submit(youtube_tools.javascript)
+    pool.shutdown(wait=False)
+    progress = QProgressDialog("Checking JavaScript…", "Cancel", 0, 0, parent)
+    progress.setModal(True)
+    progress.setMinimumDuration(350)
+    progress.setValue(0)
+    loop = QEventLoop()
+    timer = QTimer(progress)
+    timer.timeout.connect(lambda: loop.quit() if task.done() else None)
+    progress.canceled.connect(loop.quit)
+    if not task.done():
+        timer.start(40)
+        loop.exec()
+    timer.stop()
+    progress.hide()
+    progress.deleteLater()
+    return task.result() if task.done() and not progress.wasCanceled() else None
+
+
 def ensure_tools(parent, packages, *, manual=False):
-    if not components.config.PORTABLE:
-        return True
-    from karaoke_app.infrastructure import youtube_tools
-    missing = [p for p in packages if manual or (not p.ready() and not (p is CPU and CUDA.ready())
-                                                and not (p is components.YTDLP and youtube_tools.updated()))]
+    missing = []
+    reason = ""
+    for package in packages:
+        if isinstance(package, components.DenoPackage):
+            if not manual:
+                js = check_javascript(parent)
+                if js is None:
+                    return False
+                if js.path and (not js.managed or js.managed >= youtube_tools.deno_version(package)):
+                    continue
+                reason = js.detail + "\n\n"
+            missing.append(package)
+        elif components.config.PORTABLE and (manual or not package.ready()):
+            if not manual and ((package is CPU and CUDA.ready()) or
+                               (package is components.YTDLP and youtube_tools.updated())):
+                continue
+            missing.append(package)
     if not missing:
         return True
     names = "\n".join(p.title for p in missing)
     size = sum(p.size for p in missing) / 1024**2
     action = "Repair" if any(p.folder.exists() for p in missing) else "Install"
+    if any(isinstance(p, components.DenoPackage) and p.ready() for p in missing):
+        action = "Update"
     prompt = (f"{action} the following components? Download up to {size:.1f} MiB. "
               f"Saved downloads will be reused when possible.\n\n{names}")
-    if action == "Repair":
+    if action in ("Repair", "Update"):
         prompt += "\n\nSetup will replace the component folder after validation."
     for package in missing:
         if isinstance(package, ProcessingRuntime):
@@ -124,7 +159,7 @@ def ensure_tools(parent, packages, *, manual=False):
     if CUDA in missing:
         prompt += ("\n\nRequires a compatible NVIDIA GPU and driver. Auto will prefer CUDA after "
                    "verification. Existing CPU files will stay in place.")
-    if QMessageBox.question(parent, "Install components", prompt) != QMessageBox.Yes:
+    if QMessageBox.question(parent, "Install components", reason + prompt) != QMessageBox.Yes:
         return False
     return InstallDialog(parent, missing).run()
 
@@ -158,7 +193,8 @@ class ComponentManager(QWidget):
             discard.clicked.connect(lambda checked=False, item=pkg: self.remove(item, downloads_only=True))
             self.discards[pkg] = discard
             self.sizes[pkg] = (QLabel(), QLabel())
-            title = QLabel(pkg.title + (" (fallback)" if pkg is components.YTDLP else ""), wordWrap=True)
+            name = "Managed Deno" if pkg is components.DENO else pkg.title
+            title = QLabel(name + (" (fallback)" if pkg is components.YTDLP else ""), wordWrap=True)
             grid.addWidget(title, row, 0, 1, 4)
             grid.addWidget(state, row, 4, 1, 2)
             widgets = (QLabel(f"Download\n{size_text(pkg.size)}"), *self.sizes[pkg], install, remove, discard)
@@ -210,9 +246,10 @@ class ComponentManager(QWidget):
         if not self.allowed():
             return
         downloads_only = downloads_only or not pkg.folder.exists()
-        prompt = (f"Remove {pkg.title} and its saved downloads?\n\n{pkg.folder}\n\n"
+        title = "managed Deno" if pkg is components.DENO else pkg.title
+        prompt = (f"Remove {title} and its saved downloads?\n\n{pkg.folder}\n\n"
                   "You can reinstall it later." if not downloads_only
-                  else f"Discard saved downloads for {pkg.title}?")
+                  else f"Discard saved downloads for {title}?")
         if QMessageBox.question(self, "Remove component", prompt,
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             InstallDialog(self, [pkg], remove=True, downloads_only=downloads_only).run()

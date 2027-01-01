@@ -23,6 +23,15 @@ def runtime(cuda=False):
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_incompatible_javascript_is_an_issue(self):
+        js = service.youtube_tools.JavaScript("", None, "Node.js 20.11.1 is incompatible")
+        with (ThreadPoolExecutor(2) as pool, patch.object(service, "check_tool", return_value="8"),
+              patch.object(service, "check_runtime", return_value=runtime()),
+              patch.object(service.youtube_tools, "javascript", return_value=js)):
+            rows = {r.name: r for r in service.Diagnostics(pool, OPTIONS).results()}
+        self.assertEqual(rows["JavaScript"].status, "Unavailable")
+        self.assertIn("20.11.1", rows["JavaScript"].detail)
+
     def test_cpu_only_fallback_and_partial_model(self):
         with ThreadPoolExecutor(2) as pool, patch.object(service, "check_tool", return_value="8.1"), \
                 patch.object(service, "check_runtime", side_effect=lambda kind, *_: runtime() if kind == "cpu" else None):
