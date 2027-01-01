@@ -7,7 +7,8 @@ from unittest.mock import patch
 from karaoke_app.application.services import media_library as media
 from karaoke_app.core import config
 from karaoke_app.infrastructure import storage
-from karaoke_app.infrastructure.media import instrumental, video
+from karaoke_app.infrastructure.media import instrumental, pipeline, video
+from karaoke_app.infrastructure import youtube_tools
 from karaoke_app.infrastructure.media import local_import, youtube_details
 
 
@@ -132,7 +133,7 @@ class MediaLibraryTests(unittest.TestCase):
             raise instrumental.PipelineError("Blocked")
 
         with patch.object(instrumental, "_run", blocked):
-            with self.assertRaisesRegex(ValueError, "requires sign-in"):
+            with self.assertRaisesRegex(ValueError, "Bot verification required"):
                 media.refresh_one(self.url)
         self.assertEqual(media.analyze(self.url), (info, cover))
 
@@ -224,6 +225,44 @@ class MediaLibraryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Private video") as error:
                 media.analyze(self.url)
         self.assertNotIn("secret", str(error.exception))
+
+    def test_analysis_and_log_share_actionable_errors(self):
+        cases = [
+            ("Sign in to confirm you're not a bot", "Bot verification required", "Pause requests"),
+            ("Sign in to view this video", "Authentication required", "browser"),
+            ("HTTP Error 429: Too Many Requests", "Rate limited", "retry later"),
+            ("Sign in to confirm your age", "Video restricted", "viewing restrictions"),
+            ("Private video. Sign in if you have access", "Video restricted", "owner"),
+            ("HTTP Error 403: Forbidden", "Access denied", "Refresh metadata"),
+            ("Unrecognized server response", "yt-dlp failed", "Check YouTube"),
+        ]
+        for error, category, advice in cases:
+            def fail(cmd, log, cwd):
+                log("ERROR: [youtube] " + error + " https://example.com/?token=secret")
+                raise pipeline.PipelineError("private command")
+
+            with self.subTest(error=error), patch.object(pipeline, "_run_process", fail):
+                with self.assertRaisesRegex(media.LookupFailed, category) as result:
+                    media.analyze(self.url)
+                last, history = youtube_tools.history()
+                self.assertIn(str(result.exception), last)
+                self.assertIn(advice, last)
+                self.assertNotIn("secret", history)
+                self.assertNotIn("private command", history)
+
+    def test_challenge_warning_survives_generic_download_and_subtitle_errors(self):
+        def fail(cmd, log, cwd):
+            log("WARNING: [youtube] n challenge solving failed")
+            log("ERROR: Requested format is not available")
+            raise pipeline.PipelineError("failed")
+
+        with patch.object(pipeline, "_run_process", fail):
+            with self.assertRaisesRegex(pipeline.PipelineError, "JavaScript challenge failed"):
+                instrumental._download(self.url, media.runtime(), self.folder, lambda _: None)
+            self.assertIn("Download  JavaScript challenge failed", youtube_tools.history()[0])
+            with self.assertRaisesRegex(ValueError, "Check Deno"):
+                media.preview(dict(video_id=self.folder.name, subtitles=["en"]), ("manual", "en"))
+            self.assertIn("Subtitles  JavaScript challenge failed", youtube_tools.history()[0])
 
     def test_analysis_reports_duration_limit(self):
         self.data["duration"] = 601

@@ -461,6 +461,10 @@ class MediaLibrary(QWidget):
         packages = (components.MEDIA,) if media_only else (components.MEDIA, *components.YOUTUBE)
         if tools and not ensure_tools(self, packages):
             return
+        self.online_request = tools and not media_only and self.tabs.currentIndex() == 1
+        if self.online_request:
+            self.recovery.hide()
+            self.analysis_error.hide()
         self.status.setText(message)
         self.add_local.setEnabled(False)
         self.tabs.setEnabled(False)
@@ -498,7 +502,7 @@ class MediaLibrary(QWidget):
         except Exception as exc:
             if self.control.cancelled.is_set():
                 self.scan("Cancelled. Completed downloads were kept.")
-            elif self.done == self.online_result:
+            elif self.online_request:
                 self.show_analysis_error(str(exc))
             elif self.done == self.finished_download:
                 if self.tabs.currentIndex() == 1:

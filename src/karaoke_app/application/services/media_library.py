@@ -1,11 +1,10 @@
 """Browse cached recordings offline and explicitly fetch YouTube metadata or media."""
 from dataclasses import dataclass
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 
 from karaoke_app.core import config
-from karaoke_app.infrastructure import components, storage
+from karaoke_app.infrastructure import components, storage, youtube_tools
 from karaoke_app.infrastructure.media import captions, instrumental, video, youtube_details
 from karaoke_app.infrastructure.media.generation_job import checkpoint
 
@@ -49,7 +48,6 @@ def inventory(video_id=None):
 
 
 def runtime():
-    from karaoke_app.infrastructure import youtube_tools
     python = components.runtime(config.APP_DIR, "cpu")
     if not config.PORTABLE and not python.is_file() and not youtube_tools.updated():
         raise ValueError("Install the CPU runtime with yt-dlp first.")
@@ -95,36 +93,25 @@ def analyze(value, *, force=False):
             return record.info, record.cover
     python = runtime()
     video_id = url.split("v=")[1]
-    error = "yt-dlp returned no video details."
     for thumbnail in (True, False):
         checkpoint()
         with TemporaryDirectory() as temp:
             cmd = instrumental._youtube_command(python, analyze=True, thumbnail=thumbnail)
-
-            def capture(line):
-                nonlocal error
-                if line.startswith("ERROR:"):
-                    # Signed media links and request parameters must stay out of the UI.
-                    error = re.sub(r"https?://\S+", "[URL]", line[6:].strip())[:300]
-
+            report = youtube_tools.RequestReport()
             try:
-                instrumental._run([*cmd, "--", url], capture, cwd=temp)
+                instrumental._run([*cmd, "--", url], report, cwd=temp)
             except instrumental.PipelineError:
                 # A failed thumbnail request can still leave usable metadata.
                 checkpoint()
             except OSError as exc:
-                raise ValueError(f"Could not start yt-dlp. {exc}") from exc
+                raise ValueError(youtube_tools.START_ERROR) from exc
             checkpoint()
             work = Path(temp)
             if (work / "source.info.json").is_file():
                 return youtube_details.extract(work, video_id)
-            if instrumental.requires_sign_in(error):
-                raise LookupFailed(instrumental.SIGN_IN_MESSAGE)
-            if any(reason in error.lower() for reason in ("private video", "video unavailable")):
-                break
-    if any(token in error.lower() for token in ("timeout", "timed out", "connection", "getaddrinfo", "network")):
-        raise LookupFailed("Could not reach YouTube. Check your connection and retry.")
-    raise LookupFailed(f"Could not analyze video. {error}")
+            if report.reason:
+                raise LookupFailed(report.reason)
+    raise LookupFailed(youtube_tools.UNKNOWN)
 
 
 def store(folder, info, cover):

@@ -169,42 +169,75 @@ def check():
     return "\n".join(lines), release if release and release.available(current) else None
 
 
-# Only predefined messages may enter the persistent history.
+# Higher priority wins across warnings and errors. Only fixed text goes into the UI and history.
 CAUSES = (
-    ("sign in", "YouTube requires sign-in. Use local files or retry later."),
-    ("not a bot", "YouTube requested verification."),
-    ("private video", "Private video"),
-    ("video unavailable", "Video unavailable"),
-    ("http error 429", "Rate limited (HTTP 429)"),
-    ("http error 403", "Access denied (HTTP 403)"),
-    ("javascript", "JavaScript runtime or challenge failed"),
-    ("challenge", "Player challenge failed"),
-    ("timed out", "Connection timed out"),
-    ("getaddrinfo", "DNS lookup failed"),
-    ("connection", "Connection failed"),
-    ("requested format", "Requested format unavailable"),
-    ("no module named", "Python package missing"),
-    ("ffmpeg", "FFmpeg failed or missing"),
+    (("not a bot", "unusual traffic", "automated queries", "verify you are human"),
+     "Bot verification required. Check the video in your browser. Pause requests and retry later or import local files."),
+    (("http error 429", "http 429", "too many requests", "rate limit", "rate-limit"),
+     "Rate limited. Pause requests and retry later. Avoid repeated analysis."),
+    (("private video", "video is private"),
+     "Video restricted. Private video. Check access with the owner or choose another recording."),
+    (("age-restricted", "age restricted", "confirm your age", "members-only", "members only",
+      "join this channel", "not available in your country", "blocked in your country", "copyright"),
+     "Video restricted. Check viewing restrictions in your browser or choose another recording."),
+    (("sign in", "sign-in required", "login required", "authentication required", "http error 401"),
+     "Authentication required. YouTube requires sign-in. Check access in your browser. "
+     "KaraokeMaker does not share browser sessions. Import local files if available."),
+    (("javascript runtime", "js runtime", "challenge solving failed", "challenge solver",
+      "signature extraction failed", "nsig extraction failed", "n challenge", "player challenge",
+      "javascript challenge", "js challenge"),
+     "JavaScript challenge failed. Open Settings > Components > Check YouTube. "
+     "Check Deno or Node.js and update yt-dlp if available."),
+    (("http error 403", "http 403", "403 forbidden"),
+     "Access denied (HTTP 403). Refresh metadata once. If access is still denied, try later."),
+    (("video unavailable", "video is unavailable", "video has been removed"),
+     "Video unavailable. Check the link in your browser or choose another recording."),
+    (("timed out", "timeout", "getaddrinfo", "connection", "network is unreachable", "name resolution"),
+     "Could not reach YouTube. Check your connection and retry."),
+    (("requested format", "no video formats"),
+     "Requested format unavailable. Refresh metadata and choose another quality."),
+    (("no module named", "ffmpeg not found", "ffprobe not found"),
+     "Missing dependency. Check yt-dlp and FFmpeg in Settings > Components."),
 )
+
+START_ERROR = "Could not start yt-dlp. Check the installation in Settings > Components."
+UNKNOWN = "yt-dlp failed. Check the link and run Check YouTube in Settings > Components."
+
+
+class RequestReport:
+    def __init__(self, log=None):
+        self.log = log
+        self.priority = len(CAUSES)
+        self.reason = ""
+
+    def __call__(self, line):
+        if line.startswith(("ERROR:", "WARNING:", "ModuleNotFoundError:")) or ": No module named" in line:
+            message = re.sub(r"https?://\S+", "", line.lower())
+            for index, (markers, reason) in enumerate(CAUSES):
+                if index >= self.priority:
+                    break
+                if any(marker in message for marker in markers):
+                    self.priority, self.reason = index, reason
+                    break
+        elif self.log and not line.startswith("$ "):
+            self.log(line)
 
 
 def run(process, cmd, log, cwd):
+    from .media.generation_job import GenerationCancelled
+
     action = ("Subtitles" if "--write-subs" in cmd or "--write-auto-subs" in cmd else
               "Analysis" if "--skip-download" in cmd else "Download")
-    reason = ""
-
-    def capture(line):
-        nonlocal reason
-        if not line.startswith("$ "):
-            message = line.lower()
-            reason = next((label for key, label in CAUSES if key in message), reason)
-        log(line)
-
+    report = log if isinstance(log, RequestReport) else RequestReport(log)
     try:
-        process(cmd, capture, cwd)
+        process(cmd, report, cwd)
+    except GenerationCancelled:
+        record(action, "Cancelled")
+        raise
     except Exception as exc:
-        outcome = reason or ("Could not start yt-dlp" if isinstance(exc, OSError) else "yt-dlp failed")
-        record(action, outcome)
+        if isinstance(exc, OSError):
+            report.reason = START_ERROR
+        record(action, report.reason or UNKNOWN)
         raise
     record(action, "OK")
 

@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+from .. import youtube_tools
 from . import instrumental
 from .generation_job import checkpoint
 
@@ -51,7 +52,8 @@ def fetch(python, info, track):
                 "--sub-langs", language, "--sub-format", "json3", "--", url])
     with TemporaryDirectory() as temp:
         try:
-            instrumental._run(cmd, lambda _: None, cwd=temp)
+            report = youtube_tools.RequestReport()
+            instrumental._run(cmd, report, cwd=temp)
             checkpoint()
             path = Path(temp) / f"download.{language}.json3"
             if path.stat().st_size > 8_000_000:
@@ -59,6 +61,8 @@ def fetch(python, info, track):
             data = json.loads(path.read_bytes())
         except (instrumental.PipelineError, OSError, json.JSONDecodeError) as exc:
             checkpoint()
+            if report.reason:
+                raise ValueError(report.reason) from exc
             raise ValueError(f"Could not fetch {source} subtitles ({language}). Try another track or retry later.") from exc
         return convert(data)
 

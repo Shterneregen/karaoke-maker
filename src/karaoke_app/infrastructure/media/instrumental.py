@@ -52,14 +52,6 @@ def youtube_url(value: str) -> str:
     return "https://www.youtube.com/watch?v=" + video
 
 
-SIGN_IN_MESSAGE = ("YouTube requires sign-in. Cached files remain available. "
-                   "Use a local video or try refreshing later.")
-
-
-def requires_sign_in(line):
-    return "sign in" in line.lower() or "not a bot" in line.lower()
-
-
 def _youtube_command(python: Path, *, analyze=False, thumbnail=True):
     launcher = youtube_tools.launcher(python)
     engine, path = youtube_tools.javascript()
@@ -89,22 +81,11 @@ def _download(url: str, python: Path, temp: Path, log: LogFn, *, video: bool = F
     limit = f"[height<={int(height)}]"
     selection = (f"bestvideo{limit}[ext=mp4]/bestvideo{limit}/best{limit}" if video else "bestaudio/best")
     cmd = [*_youtube_command(python), "-f", selection]
-    blocked = False
-
-    def report(line):
-        nonlocal blocked
-        if line.startswith("ERROR:") and requires_sign_in(line):
-            blocked = True
-            log(SIGN_IN_MESSAGE)
-        else:
-            log(line)
-
+    report = youtube_tools.RequestReport(log)
     try:
         _run([*cmd, "--", url], report, cwd=str(temp))
-    except PipelineError as exc:
-        if blocked:
-            raise PipelineError(SIGN_IN_MESSAGE) from exc
-        raise PipelineError(f"YouTube download failed for {url}. Check the link or choose a local file.") from exc
+    except (PipelineError, OSError) as exc:
+        raise PipelineError(report.reason or youtube_tools.UNKNOWN) from exc
     files = list(temp.glob("download.*"))
     if len(files) != 1:
         raise PipelineError("No download. Choose a single video up to 10 minutes long.")

@@ -86,6 +86,17 @@ track from the library keeps the original file.
 
 ### Download Center
 
+When analysis, a download or a subtitle preview fails, check the message above the recording. **Settings → Components → YouTube → Request and error log** shows the same guidance for failed yt-dlp requests when logging is enabled.
+
+| Message | Suggested action |
+|---|---|
+| Bot verification required | Check playback in your browser and pause requests before trying again. |
+| Authentication required | Check account access in your browser. Use local files if the recording requires a signed-in session. |
+| Rate limited | Wait before retrying. Repeated analysis sends more requests. |
+| JavaScript challenge failed | Choose **Check components → Check YouTube**. Check Deno or Node.js and update yt-dlp if available. |
+| Video restricted | Check viewing restrictions or ask the owner about access to a private video. |
+| Access denied (HTTP 403) | Refresh metadata once. A 403 alone does not identify the cause. |
+
 If full analysis fails and no details are cached, KaraokeMaker tries YouTube
 oEmbed for the public title, channel and thumbnail. The **Metadata** entry
 can be used to attach a local video. Duration, available streams and subtitle

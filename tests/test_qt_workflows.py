@@ -92,6 +92,11 @@ class WorkflowTests(unittest.TestCase):
             page.analyze(force=True)
             self.wait(lambda: page.job)
         self.assertEqual(page.track.currentData(), ("manual", "ru"))
+        with patch.object(media, "preview", side_effect=ValueError("Rate limited. Pause requests.")):
+            page.preview_track()
+            self.wait(lambda: page.job)
+        self.assertTrue(page.recovery.isVisible())
+        self.assertIn("Pause requests", page.analysis_error.text())
         page.track.setCurrentIndex(1)
         page.audio.setChecked(False)
         page.subtitles.setChecked(True)
