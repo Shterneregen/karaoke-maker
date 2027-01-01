@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from pathlib import Path
 
 from faster_whisper import WhisperModel
@@ -21,6 +22,8 @@ def main():
     try:
         model = WhisperModel(args.model, local_files_only=True, **options)
     except OSError:
+        if os.environ.get("HF_HUB_OFFLINE") == "1":
+            raise
         model = WhisperModel(args.model, **options)
 
     segments_iter, info = model.transcribe(

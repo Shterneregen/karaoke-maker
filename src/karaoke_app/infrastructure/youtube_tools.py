@@ -8,7 +8,6 @@ import math
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -108,7 +107,7 @@ def verify_deno(path, package):
 
 
 def latest_deno():
-    with requests.get("https://api.github.com/repos/denoland/deno/releases/latest", timeout=10) as response:
+    with network.download(network.UPDATES, "https://api.github.com/repos/denoland/deno/releases/latest", timeout=10) as response:
         response.raise_for_status()
         data = response.json()
     tag = data["tag_name"]
@@ -157,7 +156,7 @@ class Release:
 
 
 def latest():
-    with requests.get("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest", timeout=10) as response:
+    with network.download(network.UPDATES, "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest", timeout=10) as response:
         response.raise_for_status()
         data = response.json()
     tag = data["tag_name"]
@@ -199,7 +198,7 @@ def _install(release):
     with TemporaryDirectory(dir=target.parent) as temp:
         path = Path(temp) / target.name
         digest = hashlib.sha256()
-        with requests.get(url, stream=True, timeout=20) as response, path.open("xb") as file:
+        with network.download(network.UPDATES, url, stream=True, timeout=20) as response, path.open("xb") as file:
             response.raise_for_status()
             for chunk in response.iter_content(256 * 1024):
                 if file.tell() + len(chunk) > release.size:
@@ -214,61 +213,7 @@ def _install(release):
 
 
 def network_check(route=None):
-    """Only probe public infrastructure. Never send a recording URL or follow redirects."""
-    preview = route is not None
-    route = route or network.current()
-    lines = ["YouTube route  " + route.label()]
-    targets = [("YouTube", "https://www.youtube.com/generate_204"),
-               ("Thumbnails", "https://i.ytimg.com/robots.txt")]
-    if route.enabled:
-        try:
-            route.validate()
-            with socket.create_connection((route.host, route.port), timeout=route.timeout):
-                lines.append("Proxy TCP connection established.")
-        except ValueError as exc:
-            return str(exc)
-        except OSError:
-            return "\n".join(lines + ["Proxy unreachable. Check the server and port. No direct retry."])
-    if not preview:
-        targets.append(("GitHub (system defaults)", "https://api.github.com/"))
-    for label, url in targets:
-        start = monotonic()
-        try:
-            selected = network.Route() if url == "https://api.github.com/" else route
-            with network.get(url, selected, (4, 5)) as response:
-                code = response.status_code
-                status = f"HTTPS reachable (HTTP {code})"
-                if 300 <= code < 400:
-                    status += ". Unexpected redirect. Check network sign-in."
-                elif code in (403, 429):
-                    status += ". Access limited. Retry later."
-                elif code >= 500:
-                    status += ". Service error. Retry later."
-        except requests.exceptions.SSLError:
-            status = "TLS verification failed. Check the system clock and trusted certificates."
-        except requests.exceptions.ProxyError:
-            status = "Proxy connection failed. Check proxy settings."
-        except requests.exceptions.InvalidSchema:
-            status = "Proxy support unavailable. Repair the application installation."
-        except requests.Timeout:
-            status = "Connection timed out. Check network connectivity."
-        except requests.RequestException as exc:
-            cause = exc
-            for _ in range(8):
-                if not cause.__context__ or isinstance(cause, socket.gaierror):
-                    break
-                cause = cause.__context__
-            if isinstance(cause, socket.gaierror):
-                status = "DNS lookup failed. Check your DNS settings."
-            elif selected.enabled:
-                status = "Proxy request failed. Check protocol, authentication and DNS settings."
-            else:
-                status = "HTTPS connection failed. Check connectivity and firewall settings."
-        line = f"{label}  {status}  ({(monotonic() - start) * 1000:.0f} ms)"
-        lines.append(line)
-        if not preview and not status.startswith("HTTPS reachable (HTTP 2"):
-            record("Connectivity", line)
-    return "\n".join(lines + ["These checks do not test access to a recording."])
+    return network.check_connection(route, report=lambda line: record("Connectivity", line))
 
 
 def check():

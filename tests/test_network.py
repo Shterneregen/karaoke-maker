@@ -21,6 +21,62 @@ class NetworkTests(unittest.TestCase):
         self.addCleanup(flags.stop)
         self.route = network.Route(enabled=True, auth=True, username="user@name", password="secret:#")
 
+    def test_service_profiles_and_snapshot(self):
+        models = replace(self.route, port=8001)
+        updates = replace(self.route, protocol="HTTP", port=8002)
+        with patch.object(network, "proxy_credentials") as vault:
+            vault.read.return_value = (models.username, models.password)
+            network.save_routes({network.MODELS: models, network.UPDATES: updates})
+            self.assertEqual(vault.write.call_count, 2)
+            self.assertNotIn("secret", desktop.preferences_path().read_text())
+            self.assertFalse(network.current().enabled)
+            self.assertFalse(network.current(network.COMPONENTS).enabled)
+            job = GenerationJob(config.APP_DIR)
+            network.save_routes({network.MODELS: network.Route()})
+            vault.delete.assert_called_once()
+            self.assertFalse(network.current(network.MODELS).enabled)
+            with job.scope():
+                self.assertEqual(network.current(network.MODELS), models)
+                self.assertEqual(network.current(network.UPDATES), updates)
+
+    def test_component_resume_and_update_use_independent_routes(self):
+        from karaoke_app.infrastructure import components
+        import hashlib
+        package = replace(components.MEDIA, size=6, sha256=hashlib.sha256(b"abcdef").hexdigest())
+        target = config.APP_DIR / "part"
+        target.write_bytes(b"abc")
+        update = replace(self.route, protocol="HTTP", port=9000)
+        with (network.using({network.COMPONENTS: self.route, network.UPDATES: update}),
+              patch.object(network.requests, "get") as get):
+            response = get.return_value.__enter__.return_value
+            response.status_code = 206
+            response.headers = {"Content-Range": "bytes 3-5/6"}
+            response.iter_content.return_value = [b"def"]
+            components.download(package, target, Mock(), Mock())
+            self.assertEqual(get.call_args.kwargs["headers"]["Range"], "bytes=3-")
+            self.assertEqual(get.call_args.kwargs["proxies"]["https"], self.route.url())
+            get.side_effect = network.requests.exceptions.ProxyError("secret")
+            for action in (youtube_tools.latest, youtube_tools.latest_deno):
+                with self.assertRaises(network.requests.RequestException) as error:
+                    action()
+                self.assertNotIn("secret", str(error.exception))
+                self.assertEqual(get.call_args.kwargs["proxies"]["https"], update.url())
+            self.assertEqual(get.call_count, 3)
+
+    def test_service_probes_only_check_selected_hosts(self):
+        with patch.object(network, "get") as get:
+            get.return_value.__enter__.return_value.status_code = 200
+            for key, host in ((network.MODELS, "huggingface.co"), (network.COMPONENTS, "pythonhosted.org"),
+                              (network.UPDATES, "api.github.com")):
+                get.reset_mock()
+                network.check_connection(network.Route(), key)
+                urls = [call.args[0] for call in get.call_args_list]
+                self.assertTrue(any(host in url for url in urls))
+                if key == network.COMPONENTS:
+                    wheel = next(c for c in get.call_args_list if host in c.args[0])
+                    self.assertTrue(wheel.kwargs["headers_only"])
+                self.assertFalse(any("youtube" in url for url in urls))
+
     def test_proxy_validation_and_dns(self):
         self.assertEqual(self.route.url(), "socks5h://user%40name:secret%3A%23@127.0.0.1:10808")
         self.assertTrue(replace(self.route, remote_dns=False).url().startswith("socks5://"))
@@ -100,7 +156,7 @@ class NetworkTests(unittest.TestCase):
             direct.assert_not_called()
 
     def test_unreachable_proxy_does_not_send_requests(self):
-        with (patch.object(youtube_tools.socket, "create_connection", side_effect=OSError("secret")),
+        with (patch.object(network.socket, "create_connection", side_effect=OSError("secret")),
               patch.object(network.requests, "get") as get):
             report = youtube_tools.network_check(self.route)
             self.assertIn("Proxy unreachable", report)

@@ -1,5 +1,5 @@
 """Small, independently downloadable Windows tools for Thin Portable."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import os
 from pathlib import Path
@@ -13,6 +13,7 @@ import requests
 
 from karaoke_app.core import config
 from .storage import linked
+from . import network
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Package:
     sha256: str
     members: tuple[str, ...]
     expanded: int = 0
+    service: str = network.COMPONENTS
 
     @property
     def folder(self):
@@ -212,7 +214,7 @@ def download(package, archive, progress, check):
         headers = {"Accept-Encoding": "identity"}
         if count:
             headers["Range"] = f"bytes={count}-"
-        with requests.get(package.url, timeout=(10, 30), stream=True, headers=headers) as response:
+        with network.download(package.service, package.url, timeout=(10, 30), stream=True, headers=headers) as response:
             if response.status_code == 416 and count:
                 archive.unlink()
                 raise ValueError("Server rejected the saved offset. Retry to restart the download.")
@@ -265,6 +267,8 @@ def install(package, progress, cancelled, *, repair=False):
     with TemporaryDirectory(dir=target.parent, prefix=".install-") as tmp:
         staged = Path(tmp) / "ready"
         staged.mkdir()
+        if isinstance(package, DenoPackage) and package.ready():
+            package = replace(package, service=network.UPDATES)
         download(package, archive, progress, check)
         if package.expanded:
             with ZipFile(archive) as source:

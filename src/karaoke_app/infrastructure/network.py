@@ -1,15 +1,29 @@
-"""Immutable per-job YouTube routing. Other services keep their existing environment."""
+"""Immutable per-job network settings for independent services."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from ipaddress import ip_address
 import re
+import socket
+from time import monotonic
 from urllib.parse import quote
 from uuid import uuid4
 
 import requests
 
 from . import desktop, proxy_credentials
+
+
+YOUTUBE = "youtube"
+MODELS = "models"
+COMPONENTS = "components"
+UPDATES = "updates"
+SERVICES = {
+    YOUTUBE: "YouTube",
+    MODELS: "Model downloads",
+    COMPONENTS: "Component installation",
+    UPDATES: "Tool updates",
+}
 
 
 @dataclass(frozen=True)
@@ -71,8 +85,8 @@ class Route:
         return f"KaraokeMaker/YouTube/{self.protocol}/{self.host}/{self.port}/{ref}"
 
 
-def load(prefs):
-    data = prefs.get("youtube_proxy", {})
+def load(prefs, service=YOUTUBE):
+    data = prefs.get(service + "_proxy", {})
     if not isinstance(data, dict):
         data = {"enabled": True, "host": ""}
     try:
@@ -94,51 +108,167 @@ def load(prefs):
 
 
 def save(route, **changes):
-    route.validate()
+    return save_routes({YOUTUBE: route}, **changes)["youtube_proxy"]
+
+
+def save_routes(routes, **changes):
+    """Publish references together, retiring old credentials only after saving."""
     prefs = desktop.preferences()
-    old = load(prefs)
-    data = route.preferences()
-    previous = prefs.get("youtube_proxy")
-    ref = previous.get("credential") if isinstance(previous, dict) else None
-    target = old.target(ref) if old.auth and old.username else None
-    new_target = None
-    if route.auth:
-        if route == old:
-            data["credential"] = ref
-        else:
-            data["credential"] = uuid4().hex
-            new_target = route.target(data["credential"])
-            proxy_credentials.write(new_target, route.username, route.password)
+    pending, retired = [], []
+    updates = {}
     try:
-        desktop.update_preferences(youtube_proxy=data, **changes)
+        for service, route in routes.items():
+            route.validate()
+            old = load(prefs, service)
+            key = service + "_proxy"
+            data = route.preferences()
+            if old.auth and old.username and old != route:
+                retired.append(old.target(prefs[key]["credential"]))
+            if route.auth:
+                if route == old:
+                    data["credential"] = prefs[key]["credential"]
+                else:
+                    data["credential"] = uuid4().hex
+                    target = route.target(data["credential"])
+                    proxy_credentials.write(target, route.username, route.password)
+                    pending.append(target)
+            updates[key] = data
+        desktop.update_preferences(**updates, **changes)
     except Exception:
-        if new_target:
-            proxy_credentials.delete(new_target)
+        for target in pending:
+            proxy_credentials.delete(target)
         raise
-    if target and old != route:
+    for target in retired:
         proxy_credentials.delete(target)
-    return data
+    return updates
 
 
-_active = ContextVar("youtube_route", default=None)
+_active = ContextVar("network_routes", default={})
 
 
-def current():
-    return _active.get() or load(desktop.preferences())
+def current(service=YOUTUBE):
+    return _active.get().get(service) or load(desktop.preferences(), service)
+
+
+def snapshot():
+    prefs = desktop.preferences()
+    return {key: _active.get().get(key) or load(prefs, key) for key in SERVICES}
 
 
 @contextmanager
 def using(route):
-    token = _active.set(route)
+    routes = {YOUTUBE: route} if isinstance(route, Route) else route
+    token = _active.set({**_active.get(), **routes})
     try:
         yield
     finally:
         _active.reset(token)
 
 
-def get(url, route, timeout):
+def run_with_routes(routes, action, *args):
+    with using(routes):
+        return action(*args)
+
+
+@contextmanager
+def download(service, url, *, timeout, **kwargs):
+    """Allow CDN redirects while keeping proxy details out of installer errors."""
+    route = current(service)
+    if route.enabled:
+        proxy = route.url()
+        kwargs["proxies"] = {"https": proxy, "http": proxy}
+        timeout = route.timeout
+    try:
+        with requests.get(url, timeout=timeout, **kwargs) as response:
+            yield response
+    except requests.RequestException as exc:
+        if not route.enabled:
+            raise
+        code = exc.response.status_code if exc.response is not None else None
+        detail = f"HTTP {code}" if code else "connection failed"
+        raise requests.RequestException(
+            f"{SERVICES[service]} via {route.protocol} proxy: {detail}. Check Settings > Network."
+        ) from None
+
+
+def get(url, route, timeout, *, headers_only=False):
+    request = requests.head if headers_only else requests.get
     if not route.enabled:
-        return requests.get(url, timeout=timeout, allow_redirects=False, stream=True)
+        return request(url, timeout=timeout, allow_redirects=False, stream=True)
     proxy = route.url()
-    return requests.get(url, timeout=route.timeout, allow_redirects=False, stream=True,
+    return request(url, timeout=route.timeout, allow_redirects=False, stream=True,
                         proxies={"http": proxy, "https": proxy})
+
+
+def check_connection(route=None, service=YOUTUBE, *, report=None):
+    """Only probe public infrastructure. Never send a recording URL or follow redirects."""
+    preview = route is not None
+    route = route or current(service)
+    lines = [SERVICES[service] + " route  " + route.label()]
+    github = ("GitHub", "https://api.github.com/")
+    targets = {
+        YOUTUBE: [("YouTube", "https://www.youtube.com/generate_204"),
+                  ("Thumbnails", "https://i.ytimg.com/robots.txt")],
+        MODELS: [("Hugging Face", "https://huggingface.co/robots.txt"),
+                 ("PyTorch", "https://download.pytorch.org/whl/"),
+                 ("Demucs", "https://dl.fbaipublicfiles.com/robots.txt")],
+        COMPONENTS: [("GitHub", "https://github.com/robots.txt"),
+                     ("PyTorch", "https://download-r2.pytorch.org/whl/")],
+        UPDATES: [github, ("GitHub releases", "https://github.com/robots.txt")],
+    }[service]
+    if route.enabled:
+        try:
+            route.validate()
+            with socket.create_connection((route.host, route.port), timeout=route.timeout):
+                lines.append("Proxy TCP connection established.")
+        except ValueError as exc:
+            return str(exc)
+        except OSError:
+            return "\n".join(lines + ["Proxy unreachable. Check the server and port. No direct retry."])
+    checks = [(label, url, route, False) for label, url in targets]
+    if service == COMPONENTS:
+        from .portable_runtime import locked_wheels
+        wheel = next(w.url for w in locked_wheels() if w.url.startswith("https://files.pythonhosted.org/"))
+        checks.append(("PyPI", wheel, route, True))
+    if not preview and service == YOUTUBE:
+        updates = current(UPDATES)
+        checks.append((f"GitHub ({updates.label()})", github[1], updates, False))
+    for label, url, selected, headers_only in checks:
+        start = monotonic()
+        try:
+            with get(url, selected, (4, 5), headers_only=headers_only) as response:
+                code = response.status_code
+                status = f"HTTPS reachable (HTTP {code})"
+                if 300 <= code < 400:
+                    status += ". Unexpected redirect. Check network sign-in."
+                elif code in (403, 429):
+                    status += ". Access limited. Retry later."
+                elif code >= 500:
+                    status += ". Service error. Retry later."
+        except requests.exceptions.SSLError:
+            status = "TLS verification failed. Check the system clock and trusted certificates."
+        except requests.exceptions.ProxyError:
+            status = "Proxy connection failed. Check proxy settings."
+        except requests.exceptions.InvalidSchema:
+            status = "Proxy support unavailable. Repair the application installation."
+        except ValueError:
+            status = "Invalid proxy settings. Check Settings > Network."
+        except requests.Timeout:
+            status = "Connection timed out. Check network connectivity."
+        except requests.RequestException as exc:
+            cause = exc
+            for _ in range(8):
+                if not cause.__context__ or isinstance(cause, socket.gaierror):
+                    break
+                cause = cause.__context__
+            if isinstance(cause, socket.gaierror):
+                status = "DNS lookup failed. Check your DNS settings."
+            elif selected.enabled:
+                status = "Proxy request failed. Check protocol, authentication and DNS settings."
+            else:
+                status = "HTTPS connection failed. Check connectivity and firewall settings."
+        line = f"{label}  {status}  ({(monotonic() - start) * 1000:.0f} ms)"
+        lines.append(line)
+        if report and not preview and not status.startswith("HTTPS reachable (HTTP 2"):
+            report(line)
+    return "\n".join(lines + (["These checks do not test access to a recording."] if service == YOUTUBE else []))

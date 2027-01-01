@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from karaoke_app.infrastructure import components
+from karaoke_app.infrastructure import components, network
 from karaoke_app.core.config import AppConfig
 from karaoke_app.core.confidence import valid_score
 from karaoke_app.infrastructure.transcript import project_data
@@ -50,7 +50,6 @@ def _run(cmd: list[str], log: LogFn, cwd: str | None = None) -> None:
 def _run_process(cmd, log, cwd):
     proxy_input = None
     if "yt_dlp" in cmd or Path(cmd[0]).name == "yt-dlp.exe":
-        from .. import network
         route = network.current()
         if route.enabled:
             # Keep proxy credentials out of argv, subprocess errors and temporary files.
@@ -71,12 +70,14 @@ def _run_process(cmd, log, cwd):
         env.pop("PYTHONPATH", None)
     if "demucs" in cmd or any(Path(arg).name in ("ctc_runner.py", "fw_runner.py") for arg in cmd):
         model_env = job_model_environment()
-        if "KARAOKE_OFFLINE_MODELS" in model_env:
-            from ..portable_models import require_model
-            try:
+        from ..portable_models import prepare_worker, require_model
+        try:
+            if "KARAOKE_OFFLINE_MODELS" in model_env:
                 require_model(Path(model_env["KARAOKE_OFFLINE_MODELS"]), cmd)
-            except ValueError as exc:
-                raise PipelineError(str(exc)) from exc
+            elif network.current(network.MODELS).enabled:
+                model_env = prepare_worker(cmd, checkpoint, log)
+        except (ValueError, OSError) as exc:
+            raise PipelineError(str(exc)) from exc
         env.update(model_env)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"

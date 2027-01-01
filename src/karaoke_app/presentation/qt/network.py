@@ -1,8 +1,8 @@
-"""YouTube connection settings and a non-persistent connection test."""
+"""Per-service connection settings and a non-persistent connection test."""
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QLabel, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
-from karaoke_app.infrastructure import network, youtube_tools
+from karaoke_app.infrastructure import network
 from .forms import button, check, combo, row, section
 
 
@@ -16,12 +16,16 @@ class NetworkPanel(QWidget):
         self.timer.timeout.connect(self.poll)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        proxy, form = section("YouTube connection")
+        proxy, form = section("Connection settings")
         layout.addWidget(proxy)
-        self.enabled = check("Use a proxy for YouTube", False)
+        self.routes = {}
+        self.service = combo(list(network.SERVICES.values()))
+        self.key = network.YOUTUBE
+        form.addRow("Service", self.service)
+        self.description = QLabel(wordWrap=True)
+        form.addRow(self.description)
+        self.enabled = check("Use a proxy for this service", False)
         form.addRow(self.enabled)
-        form.addRow(QLabel("Applies to analysis, audio, video, subtitles, public metadata and thumbnails. "
-                           "Other services keep their existing settings.", wordWrap=True))
         self.protocol = combo(["SOCKS5", "HTTP"])
         self.host = QLineEdit(placeholderText="127.0.0.1")
         self.port = QSpinBox()
@@ -57,6 +61,19 @@ class NetworkPanel(QWidget):
         self.host.textChanged.connect(self.endpoint_changed)
         self.port.valueChanged.connect(self.endpoint_changed)
         self.protocol.currentTextChanged.connect(self.endpoint_changed)
+        self.service.currentIndexChanged.connect(self.switch)
+
+    def switch(self, index):
+        self.routes[self.key] = self.value()
+        self.key = list(network.SERVICES)[index]
+        self.load(self.routes.get(self.key, network.Route()))
+
+    def load_routes(self, prefs):
+        self.routes = {key: network.load(prefs, key) for key in network.SERVICES}
+        self.load(self.routes[self.key])
+
+    def values(self):
+        return {**self.routes, self.key: self.value()}
 
     def endpoint_changed(self):
         # Never reuse a stored password after switching to another server.
@@ -64,6 +81,12 @@ class NetworkPanel(QWidget):
         self.changed()
 
     def load(self, route):
+        self.description.setText({
+            network.YOUTUBE: "Analysis, audio, video, subtitles, public metadata and thumbnails.",
+            network.MODELS: "Whisper, Demucs and alignment models from the catalog, including first use.",
+            network.COMPONENTS: "Installation and repair of FFmpeg, Python, CPU/CUDA packages, Deno and yt-dlp.",
+            network.UPDATES: "GitHub release checks and updates for yt-dlp and Deno.",
+        }[self.key])
         self.enabled.setChecked(route.enabled)
         self.protocol.setCurrentText(route.protocol)
         self.host.setText(route.host)
@@ -104,7 +127,8 @@ class NetworkPanel(QWidget):
                 return
         self.test.setEnabled(False)
         self.result.setText("Testing connection…")
-        self.task = self.pool.submit(youtube_tools.network_check, self.snapshot)
+        self.test_key = self.key
+        self.task = self.pool.submit(network.check_connection, self.snapshot, self.key)
         self.timer.start(120)
 
     def poll(self):
@@ -112,6 +136,6 @@ class NetworkPanel(QWidget):
             return
         self.timer.stop()
         self.test.setEnabled(True)
-        if self.snapshot == self.value():
+        if self.test_key == self.key and self.snapshot == self.value():
             self.result.setText("Connection test failed." if self.task.exception() else self.task.result())
         self.task = self.snapshot = None

@@ -7,7 +7,7 @@ import shutil
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-from . import components, storage
+from . import components, network, storage
 
 
 def safe_path(root, relative):
@@ -160,7 +160,7 @@ def asset(url, size, digest):
         name = "torch/hub/checkpoints/" + Path(source.path).name
     else:
         raise ValueError("Unknown model provider.")
-    return components.Package(name, url, size, digest, ())
+    return components.Package(name, url, size, digest, (), service=network.MODELS)
 
 
 def catalog():
@@ -169,7 +169,7 @@ def catalog():
             for family, models in data.items() for name, files in models.items()]
 
 
-def require_model(root, command):
+def model_key(command):
     # Torch workers can initiate their own downloads independently of HF_HUB_OFFLINE.
     if command[1:3] == ["-m", "demucs"]:
         family, name = "Demucs", command[command.index("--name") + 1]
@@ -179,6 +179,32 @@ def require_model(root, command):
             name = "large-v3"
     else:
         family, name = "Alignment", command[5]
+    return family, name
+
+
+def prepare_worker(command, checkpoint, log):
+    """Fetch pinned weights in the desktop process. Workers need no proxy secrets."""
+    family, name = model_key(command)
+    if family == "Whisper" and Path(name).is_dir():
+        return {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+    model = next((item for item in catalog() if (item.family, item.name) == (family, name)), None)
+    if model is None:
+        raise ValueError(f"{family} / {name} is outside the proxy download catalog. "
+                         "Choose a model in Settings > Models.")
+    root = storage.prepare_manager_root(create=True)
+
+    def cancelled():
+        checkpoint()
+        return False
+
+    if not model.inspect(root)[0]:
+        model.install(lambda count: checkpoint(), cancelled, log)
+    require_model(root, command)
+    return storage.cache_environment(root, offline=True)
+
+
+def require_model(root, command):
+    family, name = model_key(command)
     for model in catalog():
         if (family, name) == (model.family, model.name) and model.inspect(root)[0]:
             return

@@ -103,8 +103,28 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(page.retry_button.isEnabled())
             remote.assert_not_called()
 
+    def test_independent_network_forms(self):
+        from karaoke_app.infrastructure import network
+        page = self.lib.settings
+        self.lib.navigate(page)
+        page.go("Network")
+        panel = page.network
+        for index in (1, 2, 3):
+            panel.service.setCurrentIndex(index)
+            panel.enabled.setChecked(True)
+            panel.port.setValue(8010 + index)
+        panel.service.setCurrentIndex(1)
+        self.assertEqual(panel.port.value(), 8011)
+        self.assertTrue(page.save())
+        self.assertFalse(network.current().enabled)
+        page.defaults()
+        self.assertTrue(page.save())
+        self.assertFalse(network.current(network.MODELS).enabled)
+        self.assertEqual(network.current(network.COMPONENTS).port, 8012)
+        self.assertEqual(network.current(network.UPDATES).port, 8013)
+
     def test_network_settings_test_before_save_and_restore(self):
-        from karaoke_app.infrastructure import network, youtube_tools
+        from karaoke_app.infrastructure import network
 
         page = self.lib.settings
         self.lib.navigate(page)
@@ -112,7 +132,7 @@ class WorkflowTests(unittest.TestCase):
         panel = page.network
         panel.enabled.setChecked(True)
         panel.port.setValue(10080)
-        with patch.object(youtube_tools, "network_check", return_value="OK") as check:
+        with patch.object(network, "check_connection", return_value="OK") as check:
             panel.test.click()
             self.wait(lambda: panel.task)
             self.assertEqual(check.call_args.args[0].port, 10080)

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QProgressBar, QProgressDialog, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from karaoke_app.infrastructure import components, portable_models, storage, youtube_tools
+from karaoke_app.infrastructure import components, network, portable_models, storage, youtube_tools
 from karaoke_app.infrastructure.portable_runtime import CPU, CUDA, ProcessingRuntime
 from .storage import size_text
 from .forms import button, check, combo, row
@@ -92,7 +92,7 @@ class InstallDialog(QDialog):
 
     def run(self):
         with ThreadPoolExecutor(max_workers=1) as pool:
-            self.task = pool.submit(self.install)
+            self.task = pool.submit(network.run_with_routes, network.snapshot(), self.install)
             self.timer.start(100)
             accepted = self.exec()
         error = self.task.exception()

@@ -27,7 +27,7 @@ class GenerationJob:
         self.output = Path(output).resolve()
         self.workspace = None
         self.model_env = None
-        self.route = network.current()
+        self.routes = network.snapshot()
         self.cancelled = Event()
         self._lock = Lock()
         self._finished = False
@@ -50,7 +50,7 @@ class GenerationJob:
         try:
             checkpoint()
             self.model_env = model_environment()
-            with network.using(self.route):
+            with network.using(self.routes):
                 yield
         finally:
             _current.reset(token)

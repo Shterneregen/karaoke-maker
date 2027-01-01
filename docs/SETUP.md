@@ -10,14 +10,14 @@ Settings shows the semantic version and installation mode. A `portable.json` mar
 | --- | --- |
 | General | Choose the output folder, startup page, sidebar size and behavior after generation. |
 | Processing | Set language, models, device, compute type and lyrics alignment. Model names are editable. |
-| Network | [Configure and test a YouTube proxy](#network-and-proxy). |
+| Network | [Configure and test per-service proxies](#network-and-proxy). |
 | Components | Run [diagnostics](#system-diagnostics) and open logs. Thin Portable also provides installation, repair and removal. |
 | Models | Filter models, prepare weights, choose a model for processing or switch to **Cached files and location**. |
 | Storage | Review disk usage and remove local library copies, cached YouTube media or interrupted downloads. |
 | Advanced | Configure optional LLM cleanup and diagnostic check logging. |
 | About | View the release channel, open GitHub releases in your browser and expand **Technical information** for the Git revision and EXE build time. |
 
-**Save changes** and **Discard** apply across General, Processing, Network and Advanced. On Network, **Reset to defaults** resets only the connection settings. On the other three tabs it resets those three together. Leaving Settings with unsaved edits prompts you to save, discard or stay. Running jobs keep their settings. Storage and component operations take effect immediately after confirmation. The last selected tab is remembered on normal exit.
+**Save changes** and **Discard** apply across General, Processing, Network and Advanced. On Network, **Reset to defaults** resets only the selected service. On the other three tabs it resets those three together. Leaving Settings with unsaved edits prompts you to save, discard or stay. Running jobs keep their settings. Storage and component operations take effect immediately after confirmation. The last selected tab is remembered on normal exit.
 
 ### Models in a full installation
 
@@ -93,13 +93,24 @@ For an existing installation, update the desktop dependencies from the project r
 
 ## Network and proxy
 
-Both installations use system defaults until you enable **Use a proxy for YouTube** in **Settings → Network**.
+In **Settings → Network**, select a **Service** and enable **Use a proxy for this service**. Both installations keep your existing YouTube settings. Each new service starts with system defaults and has its own server, credentials, DNS and timeout.
+
+| Service | Requests |
+| --- | --- |
+| YouTube | Analysis, audio, video, subtitles, oEmbed and thumbnails |
+| Model downloads | Catalog weights from Hugging Face, PyTorch and Demucs, including downloads on first use |
+| Component installation | In-app installation and repair of FFmpeg, Python, CPU and CUDA wheels, yt-dlp and Deno |
+| Tool updates | GitHub release checks and updates to yt-dlp and installed Deno |
+
+For example, to proxy model downloads only, select **Model downloads** and leave the other services unchanged.
 
 1. Select **HTTP** or **SOCKS5**. Enter the server without a URL prefix and set the port. For example, if your local SOCKS5 proxy listens on `127.0.0.1` port `10808`, keep the prefilled values. Start the proxy separately.
 2. For SOCKS5, leave **Resolve destination names through the proxy** checked for remote DNS or clear it for local DNS. Adjust the timeout if needed.
 3. If required, enable authentication and enter your credentials. Windows Credential Manager stores them for your Windows user. Re-enter them after moving a portable installation to another computer. Clear the authentication checkbox and save to remove the stored credentials.
-4. Choose **Test connection** to check the current form without saving. The test checks the configured proxy port and HTTPS access to YouTube and its thumbnail server. It does not request a recording or confirm video access.
-5. Choose **Save changes**. New YouTube requests use the saved connection for analysis, audio, video, subtitles, oEmbed and thumbnails. A proxy failure stops the request without a direct retry. Browser links, tool updates, model downloads and LLM requests keep their own connection settings.
+4. Choose **Test connection** to check the current form without saving. The test checks the configured proxy port and HTTPS access to the selected service’s hosts. It does not download packages or confirm access to a specific file.
+5. Switch services to edit more profiles, then choose **Save changes** to apply them together. A proxy failure stops the affected request without a direct retry. Browser links, external installation scripts and LLM requests keep their own connection settings.
+
+With a model proxy enabled, KaraokeMaker prepares catalog weights in managed storage before launching the processing worker offline. This may copy verified files from shared caches. For Whisper, you can also specify a local model directory. Custom remote repositories outside the catalog are unavailable in this mode. **Use only portable models** takes precedence and prevents first-use downloads.
 
 ## YouTube tools
 

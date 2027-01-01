@@ -38,6 +38,19 @@ class PortableModelTests(unittest.TestCase):
     def install(self):
         self.model.install(Mock(), lambda: False, Mock())
 
+    def test_first_use_download_uses_model_profile_and_offline_worker(self):
+        from karaoke_app.infrastructure import network
+        route = network.Route(enabled=True, port=8123)
+        command = ["python", "fw_runner.py", "sample.wav", "--model", "test"]
+        with (network.using({network.MODELS: route}), patch.object(models, "catalog", return_value=[self.model])):
+            env = models.prepare_worker(command, Mock(), Mock())
+            self.assertEqual(env["HF_HUB_OFFLINE"], "1")
+            self.assertEqual(self.get.call_args.kwargs["proxies"]["https"], route.url())
+            self.assertEqual(models.prepare_worker(command, Mock(), Mock()), env)
+            self.get.assert_called_once()
+            with self.assertRaisesRegex(ValueError, "outside"):
+                models.prepare_worker(command[:-1] + ["unknown-model"], Mock(), Mock())
+
     def test_pins_match_workers(self):
         catalog = {(item.family, item.name): item for item in models.catalog()}
         self.assertEqual({name for family, name in catalog if family == "Alignment"}, set(pipeline.CTC_LANGUAGES))

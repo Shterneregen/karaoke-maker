@@ -102,6 +102,10 @@ def model_environment():
     root = private_root()
     if not root:
         return {}
+    return cache_environment(root, offline=config.PORTABLE and root == portable_root())
+
+
+def cache_environment(root, *, offline):
     verify_root(root)
     for subdir in ("huggingface", "huggingface/hub", "torch", "torch/hub", "torch/hub/checkpoints"):
         path = root / subdir
@@ -110,7 +114,7 @@ def model_environment():
     hub = str(root / "huggingface" / "hub")
     env = dict(TORCH_HOME=str(root / "torch"), HF_HUB_CACHE=hub,
                HUGGINGFACE_HUB_CACHE=hub, TRANSFORMERS_CACHE=hub)
-    if config.PORTABLE and root == portable_root():
+    if offline:
         env.update(HF_HOME=str(root / "huggingface"), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                    KARAOKE_OFFLINE_MODELS=str(root))
     return env

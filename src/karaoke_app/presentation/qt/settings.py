@@ -389,12 +389,12 @@ class SettingsPage(QWidget):
         self.details.setChecked(prefs.get("details") is True)
         self.log_checks.setChecked(prefs.get("log_checks") is not False)
         if reset_network:
-            self.network.load(network.load(prefs))
+            self.network.load_routes(prefs)
         self.syncing = False
 
     def restore(self):
         self.load_form(self.cfg, self.prefs)
-        self.baseline = self.inputs(), self.interface(), self.network.value()
+        self.baseline = self.inputs(), self.interface(), self.network.values()
         self.edited()
 
     def defaults(self):
@@ -407,7 +407,7 @@ class SettingsPage(QWidget):
     def edited(self):
         if self.syncing:
             return
-        self.dirty = self.baseline != (self.inputs(), self.interface(), self.network.value())
+        self.dirty = self.baseline != (self.inputs(), self.interface(), self.network.values())
         self.status.setText("Unsaved changes" if self.dirty else "")
         self.apply.setVisible(self.dirty)
         self.discard.setVisible(self.dirty)
@@ -428,13 +428,20 @@ class SettingsPage(QWidget):
     def save(self):
         changes = self.interface()
         try:
-            route = self.network.value()
-            network_changed = route != self.baseline[2]
-            if network_changed:
-                route.validate()
-            cfg = SettingsService(deepcopy(self.cfg)).apply(self.inputs())
-            if network_changed:
-                changes["youtube_proxy"] = network.save(route, **changes)
+            routes = {key: route for key, route in self.network.values().items()
+                      if route != self.baseline[2][key]}
+            for key, route in routes.items():
+                try:
+                    route.validate()
+                except ValueError as exc:
+                    self.go("Network")
+                    self.network.service.setCurrentIndex(list(network.SERVICES).index(key))
+                    raise ValueError(f"{network.SERVICES[key]}: {exc}") from None
+            cfg = self.cfg
+            if self.inputs() != self.baseline[0]:
+                cfg = SettingsService(deepcopy(self.cfg)).apply(self.inputs())
+            if routes:
+                changes.update(network.save_routes(routes, **changes))
             else:
                 desktop.update_preferences(**changes)
         except (OSError, ValueError) as exc:

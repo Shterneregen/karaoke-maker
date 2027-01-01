@@ -3,7 +3,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QGroupBox, QLabel, QMessageBox, QPlainTextEdit, QVBoxLayout
 
 from karaoke_app.infrastructure import youtube_tools as tools
-from karaoke_app.infrastructure import components
+from karaoke_app.infrastructure import components, network
 from .components import ensure_tools
 from .forms import button, row
 
@@ -78,7 +78,7 @@ class YouTubePanel(QGroupBox):
         self.update_button.setEnabled(False)
         self.check_button.setEnabled(False)
         self.deno_button.setEnabled(False)
-        self.task = self.settings.pool.submit(action, *args)
+        self.task = self.settings.pool.submit(network.run_with_routes, network.snapshot(), action, *args)
         self.timer.start(120)
 
     def poll(self):

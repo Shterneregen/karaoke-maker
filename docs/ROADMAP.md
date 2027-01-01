@@ -116,6 +116,9 @@ See the [README](../README.md) for setup and usage.
 - [x] Keep optional proxy credentials in Windows Credential Manager and out of settings, command arguments and request logs.
 - [x] Test unsaved connection settings against the proxy, YouTube and the thumbnail server without requesting a recording.
 - [x] Show the connection mode in Download Center and use the selected route for yt-dlp, oEmbed, thumbnails and YouTube connectivity checks. Keep verification and rate-limit pauses in effect.
+- [x] Add independent proxy profiles and connection tests for model downloads, component installation and tool updates. Save profiles together and reset them individually.
+- [x] Route catalog downloads and first-use model preparation through managed storage while respecting offline mode.
+- [x] Apply installation profiles to portable runtime packages and component repairs, and update profiles to GitHub release checks and yt-dlp and Deno updates. Preserve resumable downloads and verification.
 
 ### YouTube Reliability & Recovery
 
